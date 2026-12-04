@@ -1,0 +1,335 @@
+import {
+  apiClient, chainFor, chains, getSafe, publicClient, registrationTypedData, rpcUnavailable, verifyKeyProof,
+  type Api, type ChainEntry, type ChainInfo, type QueuedTx, type Registration, type RelayInfo, type SafeInfo,
+} from '@safu/sdk';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { toast } from 'sonner';
+import { createWalletClient, custom, getAddress, toHex, verifyTypedData, type Address, type Hex, type PublicClient, type WalletClient } from 'viem';
+import { useLocation } from 'wouter';
+import type { Eip1193, PqAccount, Platform } from '../platform.ts';
+import { useTheme } from './theme.ts';
+import { errMsg, sameHex } from './utils.ts';
+
+export type Shell = 'web' | 'compact';
+export type Settings = { backendUrl?: string; rpc: Record<string, string> };
+
+/** The chains the app offers. */
+export const CHAINS = chains.filter((c) => c.id === 1 || c.id === 100);
+
+type AppState = {
+  platform: Platform;
+  shell: Shell;
+  theme: ReturnType<typeof useTheme>;
+  chainId: number;
+  chain: ChainInfo;
+  setChainId(id: number): void;
+  settings: Settings;
+  saveSettings(patch: Partial<Settings>): Promise<void>;
+  backendUrl: string;
+  rpcUrl?: string;
+  client: PublicClient;
+  api: Api;
+  /** undefined while loading, null when the backend is unreachable. */
+  backendChains: ChainEntry[] | null | undefined;
+  served: boolean;
+  /** The backend relayer's terms on this chain, when it relays here. */
+  relay?: RelayInfo;
+  wallet: { address?: Address; chainId?: number };
+  connectWallet(): Promise<Address>;
+  walletClient(): Promise<{ address: Address; wc: WalletClient }>;
+  confirm(hash: Hex): Promise<void>;
+  account: PqAccount | null;
+  connectKey(): Promise<PqAccount | null>;
+  refreshAccount(): Promise<void>;
+  epoch: number;
+  refresh(): void;
+  fail(e: unknown): void;
+  rpcPrompt: number | null;
+  closeRpcPrompt(): void;
+  /** The browser key's unlock sheet is open. */
+  unlockPrompt: boolean;
+  endUnlock(ok: boolean): void;
+  savedSafes: Address[];
+  saveSafe(a: Address): Promise<void>;
+  forgetSafe(a: Address): Promise<void>;
+  unproven(keys: Hex[]): Promise<Hex[]>;
+};
+
+const Ctx = createContext<AppState | null>(null);
+
+export function useApp(): AppState {
+  const c = useContext(Ctx);
+  if (!c) throw new Error('no app context');
+  return c;
+}
+
+async function ensureChain(provider: Eip1193, chainId: number, rpcUrl?: string) {
+  if (Number(await provider.request({ method: 'eth_chainId' })) === chainId) return;
+  try {
+    await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: toHex(chainId) }] });
+  } catch (e) {
+    if ((e as { code?: number }).code !== 4902) throw e;
+    const c = chainFor(chainId, rpcUrl);
+    await provider.request({
+      method: 'wallet_addEthereumChain',
+      params: [{ chainId: toHex(chainId), chainName: c.name, nativeCurrency: c.nativeCurrency, rpcUrls: c.rpcUrls.default.http.slice(0, 1) }],
+    });
+  }
+}
+
+export function AppProvider({ platform, shell, children }: { platform: Platform; shell: Shell; children: ReactNode }) {
+  const theme = useTheme();
+  const [, navigate] = useLocation();
+  const [ready, setReady] = useState(false);
+  const [settings, setSettings] = useState<Settings>({ rpc: {} });
+  const [chainId, setChain] = useState(1);
+  const [savedSafes, setSavedSafes] = useState<Address[]>([]);
+  const [backendChains, setBackendChains] = useState<ChainEntry[] | null | undefined>(undefined);
+  const [wallet, setWallet] = useState<{ address?: Address; chainId?: number }>({});
+  const [walletEpoch, setWalletEpoch] = useState(0);
+  const [account, setAccount] = useState<PqAccount | null>(null);
+  const [epoch, setEpoch] = useState(0);
+  const [rpcPrompt, setRpcPrompt] = useState<number | null>(null);
+  const [unlock, setUnlock] = useState<{ resolve: (ok: boolean) => void } | null>(null);
+  useEffect(() => platform.setUnlockPrompt?.(() => new Promise<boolean>((resolve) => setUnlock((prev) => (prev?.resolve(false), { resolve })))), [platform]);
+
+  useEffect(() => {
+    Promise.all([platform.storage.get('settings'), platform.storage.get('chain')]).then(([s, c]) => {
+      if (s && typeof s === 'object') setSettings({ rpc: {}, ...(s as Partial<Settings>) });
+      if (CHAINS.some((x) => x.id === c)) setChain(c as number);
+      setReady(true);
+    });
+  }, [platform]);
+
+  const chain = CHAINS.find((c) => c.id === chainId) ?? CHAINS[0];
+  const backendUrl = settings.backendUrl ?? platform.defaults.backendUrl;
+  const rpcUrl = settings.rpc[chainId] || platform.defaults.rpcUrls[chainId] || undefined;
+  const client = useMemo(() => publicClient({ chainId, rpcUrl }), [chainId, rpcUrl]);
+  const api = useMemo(() => apiClient(backendUrl), [backendUrl]);
+  const entry = backendChains?.find((c) => c.chainId === chainId);
+  const served = !!entry;
+  const relay = entry?.relay;
+
+  useEffect(() => {
+    if (!ready) return;
+    setBackendChains(undefined);
+    api.chains().then((c) => setBackendChains(Array.isArray(c) ? c : null), () => setBackendChains(null));
+  }, [api, ready, epoch]);
+
+  useEffect(() => {
+    if (!ready) return;
+    platform.storage.get(`safes:${chainId}`).then((v) => setSavedSafes(Array.isArray(v) ? v : []));
+  }, [platform, chainId, ready]);
+
+  const fail = useCallback((e: unknown) => {
+    const rpc = rpcUnavailable(e);
+    if (rpc) setRpcPrompt(rpc.chainId);
+    else toast.error(errMsg(e));
+  }, []);
+
+  useEffect(() => {
+    const p = platform.wallet();
+    if (!p) return;
+    let live = true;
+    const onAccounts = (a: string[]) => live && setWallet((w) => ({ ...w, address: a[0] ? getAddress(a[0]) : undefined }));
+    const onChain = (c: string) => live && setWallet((w) => ({ ...w, chainId: Number(c) }));
+    p.request({ method: 'eth_accounts' }).then((a) => onAccounts(a as string[]), () => {});
+    p.request({ method: 'eth_chainId' }).then((c) => onChain(c as string), () => {});
+    p.on?.('accountsChanged', onAccounts as (a: never) => void);
+    p.on?.('chainChanged', onChain as (a: never) => void);
+    return () => {
+      live = false;
+      p.removeListener?.('accountsChanged', onAccounts as (a: never) => void);
+      p.removeListener?.('chainChanged', onChain as (a: never) => void);
+    };
+  }, [platform, walletEpoch]);
+
+  const refreshAccount = useCallback(async () => {
+    try {
+      setAccount(await platform.pq.account(false));
+    } catch {
+      setAccount(null);
+    }
+  }, [platform]);
+  useEffect(() => void refreshAccount(), [refreshAccount]);
+  // The extension can arrive after load (fresh install injects into open tabs): re-render and pick up its key.
+  const [, setExtSeen] = useState(0);
+  useEffect(() => {
+    const on = () => { setExtSeen((n) => n + 1); void refreshAccount(); };
+    window.addEventListener('safu#initialized', on);
+    return () => window.removeEventListener('safu#initialized', on);
+  }, [refreshAccount]);
+
+  useEffect(() => {
+    if (!account || !ready) return;
+    api.key(account.publicKey).then((r) => (r.proven ? undefined : api.putKey(account.publicKey, account.proof))).catch(() => {});
+  }, [account, api, ready]);
+
+  const providerOrThrow = () => {
+    const p = platform.wallet();
+    if (!p) throw new Error(platform.webAppUrl ? 'No wallet here. Continue in the web app.' : 'No wallet found');
+    return p;
+  };
+
+  const value: AppState = {
+    platform, shell, theme, chainId, chain, settings, backendUrl, rpcUrl, client, api, backendChains, served, relay,
+    wallet, account, epoch, rpcPrompt, savedSafes, fail, unlockPrompt: !!unlock,
+    endUnlock(ok) {
+      unlock?.resolve(ok);
+      setUnlock(null);
+    },
+    setChainId(id) {
+      if (id === chainId) return;
+      setChain(id);
+      platform.storage.set('chain', id);
+      navigate('/');
+    },
+    async saveSettings(patch) {
+      const next = { ...settings, ...patch };
+      setSettings(next);
+      await platform.storage.set('settings', next);
+    },
+    async connectWallet() {
+      const p = providerOrThrow();
+      const [a] = (await p.request({ method: 'eth_requestAccounts' })) as string[];
+      if (!a) throw new Error('No account');
+      setWalletEpoch((n) => n + 1);
+      return getAddress(a);
+    },
+    async walletClient() {
+      const p = providerOrThrow();
+      const address = await value.connectWallet();
+      await ensureChain(p, chainId, rpcUrl);
+      const wc = createWalletClient({ account: address, chain: chainFor(chainId, rpcUrl), transport: custom(p as Parameters<typeof custom>[0]) });
+      return { address, wc };
+    },
+    async confirm(hash) {
+      const r = await client.waitForTransactionReceipt({ hash });
+      if (r.status !== 'success') throw new Error(`Transaction ${hash} reverted`);
+    },
+    async connectKey() {
+      const acc = await platform.pq.account(true);
+      setAccount(acc);
+      return acc;
+    },
+    refreshAccount,
+    refresh: () => setEpoch((n) => n + 1),
+    closeRpcPrompt: () => setRpcPrompt(null),
+    async saveSafe(a) {
+      const next = savedSafes.some((s) => sameHex(s, a)) ? savedSafes : [...savedSafes, a];
+      setSavedSafes(next);
+      await platform.storage.set(`safes:${chainId}`, next);
+      if (served) api.putSafe(chainId, a).catch(() => {});
+    },
+    async forgetSafe(a) {
+      const next = savedSafes.filter((s) => !sameHex(s, a));
+      setSavedSafes(next);
+      await platform.storage.set(`safes:${chainId}`, next);
+    },
+    async unproven(keys) {
+      const out: Hex[] = [];
+      for (const k of keys) {
+        let ok = !!account && sameHex(k, account.publicKey) && (await verifyKeyProof(client, k, account.proof));
+        if (!ok) {
+          const proof = await api.key(k).then((r) => (r as { proof?: unknown }).proof, () => undefined);
+          ok = typeof proof === 'string' && (await verifyKeyProof(client, k, proof as Hex));
+        }
+        if (!ok) out.push(k);
+      }
+      return out;
+    },
+  };
+
+  if (!ready) return null;
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+/** Loads on mount, on dependency change and on app refresh; an unavailable RPC opens the RPC prompt. */
+export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
+  const { epoch, fail } = useApp();
+  const [n, setN] = useState(0);
+  const key = deps.map(String).join('|');
+  const [state, setState] = useState<{ key: string; data?: T; error?: unknown; loading: boolean }>({ key, loading: true });
+  const fnRef = useRef(fn);
+  fnRef.current = fn;
+  useEffect(() => {
+    let live = true;
+    setState((s) => (s.key === key ? { ...s, loading: true } : { key, loading: true }));
+    fnRef.current().then(
+      (data) => live && setState({ key, data, loading: false }),
+      (error) => {
+        if (!live) return;
+        setState({ key, error, loading: false });
+        if (rpcUnavailable(error)) fail(error);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [key, n, epoch, fail]);
+  const fresh = state.key === key;
+  return { data: fresh ? state.data : undefined, error: fresh ? state.error : undefined, loading: !fresh || state.loading, reload: () => setN((x) => x + 1) };
+}
+
+type SafeState = {
+  address: Address;
+  info?: SafeInfo;
+  error?: unknown;
+  /** null when no backend serves this chain. */
+  txs?: QueuedTx[] | null;
+  reload(): void;
+};
+
+const SafeCtx = createContext<SafeState | null>(null);
+
+export function useSafe(): SafeState {
+  const c = useContext(SafeCtx);
+  if (!c) throw new Error('no Safe context');
+  return c;
+}
+
+/** The open Safe (none off Safe routes); always mounted so the shell is not remounted between routes. */
+export function SafeProvider({ address, children }: { address?: Address; children: ReactNode }) {
+  const { client, api, chainId, served, backendChains, rpcUrl, backendUrl } = useApp();
+  const info = useLoad(() => (address ? getSafe(client, address) : Promise.resolve(undefined)), [address, chainId, rpcUrl]);
+  const txs = useLoad(
+    () => (address && served ? api.txs(chainId, address) : Promise.resolve(null)),
+    [address, chainId, served, backendUrl, backendChains === undefined],
+  );
+  const value: SafeState | null = address
+    ? {
+        address, info: info.data, error: info.error, txs: txs.data,
+        reload() {
+          info.reload();
+          txs.reload();
+        },
+      }
+    : null;
+  return <SafeCtx.Provider value={value}>{children}</SafeCtx.Provider>;
+}
+
+/** The backend's registrations for a legacy Safe that verify: signed (EIP-712) by a current owner for this Safe and chain. */
+export async function verifiedRegistrations(api: Api, chainId: number, info: SafeInfo): Promise<Registration[]> {
+  const regs = await api.registrations(chainId, info.address);
+  const out: Registration[] = [];
+  for (const r of Array.isArray(regs) ? regs : []) {
+    try {
+      const owner = info.owners.find((o) => sameHex(o.address, r.signer))?.address;
+      if (!owner || !sameHex(r.safe, info.address)) continue;
+      const typed = registrationTypedData({ chainId, safe: info.address, publicKey: r.publicKey });
+      if (await verifyTypedData({ address: owner, ...typed, signature: r.signature })) out.push({ ...r, signer: owner });
+    } catch {
+      // malformed: dropped
+    }
+  }
+  return out;
+}
+
+/** The next free nonce: past the on-chain nonce and every queued proposal. */
+export function nextNonce(info: SafeInfo, txs?: QueuedTx[] | null): bigint {
+  let n = info.nonce;
+  for (const t of txs ?? []) if (!t.executed && BigInt(t.tx.nonce) >= n) n = BigInt(t.tx.nonce) + 1n;
+  return n;
+}
+
+export const useSafeOptional = () => useContext(SafeCtx);

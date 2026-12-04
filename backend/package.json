@@ -1,0 +1,16 @@
+{
+  "name": "@safu/backend",
+  "version": "0.1.0",
+  "private": true,
+  "license": "BUSL-1.1",
+  "type": "module",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/main.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@safu/sdk": "0.1.0",
+    "viem": "2.58.10"
+  }
+}

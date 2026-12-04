@@ -1,0 +1,22 @@
+{
+  "name": "@safu/sdk",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./payloads": "./src/payloads.ts",
+    "./chains.json": "./src/chains.json"
+  },
+  "scripts": {
+    "build:wasm": "scripts/build-wasm.sh",
+    "test": "node --test --test-force-exit test/*.test.ts",
+    "typecheck": "tsc -p . && tsc -p test"
+  },
+  "dependencies": {
+    "@scure/bip39": "2.4.0",
+    "viem": "2.58.10"
+  }
+}

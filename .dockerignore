@@ -1,0 +1,11 @@
+**/.env
+**/.env.*
+.git
+.github
+**/node_modules
+**/dist
+**/*.sqlite
+**/*.sqlite-*
+contracts
+sdk/wasm
+sdk/test

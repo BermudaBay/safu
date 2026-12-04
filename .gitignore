@@ -1,0 +1,14 @@
+node_modules/
+dist/
+out/
+cache/
+broadcast/
+target/
+*.sqlite
+*.sqlite-*
+.env
+.env.*
+!.env.local
+.DS_Store
+extension/
+.github/workflows/extension-release.yml

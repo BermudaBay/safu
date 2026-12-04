@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: LGPL-3.0-only
+pragma solidity 0.8.39;
+
+import {SafeStorage, GUARD_STORAGE_SLOT, MODULE_GUARD_STORAGE_SLOT} from "./safe/libraries/SafeStorage.sol";
+import {SafePQ} from "./SafePQ.sol";
+import {SphincsOwnerFactory} from "./SphincsOwnerFactory.sol";
+
+/**
+ * @notice The Safe functions the migration calls on itself; Safe 1.3.0, 1.4.1 and 1.5.0 share them.
+ */
+interface IMigratingSafe {
+    function VERSION() external view returns (string memory);
+
+    function addOwnerWithThreshold(address owner, uint256 threshold) external;
+
+    function removeOwner(address prevOwner, address owner, uint256 threshold) external;
+
+    function changeThreshold(uint256 threshold) external;
+
+    function disableModule(address prevModule, address module) external;
+
+    function setFallbackHandler(address handler) external;
+}
+
+/**
+ * @title SafePQMigration
+ * @notice DELEGATECALL-only. `migrate` switches a Safe 1.3.0 / 1.4.1 / 1.5.0 proxy (L1 or L2 singleton) in place to
+ *         SafePQ, or edits the owners of a SafePQ. `deployOwners` is the `setup` hook of new SafePQ Safes.
+ * @dev Only for the standard proxy that keeps the singleton in slot 0. Owner, module and handler changes are self-calls
+ *      (`msg.sender == address(this)`), so they run the current singleton's checks and emit its events.
+ */
+contract SafePQMigration is SafeStorage {
+    address internal constant SENTINEL = address(0x1);
+
+    address public immutable SELF;
+    address public immutable SAFE_PQ;
+    address public immutable FACTORY;
+    address public immutable FALLBACK_HANDLER;
+
+    event ChangedMasterCopy(address singleton);
+
+    modifier onlyDelegateCall() {
+        require(address(this) != SELF, "Only delegatecall");
+        _;
+    }
+
+    constructor(address safePQ, address factory, address fallbackHandler) {
+        SELF = address(this);
+        SAFE_PQ = safePQ;
+        FACTORY = factory;
+        FALLBACK_HANDLER = fallbackHandler;
+    }
+
+    /**
+     * @notice Makes the owners of `publicKeys` the only owners, sets `threshold` and sets the fallback handler. On a
+     *         non-PQ Safe it also disables all modules, clears the guards and switches the singleton to SafePQ.
+     * @param publicKeys The owners' public keys, in the order `getOwners()` lists the added owners.
+     */
+    function migrate(bytes32[] calldata publicKeys, uint256 threshold) external onlyDelegateCall {
+        IMigratingSafe safe = IMigratingSafe(address(this));
+        bool isPQ = singleton == SAFE_PQ;
+        if (!isPQ) {
+            bytes32 version = keccak256(bytes(safe.VERSION()));
+            require(version == keccak256("1.3.0") || version == keccak256("1.4.1") || version == keccak256("1.5.0"), "Unsupported Safe version");
+        }
+        require(publicKeys.length != 0, "No owners");
+
+        address[] memory newOwners = new address[](publicKeys.length);
+        for (uint256 i = 0; i < publicKeys.length; ++i) {
+            newOwners[i] = SphincsOwnerFactory(FACTORY).deploy(publicKeys[i]);
+        }
+        // Owners are added at the head of the list, so adding in reverse keeps the key order.
+        for (uint256 i = newOwners.length; i > 0; --i) {
+            if (owners[newOwners[i - 1]] == address(0)) safe.addOwnerWithThreshold(newOwners[i - 1], 1);
+        }
+        address prev = SENTINEL;
+        for (address owner = owners[SENTINEL]; owner != SENTINEL; owner = owners[prev]) {
+            if (contains(newOwners, owner)) prev = owner;
+            else safe.removeOwner(prev, owner, 1);
+        }
+        require(ownerCount == newOwners.length, "Duplicate key");
+        safe.changeThreshold(threshold);
+        safe.setFallbackHandler(FALLBACK_HANDLER);
+
+        if (!isPQ) {
+            // Modules and guards are ECDSA-era authority; PQ owners can enable or set new ones.
+            for (address module = modules[SENTINEL]; module != SENTINEL && module != address(0); module = modules[SENTINEL]) {
+                safe.disableModule(SENTINEL, module);
+            }
+            assembly ("memory-safe") {
+                sstore(GUARD_STORAGE_SLOT, 0)
+                sstore(MODULE_GUARD_STORAGE_SLOT, 0)
+            }
+            singleton = SAFE_PQ;
+            emit ChangedMasterCopy(SAFE_PQ);
+            // Reverts unless the proxy delegates to the singleton in slot 0.
+            require(SafePQ(payable(address(this))).SPHINCS_OWNER_FACTORY() == FACTORY, "Singleton not switched");
+        }
+    }
+
+    /**
+     * @notice Deploys the owners of `publicKeys`, which must be exactly this Safe's owners, in order.
+     */
+    function deployOwners(bytes32[] calldata publicKeys) external onlyDelegateCall {
+        address owner = owners[SENTINEL];
+        for (uint256 i = 0; i < publicKeys.length; ++i) {
+            require(SphincsOwnerFactory(FACTORY).deploy(publicKeys[i]) == owner, "Key is not the next owner");
+            owner = owners[owner];
+        }
+        require(owner == SENTINEL, "Owner without key");
+    }
+
+    function contains(address[] memory list, address item) private pure returns (bool) {
+        for (uint256 i = 0; i < list.length; ++i) {
+            if (list[i] == item) return true;
+        }
+        return false;
+    }
+}

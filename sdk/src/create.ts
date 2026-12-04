@@ -1,0 +1,44 @@
+import {
+  bytesToBigInt, concat, encodeAbiParameters, encodeFunctionData, encodePacked, getContractAddress, keccak256, pad, zeroAddress, zeroHash,
+  type Address, type Hex,
+} from 'viem';
+import { migrationAbi, proxyFactoryAbi, safeAbi } from './abi.ts';
+import { creationCode, deployments } from './deployments.ts';
+import { checkOwners } from './txs.ts';
+
+/** The SphincsOwner address of a public key (factory CREATE2, salt 0), deployed or not. */
+export function ownerAddress(publicKey: Hex): Address {
+  return getContractAddress({
+    opcode: 'CREATE2',
+    from: deployments.SphincsOwnerFactory,
+    salt: zeroHash,
+    bytecode: concat([creationCode.SphincsOwner, encodeAbiParameters([{ type: 'address' }, { type: 'bytes32' }], [deployments.LeanSphincsLayeredAsm, publicKey])]),
+  });
+}
+
+/** A new SafePQ (official Safe v1.5.0 proxy factory call, sent and paid by the user's wallet). Owners are deployed during setup. */
+export function buildCreateSafe({ publicKeys, threshold, saltNonce = randomSaltNonce() }: { publicKeys: Hex[]; threshold: number; saltNonce?: bigint }) {
+  checkOwners(publicKeys, threshold);
+  const owners = publicKeys.map(ownerAddress);
+  const initializer = encodeFunctionData({
+    abi: safeAbi,
+    functionName: 'setup',
+    args: [
+      owners, BigInt(threshold), deployments.SafePQMigration,
+      encodeFunctionData({ abi: migrationAbi, functionName: 'deployOwners', args: [publicKeys] }),
+      deployments.CompatibilityFallbackHandler, zeroAddress, 0n, zeroAddress,
+    ],
+  });
+  const safe = getContractAddress({
+    opcode: 'CREATE2',
+    from: deployments.SafeProxyFactory,
+    salt: keccak256(encodePacked(['bytes32', 'uint256'], [keccak256(initializer), saltNonce])),
+    bytecode: concat([creationCode.SafeProxy, pad(deployments.SafePQ)]),
+  });
+  const data = encodeFunctionData({ abi: proxyFactoryAbi, functionName: 'createProxyWithNonce', args: [deployments.SafePQ, initializer, saltNonce] });
+  return { to: deployments.SafeProxyFactory, data, safe, owners, saltNonce };
+}
+
+function randomSaltNonce(): bigint {
+  return bytesToBigInt(crypto.getRandomValues(new Uint8Array(32)));
+}

@@ -1,0 +1,68 @@
+# docker compose up --build: web app and API on 127.0.0.1:8080; --env-file .env.local adds an anvil mainnet fork.
+name: safu
+
+services:
+  backend:
+    build:
+      context: .
+      args:
+        VITE_RPC_URLS: ${VITE_RPC_URLS:-}
+        VITE_EXTENSION_URL_CHROME: ${VITE_EXTENSION_URL_CHROME:-}
+        VITE_EXTENSION_URL_EDGE: ${VITE_EXTENSION_URL_EDGE:-}
+        VITE_EXTENSION_URL_FIREFOX: ${VITE_EXTENSION_URL_FIREFOX:-}
+        VITE_EXTENSION_URL_FALLBACK: ${VITE_EXTENSION_URL_FALLBACK:-}
+    restart: unless-stopped
+    environment:
+      CHAINS: ${CHAINS:-}
+      RPC_URLS_1: ${RPC_URLS_1:-}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      WRITE_LIMIT: ${WRITE_LIMIT:-60}
+      RELAYER: ${RELAYER:-on}
+      RELAYER_KEY: ${RELAYER_KEY:-}
+      RELAY_FEE_BPS: ${RELAY_FEE_BPS:-5}
+      RELAY_MIN_FEE: ${RELAY_MIN_FEE:-6300000000000}
+      RELAY_MIN_FEE_137: ${RELAY_MIN_FEE_137:-150000000000000000}
+      RELAY_MIN_FEE_56: ${RELAY_MIN_FEE_56:-20000000000000}
+      RELAY_MIN_FEE_43114: ${RELAY_MIN_FEE_43114:-1600000000000000}
+      RELAY_MIN_FEE_100: ${RELAY_MIN_FEE_100:-10000000000000000}
+      RELAY_FEE_RECEIVER: ${RELAY_FEE_RECEIVER:-}
+      RELAY_CHAINS: ${RELAY_CHAINS:-}
+      REBALANCE: ${REBALANCE:-on}
+      REBALANCE_SLIPPAGE_BPS: ${REBALANCE_SLIPPAGE_BPS:-100}
+      REBALANCE_MIN_1: ${REBALANCE_MIN_1:-20000000000000000}
+      REBALANCE_MIN_100: ${REBALANCE_MIN_100:-5000000000000000000}
+      REBALANCE_TOKENS_1: ${REBALANCE_TOKENS_1:-}
+      REBALANCE_TOKENS_100: ${REBALANCE_TOKENS_100:-}
+    ports:
+      - ${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:8787
+    volumes:
+      - backend-data:/data
+
+  anvil:
+    profiles: [local]
+    image: ghcr.io/foundry-rs/foundry:v1.10.1
+    command: ['anvil --host 0.0.0.0 --port 8545 --fork-url "$$FORK_URL" --fork-block-number "$$FORK_BLOCK"']
+    environment:
+      FORK_URL: ${FORK_URL:-https://mainnet.gateway.tenderly.co}
+      FORK_BLOCK: ${FORK_BLOCK:-26556793}
+    ports:
+      - 127.0.0.1:${ANVIL_PORT:-18545}:8545
+    healthcheck:
+      test: [CMD, cast, block-number, --rpc-url, http://127.0.0.1:8545]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  deploy:
+    profiles: [local]
+    image: ghcr.io/foundry-rs/foundry:v1.10.1
+    command: [scripts/deploy.sh http://anvil:8545]
+    working_dir: /safu
+    volumes:
+      - ./scripts:/safu/scripts:ro
+      - ./contracts/deployments.json:/safu/contracts/deployments.json:ro
+    depends_on:
+      anvil: { condition: service_healthy }
+
+volumes:
+  backend-data:

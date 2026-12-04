@@ -1,0 +1,150 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/instrument-sans';
+
+@source './';
+
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+:root {
+  color-scheme: light;
+  --ink: #0a0a0a;
+  --canvas: #fafafa;
+  --surface: #ffffff;
+  --surface-soft: #f4f4f4;
+  --surface-pressed: #e9e9e9;
+  --border: #e5e5e5;
+  --body: #404040;
+  --mute: #737373;
+  --on-ink: #ffffff;
+  --on-danger: #0a0a0a;
+  --danger: #ff5f72;
+  --danger-ink: #ac2c3b;
+  --warning: #ff8061;
+  --warning-ink: #b34d1c;
+  --confirm-wait-bg: #fff1e0;
+  --confirm-wait-ink: #b34d1c;
+  --confirm-done-bg: #effaf1;
+  --confirm-done-ink: #028d4c;
+  --scrim: rgb(0 0 0 / 0.45);
+  --radius: 0.5rem;
+  --radius-card: 0.875rem;
+  --shadow-card: inset 0 0 0 1px var(--border), 0 1px 2px rgb(0 0 0 / 0.03);
+  --shadow-raised: inset 0 0 0 1px var(--border), 0 8px 28px rgb(0 0 0 / 0.1);
+  --shadow-pill: 0 1px 2px rgb(0 0 0 / 0.06);
+
+  --background: var(--canvas);
+  --foreground: var(--ink);
+  --primary: var(--ink);
+  --primary-foreground: var(--on-ink);
+  --destructive: var(--danger);
+  --destructive-foreground: var(--on-danger);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --ink: #ffffff;
+  --canvas: #000000;
+  --surface: #0a0a0a;
+  --surface-soft: #151515;
+  --surface-pressed: #222222;
+  --border: #1f1f1f;
+  --body: #a3a3a3;
+  --mute: #808080;
+  --on-ink: #000000;
+  --danger-ink: #ff5f72;
+  --warning-ink: #ff8061;
+  --confirm-wait-bg: #2a1d12;
+  --confirm-wait-ink: #ffbc9f;
+  --confirm-done-bg: #0f2216;
+  --confirm-done-ink: #81c784;
+  --scrim: rgb(0 0 0 / 0.7);
+  --shadow-raised: inset 0 0 0 1px #2a2a2a, 0 8px 28px rgb(0 0 0 / 0.8);
+  --shadow-pill: none;
+}
+
+@theme inline {
+  --breakpoint-shell: 56rem;
+  --font-sans: 'Instrument Sans Variable', 'Instrument Sans', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-ink: var(--ink);
+  --color-surface: var(--surface);
+  --color-surface-soft: var(--surface-soft);
+  --color-surface-pressed: var(--surface-pressed);
+  --color-body: var(--body);
+  --color-mute: var(--mute);
+  --color-on-ink: var(--on-ink);
+  --color-danger: var(--danger);
+  --color-danger-ink: var(--danger-ink);
+  --color-warning: var(--warning);
+  --color-warning-ink: var(--warning-ink);
+  --color-confirm-wait-bg: var(--confirm-wait-bg);
+  --color-confirm-wait-ink: var(--confirm-wait-ink);
+  --color-confirm-done-bg: var(--confirm-done-bg);
+  --color-confirm-done-ink: var(--confirm-done-ink);
+  --color-scrim: var(--scrim);
+
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: 0.75rem;
+  --radius-xl: 1.125rem;
+  --shadow-card: var(--shadow-card);
+  --shadow-raised: var(--shadow-raised);
+  --shadow-pill: var(--shadow-pill);
+}
+
+@layer base {
+  * { @apply border-border; outline-color: var(--ink); }
+  input[type='checkbox'], input[type='radio'] { accent-color: var(--ink); }
+  ::selection { background: color-mix(in srgb, var(--ink) 18%, transparent); }
+  body {
+    @apply bg-background text-foreground font-sans;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  a[href], summary, label[for], select:not(:disabled),
+  button:not(:disabled):not([aria-disabled='true']),
+  [role='button']:not([aria-disabled='true']), [role='tab']:not([aria-disabled='true']) {
+    cursor: pointer;
+  }
+  button:disabled, select:disabled, [aria-disabled='true'] { cursor: not-allowed; }
+  h1, h2, h3, h4, h5, h6 { font-weight: 700; }
+}
+
+@layer utilities {
+  .text-address {
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .card { background: var(--surface); border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
+  .card-raised { background: var(--surface); border-radius: 0.75rem; box-shadow: var(--shadow-raised); }
+  .section-label {
+    font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.0909em;
+    text-transform: uppercase; color: var(--mute);
+  }
+  .no-scrollbar { scrollbar-width: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+  .sheet-rise { animation: sheet-rise 0.18s cubic-bezier(0.2, 0.8, 0.3, 1); }
+  .guide-ring { outline: 2px solid var(--ink); outline-offset: 3px; animation: guide-pulse 1.6s ease-in-out infinite; }
+}
+
+@keyframes sheet-rise { from { transform: translateY(14px); opacity: 0.6; } }
+@keyframes guide-pulse { 50% { outline-offset: 6px; outline-color: color-mix(in srgb, var(--ink) 35%, transparent); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important; scroll-behavior: auto !important;
+  }
+  .animate-spin { animation-duration: 1.6s !important; animation-iteration-count: infinite !important; }
+}

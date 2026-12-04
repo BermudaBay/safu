@@ -1,0 +1,15 @@
+{
+  "name": "safu",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "sdk",
+    "backend",
+    "frontend",
+    "extension"
+  ],
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
+  }
+}

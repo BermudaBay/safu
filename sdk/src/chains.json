@@ -1,0 +1,178 @@
+[
+  {
+    "id": 1,
+    "name": "Ethereum",
+    "nativeCurrency": { "name": "Ether", "symbol": "ETH", "decimals": 18 },
+    "rpcUrls": [
+      "https://ethereum-rpc.publicnode.com",
+      "https://eth.drpc.org",
+      "https://1rpc.io/eth",
+      "https://rpc.flashbots.net",
+      "https://rpc.mevblocker.io"
+    ]
+  },
+  {
+    "id": 100,
+    "name": "Gnosis",
+    "nativeCurrency": { "name": "xDAI", "symbol": "XDAI", "decimals": 18 },
+    "rpcUrls": [
+      "https://gnosis-rpc.publicnode.com",
+      "https://rpc.gnosischain.com",
+      "https://gnosis.drpc.org",
+      "https://1rpc.io/gnosis"
+    ]
+  },
+  {
+    "id": 10,
+    "name": "Optimism",
+    "nativeCurrency": { "name": "Ether", "symbol": "ETH", "decimals": 18 },
+    "rpcUrls": [
+      "https://optimism-rpc.publicnode.com",
+      "https://mainnet.optimism.io",
+      "https://optimism.drpc.org",
+      "https://1rpc.io/op"
+    ]
+  },
+  {
+    "id": 8453,
+    "name": "Base",
+    "nativeCurrency": { "name": "Ether", "symbol": "ETH", "decimals": 18 },
+    "rpcUrls": [
+      "https://base-rpc.publicnode.com",
+      "https://mainnet.base.org",
+      "https://base.drpc.org",
+      "https://1rpc.io/base"
+    ]
+  },
+  {
+    "id": 42161,
+    "name": "Arbitrum One",
+    "nativeCurrency": { "name": "Ether", "symbol": "ETH", "decimals": 18 },
+    "rpcUrls": [
+      "https://arbitrum-one-rpc.publicnode.com",
+      "https://arb1.arbitrum.io/rpc",
+      "https://arbitrum.drpc.org",
+      "https://1rpc.io/arb"
+    ]
+  },
+  {
+    "id": 137,
+    "name": "Polygon PoS",
+    "nativeCurrency": { "name": "POL", "symbol": "POL", "decimals": 18 },
+    "rpcUrls": [
+      "https://polygon-bor-rpc.publicnode.com",
+      "https://polygon.drpc.org",
+      "https://1rpc.io/matic",
+      "https://public.blazingnode.com"
+    ]
+  },
+  {
+    "id": 56,
+    "name": "BNB Smart Chain",
+    "nativeCurrency": { "name": "BNB", "symbol": "BNB", "decimals": 18 },
+    "rpcUrls": [
+      "https://bsc-rpc.publicnode.com",
+      "https://bsc-dataseed.bnbchain.org",
+      "https://bsc.drpc.org",
+      "https://1rpc.io/bnb"
+    ]
+  },
+  {
+    "id": 43114,
+    "name": "Avalanche C-Chain",
+    "nativeCurrency": { "name": "Avalanche", "symbol": "AVAX", "decimals": 18 },
+    "rpcUrls": [
+      "https://avalanche-c-chain-rpc.publicnode.com",
+      "https://api.avax.network/ext/bc/C/rpc",
+      "https://avalanche.drpc.org",
+      "https://1rpc.io/avax/c"
+    ]
+  },
+  {
+    "id": 59144,
+    "name": "Linea",
+    "nativeCurrency": { "name": "Ether", "symbol": "ETH", "decimals": 18 },
+    "rpcUrls": [
+      "https://rpc.linea.build",
+      "https://linea-rpc.publicnode.com",
+      "https://linea.drpc.org",
+      "https://1rpc.io/linea"
+    ]
+  },
+  {
+    "id": 534352,
+    "name": "Scroll",
+    "nativeCurrency": { "name": "Ether", "symbol": "ETH", "decimals": 18 },
+    "rpcUrls": [
+      "https://rpc.scroll.io",
+      "https://scroll-rpc.publicnode.com",
+      "https://scroll.drpc.org",
+      "https://1rpc.io/scroll"
+    ]
+  },
+  {
+    "id": 130,
+    "name": "Unichain",
+    "nativeCurrency": { "name": "Ether", "symbol": "ETH", "decimals": 18 },
+    "rpcUrls": [
+      "https://mainnet.unichain.org",
+      "https://unichain-rpc.publicnode.com",
+      "https://unichain.drpc.org"
+    ]
+  },
+  {
+    "id": 11155111,
+    "name": "Sepolia",
+    "testnet": true,
+    "nativeCurrency": { "name": "Sepolia Ether", "symbol": "ETH", "decimals": 18 },
+    "rpcUrls": [
+      "https://ethereum-sepolia-rpc.publicnode.com",
+      "https://1rpc.io/sepolia",
+      "https://rpc.sepolia.ethpandaops.io"
+    ]
+  },
+  {
+    "id": 560048,
+    "name": "Hoodi",
+    "testnet": true,
+    "nativeCurrency": { "name": "Hoodi Ether", "symbol": "ETH", "decimals": 18 },
+    "rpcUrls": [
+      "https://ethereum-hoodi-rpc.publicnode.com",
+      "https://rpc.hoodi.ethpandaops.io",
+      "https://hoodi.drpc.org"
+    ]
+  },
+  {
+    "id": 84532,
+    "name": "Base Sepolia",
+    "testnet": true,
+    "nativeCurrency": { "name": "Sepolia Ether", "symbol": "ETH", "decimals": 18 },
+    "rpcUrls": [
+      "https://base-sepolia-rpc.publicnode.com",
+      "https://sepolia.base.org",
+      "https://base-sepolia.drpc.org"
+    ]
+  },
+  {
+    "id": 11155420,
+    "name": "OP Sepolia",
+    "testnet": true,
+    "nativeCurrency": { "name": "Sepolia Ether", "symbol": "ETH", "decimals": 18 },
+    "rpcUrls": [
+      "https://optimism-sepolia-rpc.publicnode.com",
+      "https://sepolia.optimism.io",
+      "https://optimism-sepolia.drpc.org"
+    ]
+  },
+  {
+    "id": 421614,
+    "name": "Arbitrum Sepolia",
+    "testnet": true,
+    "nativeCurrency": { "name": "Sepolia Ether", "symbol": "ETH", "decimals": 18 },
+    "rpcUrls": [
+      "https://arbitrum-sepolia-rpc.publicnode.com",
+      "https://sepolia-rollup.arbitrum.io/rpc",
+      "https://arbitrum-sepolia.drpc.org"
+    ]
+  }
+]

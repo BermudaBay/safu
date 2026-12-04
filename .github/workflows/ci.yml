@@ -1,0 +1,64 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    env:
+      FORK_URL: ${{ secrets.FORK_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: v1.10.1
+      - name: Build the leanSPHINCS signer (forge tests call it over FFI)
+        working-directory: sdk/wasm
+        run: CARGO_TARGET_DIR="$GITHUB_WORKSPACE/contracts/cache/cargo" cargo build --release --locked --manifest-path leansphincs/Cargo.toml
+      - working-directory: contracts
+        run: forge build --sizes
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.23.0
+          cache: npm
+      - name: Committed deployment payloads match the sources
+        run: npm ci && node scripts/build-payloads.mjs && git diff --exit-code contracts/deployments.json sdk/src
+      - working-directory: contracts
+        run: forge test
+      - name: Mainnet-fork suite
+        if: env.FORK_URL != ''
+        working-directory: contracts
+        run: forge test --match-path 'test/fork/*' --fork-url "$FORK_URL" --fork-block-number 26556793
+
+  js:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.23.0
+          cache: npm
+      - name: Dependencies pinned exactly
+        run: >-
+          node -e 'for (const f of require("child_process").execSync("git ls-files *package.json").toString().split("\n").filter(Boolean))
+          for (const k of ["dependencies", "devDependencies"]) for (const [n, v] of Object.entries(require("./" + f)[k] || {}))
+          if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(v)) { console.error(f + ": " + n + " " + v); process.exitCode = 1; }'
+      - run: npm ci
+      - run: npm run typecheck --workspaces --if-present
+      - run: npm test --workspaces --if-present
+      - run: npm run build -w frontend
+      - run: npm run build -w extension
+        if: hashFiles('extension/package.json') != ''
+
+  wasm:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.23.0
+      - name: Committed inline signer matches a reproducible build
+        run: sdk/scripts/build-wasm.sh --docker && git diff --exit-code sdk/src/wasm
