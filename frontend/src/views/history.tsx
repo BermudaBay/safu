@@ -2,7 +2,7 @@ import {
   decodeSafeTx, HistoryScan, knownTokens, logClients, LogsUnavailableError, rpcUnavailable, safeTxFromJson, type DecodedCall, type HistoryEntry, type QueuedTx,
   type SafeInfo, type Token,
 } from '@safu/sdk';
-import { ArrowDownLeft, ArrowUpRight, ChevronDown, Code, Plus, Puzzle } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, ChevronDown, Code, Plus, Puzzle, UserCog } from 'lucide-react';
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { zeroAddress, type Address } from 'viem';
 import { Link, useLocation } from 'wouter';
@@ -12,7 +12,7 @@ import { Button, CopyButton, Loading, Notice, Rows, Tabs, useFlat } from '../ui/
 import { useTokens } from './assets.tsx';
 import { Messages } from './messages.tsx';
 import {
-  AuditLog, CallFacts, CallTree, DetailsBox, Expanded, Explorer, Facts, Party, pendingTxs, QueueList, signSteps, summary, tokenAmount, TransferFacts, TxInfo,
+  AuditLog, CallFacts, CallTree, DetailsBox, Expanded, Explorer, Facts, Party, migrateInfo, pendingTxs, QueueList, signSteps, singletonName, summary, tokenAmount, TransferFacts, TxInfo,
   TxType, validSigs, type AuditStep, type TxTitle,
 } from './tx.tsx';
 
@@ -56,7 +56,9 @@ function describe(e: HistoryEntry, info: SafeInfo, tokens: Token[], nameOf?: (a:
   const firstOut = e.transfers.find((t) => sameHex(t.from, safe) && !sameHex(t.to, fee));
   if (e.created) return { icon: Plus, type: 'Safe Account created', info: `${e.created.threshold} of ${e.created.owners.length} owners`, amounts };
   if (decoded) {
-    const t = summary(decoded, info, tokens, nameOf);
+    const s = summary(decoded, info, tokens, nameOf);
+    // A migration that moved the Safe to another singleton is an upgrade, whatever the Safe runs now.
+    const t = e.upgradedTo ? { ...s, type: `Upgrade to ${singletonName(e.upgradedTo)}`, icon: UserCog, info: migrateInfo(decoded) ?? s.info } : s;
     // What moved, not what was asked: a failed send moved nothing, a swap shows both legs.
     const tone = t.tone && !amounts.length ? undefined : t.tone;
     return { ...t, tone, amounts, decoded };

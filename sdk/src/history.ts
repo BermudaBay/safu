@@ -14,6 +14,7 @@ export const TOPICS = {
   moduleSuccess: toEventSelector('ExecutionFromModuleSuccess(address)'),
   moduleFailure: toEventSelector('ExecutionFromModuleFailure(address)'),
   transfer: toEventSelector('Transfer(address,address,uint256)'),
+  upgraded: toEventSelector('ChangedMasterCopy(address)'),
 } as const;
 
 /** Blocks per eth_getLogs call to start with, per chain (free RPCs: 10k on Ethereum, more on Gnosis). */
@@ -51,6 +52,8 @@ export type HistoryEntry = {
   safeTx?: ExecutedSafeTx;
   /** Who sent the chain tx. */
   executor?: Address;
+  /** The singleton a migration moved the Safe to (ChangedMasterCopy). */
+  upgradedTo?: Address;
 };
 
 type LogLike = {
@@ -91,6 +94,8 @@ export function parseLogs(safe: Address, tokens: readonly Address[], logs: reado
         } else if (t0 === TOPICS.setup) {
           const [owners, threshold] = decodeAbiParameters([{ type: 'address[]' }, { type: 'uint256' }, { type: 'address' }, { type: 'address' }], l.data);
           patch.created = { owners: [...owners], threshold };
+        } else if (t0 === TOPICS.upgraded) {
+          patch.upgradedTo = getAddress(slice(l.data, 12, 32));
         } else continue;
       } else if (t0 === TOPICS.transfer && l.topics.length === 3 && listed.has(l.address.toLowerCase())) {
         const from = topicAddress(t1);
@@ -131,9 +136,9 @@ export async function scanLogs(client: PublicClient, safe: Address, tokens: read
   const self = pad(safe.toLowerCase() as Hex);
   const get = (address: Address | Address[], topics: (Hex | Hex[] | null)[]) =>
     client.request({ method: 'eth_getLogs', params: [{ address, topics, ...range }] });
-  const { success, failure, received, setup, moduleSuccess, moduleFailure, transfer } = TOPICS;
+  const { success, failure, received, setup, moduleSuccess, moduleFailure, transfer, upgraded } = TOPICS;
   const logs = await Promise.all([
-    get(safe, [[success, failure, received, setup, moduleSuccess, moduleFailure]]),
+    get(safe, [[success, failure, received, setup, moduleSuccess, moduleFailure, upgraded]]),
     ...(tokens.length ? [get([...tokens], [transfer, self]), get([...tokens], [transfer, null, self])] : []),
   ]);
   return parseLogs(safe, tokens, logs.flat());

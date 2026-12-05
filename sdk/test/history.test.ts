@@ -10,6 +10,7 @@ const SAFE = getAddress('0x5afe5afe5afe5afe5afe5afe5afe5afe5afe5afe');
 const TOKEN = getAddress('0x7070707070707070707070707070707070707070');
 const OTHER = getAddress('0x6060606060606060606060606060606060606060');
 const A = getAddress('0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+const B = getAddress('0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb');
 const word = (n: bigint) => toHex(n, { size: 32 });
 const tx = (n: number) => toHex(n, { size: 32 });
 const H1 = `0x${'11'.repeat(32)}` as Hex;
@@ -53,13 +54,16 @@ test('parseLogs: Safe events (1.3 and 1.4 layouts), listed token transfers, grou
     // tx 8, block 1: creation and a module execution
     log(SAFE, [TOPICS.setup, pad(A)], encodeAbiParameters([{ type: 'address[]' }, { type: 'uint256' }, { type: 'address' }, { type: 'address' }], [[A], 1n, OTHER, OTHER]), 8, 1, 0),
     log(SAFE, [TOPICS.moduleSuccess, pad(OTHER)], '0x', 8, 1, 1),
+    log(SAFE, [TOPICS.upgraded], pad(B), 1, 10, 2),
+    log(OTHER, [TOPICS.upgraded], pad(OTHER), 2, 12, 4),
   ]);
   assert.deepEqual(entries.map((e) => e.txHash), [tx(2), tx(3), tx(1), tx(8)]);
   const [failed, incoming, executed, created] = entries;
   assert.deepEqual({ ...executed }, {
-    txHash: tx(1), block: 10n, logIndex: 1, safeTxHash: H1, payment: 7n, failed: false,
+    txHash: tx(1), block: 10n, logIndex: 2, safeTxHash: H1, payment: 7n, failed: false, upgradedTo: B,
     transfers: [{ token: TOKEN, from: SAFE, to: A, amount: 5n }],
   });
+  assert.equal(failed.upgradedTo, undefined);
   assert.equal(failed.safeTxHash, H1);
   assert.equal(failed.failed, true);
   assert.equal(failed.payment, 0n);

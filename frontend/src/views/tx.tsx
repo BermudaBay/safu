@@ -1,6 +1,6 @@
 import {
   applyRelayQuote, checkSigningPolicy, decodeDowngrade, decodeSafeTx, deployments, earlierDeployments, isMultiSend, knownTokens, maxGasRefund, packEcdsaSignatures, packPqSignatures, prepareExecution,
-  relayQuote, SAFE_MIGRATION, safeTxFromJson, safeTxHash, safeTxTypedData, toSafeTx, type Call, type DecodedCall, type Downgrade, type QueuedTx, type SafeInfo, type SafeTx, type Token,
+  relayQuote, SAFE_MIGRATION, safeTxFromJson, safeTxHash, safeTxTypedData, safuVersion, toSafeTx, type Call, type DecodedCall, type Downgrade, type QueuedTx, type SafeInfo, type SafeTx, type Token,
   type TxSignature,
 } from '@safu/sdk';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Clock, Code, ExternalLink, Hash, Layers, PenLine, Plus, Puzzle, Settings2, UserCog, X, type LucideIcon } from 'lucide-react';
@@ -42,6 +42,17 @@ const flat = (c: DecodedCall): DecodedCall[] => [c, ...(c.calls ?? []).flatMap(f
 export const migrationKeys = (c?: DecodedCall) =>
   c?.function === 'migrate' && c.operation === 1 && sameHex(c.to, deployments.SafuMigration) ? (c.args?.[0] as Hex[]) : undefined;
 
+/** A singleton's name: the current Safu, an earlier deployment, or its address. */
+export function singletonName(a: string) {
+  if (sameHex(a, deployments.Safu)) return `Safu ${safuVersion}`;
+  const d = earlierDeployments.find((x) => sameHex(x.singleton, a));
+  return d ? `${d.name} ${d.version}` : shortAddr(a);
+}
+
+/** "t of n leanSPHINCS keys" for a decoded migrate, else undefined. */
+export const migrateInfo = (c: DecodedCall) =>
+  c.function === 'migrate' && Array.isArray(c.args?.[0]) ? `${c.args?.[1]} of ${(c.args[0] as unknown[]).length} leanSPHINCS keys` : undefined;
+
 /** A list row's title, as Safe{Wallet} shows it: type (icon + label) and info (an amount, or a short description). */
 export type TxTitle = {
   type: string;
@@ -65,7 +76,10 @@ export function summary(
 ): TxTitle {
   const who = (a: string) => nameAndAddr(a, nameOf(a));
   const keys = migrationKeys(c);
-  if (keys) return { type: info.isPQ ? 'Change owners' : 'Upgrade to leanSPHINCS', icon: UserCog, info: `${c.args?.[1]} of ${keys.length} leanSPHINCS keys`, amounts: [] };
+  if (keys) {
+    const type = !info.isPQ ? 'Upgrade to leanSPHINCS' : info.outdated ? `Upgrade to Safu ${safuVersion}` : 'Change owners';
+    return { type, icon: UserCog, info: `${c.args?.[1]} of ${keys.length} leanSPHINCS keys`, amounts: [] };
+  }
   const down = decodeDowngrade(c, info.address, c.relay?.receiver);
   // Every owner of a Safu is a leanSPHINCS owner, so the new owners are exactly the added ones (also in history).
   if (down) {
