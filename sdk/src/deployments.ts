@@ -9,6 +9,11 @@ export const deployments = {
   SimulateTxAccessor: '0x07EfA797c55B5DdE3698d876b277aBb6B893654C',
   LeanSphincsLayeredAsm: '0x4de6526D75064ecC8FbCDB26a06B3E4473edEd61',
   SphincsOwnerFactory: '0x7721d84A589eA0587D7139Ea99d034e2a0BF7359',
+  Safu: '0x0c7B3613fF8Db23e0dDf72f88c57D32F0aDb7446',
+  SafuMigration: '0x82728012066881F43D3a2baD1F7CCB65b5D9C12D',
+} as const;
+/** The first deployment (SafePQ 1.5.0): its Safes are PQ Safes that move to Safu with SafuMigration.migrate. */
+export const firstDeployment = {
   SafePQ: '0x1D87fA8a8bf165085564657F8171e66F3a7D3372',
   SafePQMigration: '0x1d05671880b35a9dc84a6fC7a3eD068A3Ef7108A',
 } as const;

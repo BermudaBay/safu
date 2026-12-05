@@ -4,12 +4,17 @@ import {
 } from 'viem';
 import { erc20Abi, migrationAbi, multiSendAbi, ownerFactoryAbi, safeAbi, signMessageLibAbi, sphincsOwnerAbi } from './abi.ts';
 import { ownerAddress } from './create.ts';
-import { deployments } from './deployments.ts';
+import { deployments, firstDeployment } from './deployments.ts';
 import { decodeDowngrade, SAFE_MIGRATION } from './downgrade.ts';
 import { feeTransfers, hasRelayFees, maxGasRefund, relayBaseGas, type Fee, type RelayInfo } from './relay.ts';
 import { checkOwners } from './txs.ts';
 
 export type Operation = 0 | 1;
+
+/** A PQ singleton: Safu, or SafePQ of the first deployment (VERSION 1.5.0), whose Safes move to Safu with migrate. */
+export function isPQSingleton(singleton: Address): boolean {
+  return [deployments.Safu, firstDeployment.SafePQ].some((s) => !isAddressEqual(s, zeroAddress) && isAddressEqual(singleton, s));
+}
 export type Call = { to: Address; value: bigint; data: Hex; operation: Operation };
 export type SafeTx = Call & {
   safeTxGas: bigint; baseGas: bigint; gasPrice: bigint; gasToken: Address; refundReceiver: Address; nonce: bigint;
@@ -207,10 +212,10 @@ export async function checkSigningPolicy(client: PublicClient, safe: Address, tx
   const targets: Address[] = [];
   const calls: Call[] = [];
   const thresholds: bigint[] = [];
-  // Back to ECDSA owners (buildDowngradeTx): the one batch that may delegatecall inside and add owners to a SafePQ.
+  // Back to ECDSA owners (buildDowngradeTx): the one batch that may delegatecall inside and add owners to a Safu.
   const downgrade = tx.operation === 1 ? decodeDowngrade(tx, safe, tx.gasPrice !== 0n ? relay?.receiver : undefined) : null;
   if (tx.operation === 1) {
-    const allowed = [deployments.SafePQMigration, deployments.MultiSendCallOnly, deployments.MultiSend, deployments.SignMessageLib];
+    const allowed = [deployments.SafuMigration, deployments.MultiSendCallOnly, deployments.MultiSend, deployments.SignMessageLib];
     if (!allowed.some((a) => isAddressEqual(a, tx.to))) fail(`delegatecall to ${tx.to} is not allowed`);
     if (isMultiSend(tx.to)) {
       try {
@@ -222,7 +227,7 @@ export async function checkSigningPolicy(client: PublicClient, safe: Address, tx
         if (c.operation !== 0 && !(downgrade && i === 0)) fail('nested delegatecall in batch');
         if (size(c.data)) targets.push(c.to);
       }
-    } else if (isAddressEqual(tx.to, deployments.SafePQMigration)) {
+    } else if (isAddressEqual(tx.to, deployments.SafuMigration)) {
       let keys: readonly Hex[] = [];
       try {
         const d = decodeFunctionData({ abi: migrationAbi, data: tx.data });
@@ -257,7 +262,7 @@ export async function checkSigningPolicy(client: PublicClient, safe: Address, tx
     downgrade ? client.readContract({ address: safe, abi: safeAbi, functionName: 'getOwners' }) : Promise.resolve([] as readonly Address[]),
   ]);
   unique.forEach((t, i) => { if (!codes[i] || codes[i] === '0x') fail(`${t} has no code`); });
-  const isPQ = !isAddressEqual(deployments.SafePQ, zeroAddress) && !!singleton && isAddressEqual(slice(singleton, 12), deployments.SafePQ);
+  const isPQ = !!singleton && isPQSingleton(getAddress(slice(singleton, 12)));
   // Owner and threshold changes on the Safe itself, direct or in a batch.
   for (const c of calls) {
     if (!isAddressEqual(c.to, safe) || size(c.data) < 4) continue;
@@ -278,7 +283,7 @@ export async function checkSigningPolicy(client: PublicClient, safe: Address, tx
     const [nonce, guards, moduleGuards] = await Promise.all([read('nonce'), read('getGuards'), read('getModuleGuards')]);
     // Built from the owners on chain now (prevOwner pointers), so nothing may run before it.
     if (tx.nonce !== nonce) fail('a downgrade must be the next tx: execute or replace the queued txs first');
-    // The standard singleton reads one guard where SafePQ keeps a list (and a guard made for SafePQ may not fit it).
+    // The standard singleton reads one guard where Safu keeps a list (and a guard made for Safu may not fit it).
     if ((guards as readonly Address[]).length || (moduleGuards as readonly Address[]).length) fail('remove the guards before going back to ECDSA owners');
     const code = codes[unique.findIndex((t) => isAddressEqual(t, SAFE_MIGRATION.address))];
     if (!code || keccak256(code) !== SAFE_MIGRATION.codeHash) fail('SafeMigration has unexpected code on this chain');
@@ -308,6 +313,8 @@ export type SafeInfo = {
   version: string;
   singleton: Address;
   isPQ: boolean;
+  /** On SafePQ 1.5.0 (the first deployment): a PQ Safe that moves to Safu with migrate(its keys, its threshold). */
+  outdated: boolean;
   owners: { address: Address; publicKey?: Hex }[];
   threshold: number;
   nonce: bigint;
@@ -349,7 +356,8 @@ export async function getSafe(client: PublicClient, address: Address): Promise<S
     slot(FALLBACK_HANDLER_SLOT),
     client.getBalance({ address }),
   ]);
-  const isPQ = !isAddressEqual(deployments.SafePQ, zeroAddress) && isAddressEqual(singleton, deployments.SafePQ);
+  const isPQ = isPQSingleton(singleton);
+  const outdated = isAddressEqual(singleton, firstDeployment.SafePQ);
   const nonZero = (a: Address) => !isAddressEqual(a, zeroAddress);
   const [guards, moduleGuards, ownerKeys] = await Promise.all([
     isPQ ? client.readContract({ ...c, functionName: 'getGuards' }) : slot(GUARD_SLOT).then((g) => [g].filter(nonZero)),
@@ -357,7 +365,7 @@ export async function getSafe(client: PublicClient, address: Address): Promise<S
     Promise.all(owners.map((o) => ownerPublicKey(client, o))),
   ]);
   return {
-    address, version, singleton, isPQ,
+    address, version, singleton, isPQ, outdated,
     owners: owners.map((o, i) => (ownerKeys[i] ? { address: o, publicKey: ownerKeys[i] } : { address: o })),
     threshold: Number(threshold), nonce, modules: [...modules], guards: [...guards], moduleGuards: [...moduleGuards],
     fallbackHandler, balance,

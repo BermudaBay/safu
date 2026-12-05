@@ -2,12 +2,12 @@
 pragma solidity 0.8.39;
 
 import {Base, CountingGuard, Safe} from "./Base.sol";
-import {SafePQ} from "../src/SafePQ.sol";
+import {Safu} from "../src/Safu.sol";
 import {SphincsOwner} from "../src/SphincsOwner.sol";
 import {SphincsOwnerFactory} from "../src/SphincsOwnerFactory.sol";
 import {CompatibilityFallbackHandler} from "../src/safe/handler/CompatibilityFallbackHandler.sol";
 import {MultiSendCallOnly} from "../src/safe/libraries/MultiSendCallOnly.sol";
-import {SafePQMigration} from "../src/SafePQMigration.sol";
+import {SafuMigration} from "../src/SafuMigration.sol";
 
 contract Reverter {
     fallback() external payable {
@@ -25,7 +25,7 @@ contract LimitedCaller {
 contract Planter {
     function plant(address migration, bytes32[] calldata keys, address module, address owner) external {
         if (keys.length != 0) {
-            (bool ok, ) = migration.delegatecall(abi.encodeCall(SafePQMigration.deployOwners, (keys)));
+            (bool ok, ) = migration.delegatecall(abi.encodeCall(SafuMigration.deployOwners, (keys)));
             require(ok);
         }
         assembly ("memory-safe") {
@@ -41,7 +41,7 @@ contract Planter {
     }
 }
 
-contract SafePQTest is Base {
+contract SafuTest is Base {
     bytes4 internal constant MAGIC = 0x1626ba7e;
     bytes4 internal constant INVALID = 0xffffffff;
 
@@ -70,7 +70,7 @@ contract SafePQTest is Base {
         vm.expectRevert(bytes("No verifier"));
         new SphincsOwnerFactory(address(0xbeef));
         vm.expectRevert(bytes("No factory"));
-        new SafePQ(address(0xbeef));
+        new Safu(address(0xbeef));
     }
 
     // ---------------------------------------------------------------- SphincsOwner and factory
@@ -180,18 +180,18 @@ contract SafePQTest is Base {
         address module = makeAddr("module");
         vm.prank(module);
         vm.expectRevert(bytes("GS104"));
-        SafePQ(payable(safe)).execTransactionFromModule(RECIPIENT, 1, "", CALL);
+        Safu(payable(safe)).execTransactionFromModule(RECIPIENT, 1, "", CALL);
 
         assertTrue(executePQ(safe, list(0), safe, 0, abi.encodeWithSignature("enableModule(address)", module), CALL));
-        assertTrue(SafePQ(payable(safe)).isModuleEnabled(module));
+        assertTrue(Safu(payable(safe)).isModuleEnabled(module));
         uint256 balance = RECIPIENT.balance;
         vm.prank(module);
-        assertTrue(SafePQ(payable(safe)).execTransactionFromModule(RECIPIENT, 1, "", CALL));
+        assertTrue(Safu(payable(safe)).execTransactionFromModule(RECIPIENT, 1, "", CALL));
         vm.prank(module);
-        (bool ok, ) = SafePQ(payable(safe)).execTransactionFromModuleReturnData(RECIPIENT, 1, "", CALL);
+        (bool ok, ) = Safu(payable(safe)).execTransactionFromModuleReturnData(RECIPIENT, 1, "", CALL);
         assertTrue(ok);
         assertEq(RECIPIENT.balance, balance + 2);
-        assertEq(SafePQ(payable(safe)).nonce(), 1);
+        assertEq(Safu(payable(safe)).nonce(), 1);
     }
 
     /// Enabling a module takes a PQ quorum: not a direct call, an ECDSA signature or fewer PQ signatures than the threshold.
@@ -201,7 +201,7 @@ contract SafePQTest is Base {
         bytes memory data = abi.encodeWithSignature("enableModule(address)", module);
         vm.prank(module);
         vm.expectRevert(bytes("GS031"));
-        SafePQ(payable(safe)).enableModule(module);
+        Safu(payable(safe)).enableModule(module);
 
         bytes32 hash = txHash(safe, safe, 0, data, CALL);
         bytes[] memory rejected = new bytes[](3);
@@ -212,10 +212,10 @@ contract SafePQTest is Base {
             vm.expectRevert(bytes("GS029"));
             execute(safe, safe, 0, data, CALL, rejected[i]);
         }
-        assertFalse(SafePQ(payable(safe)).isModuleEnabled(module));
+        assertFalse(Safu(payable(safe)).isModuleEnabled(module));
 
         assertTrue(execute(safe, safe, 0, data, CALL, pqSignatures(list(0, 2), hash)));
-        assertTrue(SafePQ(payable(safe)).isModuleEnabled(module));
+        assertTrue(Safu(payable(safe)).isModuleEnabled(module));
     }
 
     /// Modules and owners planted outside the linked lists by a setup initializer have no authority.
@@ -227,14 +227,14 @@ contract SafePQTest is Base {
         bytes memory data = abi.encodeCall(Planter.plant, (address(migration), publicKeys(list(0, 1, 2)), module, hidden));
         address safe = createProxy(address(singleton), owners, 2, address(new Planter()), data);
         assertOwners(safe, list(0, 1, 2));
-        assertTrue(SafePQ(payable(safe)).isModuleEnabled(module));
+        assertTrue(Safu(payable(safe)).isModuleEnabled(module));
 
         vm.prank(module);
         vm.expectRevert(bytes("GS104"));
-        SafePQ(payable(safe)).execTransactionFromModule(RECIPIENT, 1, "", CALL);
+        Safu(payable(safe)).execTransactionFromModule(RECIPIENT, 1, "", CALL);
         vm.prank(module);
         vm.expectRevert(bytes("GS104"));
-        SafePQ(payable(safe)).execTransactionFromModuleReturnData(RECIPIENT, 1, "", CALL);
+        Safu(payable(safe)).execTransactionFromModuleReturnData(RECIPIENT, 1, "", CALL);
 
         bytes memory signatures = pqSignatures(list(0, 9), txHash(safe, RECIPIENT, 1, "", CALL));
         vm.expectRevert(bytes("GS026"));
@@ -242,7 +242,7 @@ contract SafePQTest is Base {
         assertTrue(executePQ(safe, list(0, 2), RECIPIENT, 1, "", CALL));
     }
 
-    /// A module planted unlinked on a legacy Safe survives migration in storage but cannot act on the SafePQ.
+    /// A module planted unlinked on a legacy Safe survives migration in storage but cannot act on the Safu.
     function test_hiddenModuleSurvivingMigrationRejected() public {
         address[] memory eoas = new address[](2);
         (eoas[0], eoas[1]) = (vm.addr(0xa1), vm.addr(0xa2));
@@ -250,13 +250,13 @@ contract SafePQTest is Base {
         address module = makeAddr("module");
         bytes memory plant = abi.encodeCall(Planter.plant, (address(0), new bytes32[](0), module, address(0)));
         assertTrue(executeECDSA(safe, list(0xa1, 0xa2), address(new Planter()), 0, plant, DELEGATECALL));
-        bytes memory data = abi.encodeCall(SafePQMigration.migrate, (publicKeys(list(0, 1)), 1));
+        bytes memory data = abi.encodeCall(SafuMigration.migrate, (publicKeys(list(0, 1)), 1));
         assertTrue(executeECDSA(safe, list(0xa1, 0xa2), address(migration), 0, data, DELEGATECALL));
         assertMigrated(safe, list(0, 1), 1, true);
 
         vm.prank(module);
         vm.expectRevert(bytes("GS104"));
-        SafePQ(payable(safe)).execTransactionFromModule(RECIPIENT, 1, "", CALL);
+        Safu(payable(safe)).execTransactionFromModule(RECIPIENT, 1, "", CALL);
     }
 
     function test_replay() public {
@@ -299,7 +299,7 @@ contract SafePQTest is Base {
         address[] memory guards = new address[](2);
         (guards[0], guards[1]) = (address(first), address(second));
         assertTrue(executePQ(safe, list(0), safe, 0, abi.encodeWithSignature("setGuards(address[])", guards), CALL));
-        assertEq(SafePQ(payable(safe)).getGuards(), guards);
+        assertEq(Safu(payable(safe)).getGuards(), guards);
 
         assertTrue(executePQ(safe, list(0), RECIPIENT, 1, "", CALL));
         assertEq(first.pre() + first.post() + second.pre() + second.post(), 4);
@@ -309,7 +309,7 @@ contract SafePQTest is Base {
         bytes memory signatures = pqSignatures(list(0), txHash(safe, RECIPIENT, 1, "", CALL));
         vm.expectRevert(bytes("Blocked by guard"));
         execute(safe, RECIPIENT, 1, "", CALL, signatures);
-        assertEq(SafePQ(payable(safe)).nonce(), 2);
+        assertEq(Safu(payable(safe)).nonce(), 2);
     }
 
     function test_batchIsAllOrNothing() public {
@@ -325,7 +325,7 @@ contract SafePQTest is Base {
         vm.expectRevert();
         execute(safe, address(multiSendCallOnly), 0, batch, DELEGATECALL, signatures);
         assertEq(bob.balance, 2);
-        assertEq(SafePQ(payable(safe)).nonce(), 1);
+        assertEq(Safu(payable(safe)).nonce(), 1);
     }
 
     function subCall(address to, uint256 value, bytes memory data) internal pure returns (bytes memory) {

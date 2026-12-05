@@ -70,14 +70,14 @@ test('MultiSend encode / decode', () => {
 });
 
 function fakeClient(threshold: number, pq = false) {
-  const code = new Set([TOKEN, SAFE, deployments.MultiSend, deployments.MultiSendCallOnly, deployments.SafePQMigration, deployments.SignMessageLib, B]
+  const code = new Set([TOKEN, SAFE, deployments.MultiSend, deployments.MultiSendCallOnly, deployments.SafuMigration, deployments.SignMessageLib, B]
     .map((a) => a.toLowerCase()));
   const getThreshold = encodeFunctionData({ abi: safeAbi, functionName: 'getThreshold' });
   return createPublicClient({
     transport: custom({
       async request({ method, params }) {
         if (method === 'eth_getCode') return code.has(params[0].toLowerCase()) ? '0x6001' : '0x';
-        if (method === 'eth_getStorageAt') return pad(pq ? deployments.SafePQ : '0x');
+        if (method === 'eth_getStorageAt') return pad(pq ? deployments.Safu : '0x');
         if (method === 'eth_getBlockByNumber') return { number: '0x1', baseFeePerGas: '0x1', transactions: [] };
         if (method === 'eth_maxPriorityFeePerGas') return '0x1';
         if (method === 'eth_call' && params[0].data === getThreshold) return toHex(threshold, { size: 32 });
@@ -113,7 +113,7 @@ test('signing policy', async () => {
   await no(toSafeTx(self('changeThreshold', [13n]), 0n), /threshold 13 > 12/);
   await no(toSafeTx(batch([ethTransfer(EOA, 1n), self('addOwnerWithThreshold', [EOA, 13n])]), 0n), /threshold 13 > 12/);
   const keys = Array.from({ length: 20 }, (_, i) => pad(toHex(i + 1)));
-  const migrate = (t: bigint) => ({ to: deployments.SafePQMigration, value: 0n, operation: 1 as const,
+  const migrate = (t: bigint) => ({ to: deployments.SafuMigration, value: 0n, operation: 1 as const,
     data: encodeFunctionData({ abi: migrationAbi, functionName: 'migrate', args: [keys, t] }) });
   await no(toSafeTx(migrate(13n), 0n), /threshold 13 > 12/);
   await no(toSafeTx({ ...migrate(2n), data: encodeFunctionData({ abi: migrationAbi, functionName: 'migrate', args: [[keys[0]], 2n] }) }, 0n), /bad threshold/);

@@ -1,5 +1,5 @@
 import {
-  applyRelayQuote, checkSigningPolicy, decodeDowngrade, decodeSafeTx, deployments, isMultiSend, knownTokens, maxGasRefund, packEcdsaSignatures, packPqSignatures, prepareExecution,
+  applyRelayQuote, checkSigningPolicy, decodeDowngrade, decodeSafeTx, deployments, firstDeployment, isMultiSend, knownTokens, maxGasRefund, packEcdsaSignatures, packPqSignatures, prepareExecution,
   relayQuote, SAFE_MIGRATION, safeTxFromJson, safeTxHash, safeTxTypedData, toSafeTx, type Call, type DecodedCall, type Downgrade, type QueuedTx, type SafeInfo, type SafeTx, type Token,
   type TxSignature,
 } from '@safu/sdk';
@@ -17,7 +17,9 @@ import { Hint, useGuide } from '../ui/guide.tsx';
 import { TokenIcon } from '../ui/token.tsx';
 
 export const known = (a: string) =>
-  Object.entries(deployments).find(([, d]) => sameHex(d, a))?.[0] ?? (sameHex(a, SAFE_MIGRATION.address) ? 'SafeMigration' : undefined);
+  Object.entries(deployments).find(([, d]) => sameHex(d, a))?.[0]
+  ?? Object.entries(firstDeployment).find(([, d]) => sameHex(d, a))?.[0]
+  ?? (sameHex(a, SAFE_MIGRATION.address) ? 'SafeMigration' : undefined);
 
 /** `v` units of `token`: with its symbol when listed, else raw units and its address. */
 export function tokenAmount(tokens: readonly Token[], token: Address, v: bigint): string {
@@ -36,9 +38,9 @@ function fmtArg(v: unknown): string {
 }
 
 const flat = (c: DecodedCall): DecodedCall[] => [c, ...(c.calls ?? []).flatMap(flat)];
-/** The keys of a migrate (owner edit) by delegatecall to SafePQMigration, else undefined. */
+/** The keys of a migrate (owner edit) by delegatecall to SafuMigration, else undefined. */
 export const migrationKeys = (c?: DecodedCall) =>
-  c?.function === 'migrate' && c.operation === 1 && sameHex(c.to, deployments.SafePQMigration) ? (c.args?.[0] as Hex[]) : undefined;
+  c?.function === 'migrate' && c.operation === 1 && sameHex(c.to, deployments.SafuMigration) ? (c.args?.[0] as Hex[]) : undefined;
 
 /** A list row's title, as Safe{Wallet} shows it: type (icon + label) and info (an amount, or a short description). */
 export type TxTitle = {
@@ -65,7 +67,7 @@ export function summary(
   const keys = migrationKeys(c);
   if (keys) return { type: info.isPQ ? 'Change owners' : 'Upgrade to leanSPHINCS', icon: UserCog, info: `${c.args?.[1]} of ${keys.length} leanSPHINCS keys`, amounts: [] };
   const down = decodeDowngrade(c, info.address, c.relay?.receiver);
-  // Every owner of a SafePQ is a leanSPHINCS owner, so the new owners are exactly the added ones (also in history).
+  // Every owner of a Safu is a leanSPHINCS owner, so the new owners are exactly the added ones (also in history).
   if (down) {
     const names = down.added.length <= 2 ? down.added.map(who).join(', ') : `${who(down.added[0])} +${down.added.length - 1}`;
     return { type: 'Back to ECDSA owners', icon: UserCog, info: `${down.threshold} of ${down.added.length} ECDSA owners: ${names}`, amounts: [] };
@@ -333,7 +335,7 @@ function TxWarnings({ call }: { call: DecodedCall }) {
       {all.some((c) => c.operation === 1 && sameHex(c.to, SAFE_MIGRATION.address)) && (
         <Notice tone="warn" title="Ends PQAI protection">
           The Safe becomes a standard Safe 1.5.0 again: the new owners sign with ECDSA keys, and no leanSPHINCS key can sign for it.
-          A standard Safe also obeys owner or module entries written outside its lists, which SafePQ ignores: if you did not create
+          A standard Safe also obeys owner or module entries written outside its lists, which Safu ignores: if you did not create
           this Safe, or it ever ran a delegatecall you do not fully trust, move the assets to a new Safe instead.
         </Notice>
       )}
@@ -351,7 +353,7 @@ function useAttested(keys?: Hex[]) {
   }, [keys?.join(), info?.address, info?.isPQ, info?.owners.length, app.chainId, app.served, app.backendUrl]);
 }
 
-/** Each new key with the owner who attested it (legacy Safe) or whether it is already an owner key (SafePQ). */
+/** Each new key with the owner who attested it (legacy Safe) or whether it is already an owner key (Safu). */
 function KeysCheck({ keys, attested }: { keys: Hex[]; attested?: Map<string, Address> | null }) {
   const { info } = useSafe();
   return (
@@ -434,7 +436,7 @@ function fixV(sig: Hex): Hex {
   return v < 27 ? concat([slice(sig, 0, 64), v === 0 ? '0x1b' : '0x1c']) : sig;
 }
 
-/** The user's owner signature over a Safe tx: the leanSPHINCS key for SafePQ, the ECDSA wallet for a legacy Safe. */
+/** The user's owner signature over a Safe tx: the leanSPHINCS key for Safu, the ECDSA wallet for a legacy Safe. */
 function useSigner() {
   const app = useApp();
   return async (info: SafeInfo, tx: SafeTx): Promise<TxSignature> => {

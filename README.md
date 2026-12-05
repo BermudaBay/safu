@@ -1,6 +1,6 @@
 # safu
 
-Post-quantum Safe accounts: Safe v1.5.0 whose owners are
+Post-quantum Safe accounts: Safu 2.0.0, a Safe built on Safe v1.5.0, whose owners are
 [leanSPHINCS](https://github.com/ethereum/EthLib/tree/aa99d5fcfd84e51e337383c477c48f4fba290e00/EthLib/Cryptography/Sphincs)
 keys. Each key lives in its own owner contract, which the Safe asks to check signatures (ERC-1271). Existing ECDSA
 Safes migrate in place, keeping their address and assets. Works on today's Ethereum; no new EIPs.
@@ -16,7 +16,8 @@ safu stands on the post-quantum signature work of **Nicolas Consigny** in
 [nconsigny/SPHINCS-](https://github.com/nconsigny/SPHINCS-): the leanSPHINCS verifier (`contracts/src/verifier/`) and
 the signer in `sdk/wasm/leansphincs` come from this work.
 
-It builds on Safe itself: the Safe v1.5.0 contracts in `contracts/src/safe/` are
+It builds on Safe itself: the Safe v1.5.0 contracts in `contracts/src/safe/` (one change: `VERSION` is virtual, so
+Safu reports its own) are
 [safe-smart-account](https://github.com/safe-fndn/safe-smart-account) by **Stefan George**, **Richard Meissner** and
 the Safe team.
 

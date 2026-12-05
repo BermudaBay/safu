@@ -1,4 +1,4 @@
-import { buildCreateSafe, deploymentStatus, deployments, getSafe, safeAbi } from '@safu/sdk';
+import { buildCreateSafe, deploymentStatus, getSafe, isPQSingleton, safeAbi } from '@safu/sdk';
 import { Plus, Rocket, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
@@ -73,7 +73,7 @@ function SafeRow({ address, local, pad }: { address: Address; local: boolean; pa
       app.client.readContract({ ...c, functionName: 'getOwners' }),
       app.client.getStorageAt({ address, slot: '0x0' }),
     ]);
-    return { t: Number(t), n: owners.length, pq: !!slot0 && sameHex(slice(slot0, 12), deployments.SafePQ) };
+    return { t: Number(t), n: owners.length, pq: !!slot0 && isPQSingleton(getAddress(slice(slot0, 12))) };
   }, [address, app.chainId, app.rpcUrl]);
   return (
     <div className="flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-surface-soft">

@@ -3,7 +3,7 @@ pragma solidity 0.8.39;
 
 import {Base, CountingGuard, Safe} from "../Base.sol";
 import {SafeProxyFactory} from "../../src/safe/proxies/SafeProxyFactory.sol";
-import {SafePQMigration} from "../../src/SafePQMigration.sol";
+import {SafuMigration} from "../../src/SafuMigration.sol";
 
 /// Runs against a mainnet fork: forge test --match-path 'test/fork/*' --fork-url <rpc> --fork-block-number 26556793
 contract ForkTest is Base {
@@ -52,7 +52,7 @@ contract ForkTest is Base {
         assertEq(VERIFIER.codehash, 0xa3bd4de40548d50e79e4e62c9301f3edb5a2d3dbc876b881d8bea96532b82406);
         assertEq(migration.FALLBACK_HANDLER(), COMPATIBILITY_FALLBACK_HANDLER);
         assertEq(address(proxyFactory), SAFE_PROXY_FACTORY);
-        // The SDK predicts SafePQ proxy addresses from this creation code (sdk/src/deployments.ts).
+        // The SDK predicts Safu proxy addresses from this creation code (sdk/src/deployments.ts).
         assertEq(keccak256(proxyFactory.proxyCreationCode()), 0x941b3e88811b2f33b8e26783c7407d2e978404581a21c9f07abf2cad9cb87e12);
     }
 
@@ -107,7 +107,7 @@ contract ForkTest is Base {
         assertEq(Safe(payable(safe)).VERSION(), Safe(payable(legacy)).VERSION());
         uint256 nonce = Safe(payable(safe)).nonce();
 
-        bytes memory data = abi.encodeCall(SafePQMigration.migrate, (publicKeys(list(0, 1, 2)), 2));
+        bytes memory data = abi.encodeCall(SafuMigration.migrate, (publicKeys(list(0, 1, 2)), 2));
         assertTrue(executeECDSA(safe, signers, address(migration), 0, data, DELEGATECALL));
 
         assertMigrated(safe, list(0, 1, 2), 2, true);

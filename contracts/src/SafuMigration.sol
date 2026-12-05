@@ -2,7 +2,7 @@
 pragma solidity 0.8.39;
 
 import {SafeStorage, GUARD_STORAGE_SLOT, MODULE_GUARD_STORAGE_SLOT} from "./safe/libraries/SafeStorage.sol";
-import {SafePQ} from "./SafePQ.sol";
+import {Safu} from "./Safu.sol";
 import {SphincsOwnerFactory} from "./SphincsOwnerFactory.sol";
 
 /**
@@ -23,17 +23,17 @@ interface IMigratingSafe {
 }
 
 /**
- * @title SafePQMigration
+ * @title SafuMigration
  * @notice DELEGATECALL-only. `migrate` switches a Safe 1.3.0 / 1.4.1 / 1.5.0 proxy (L1 or L2 singleton) in place to
- *         SafePQ, or edits the owners of a SafePQ. `deployOwners` is the `setup` hook of new SafePQ Safes.
+ *         Safu, or edits the owners of a Safu. `deployOwners` is the `setup` hook of new Safu Safes.
  * @dev Only for the standard proxy that keeps the singleton in slot 0. Owner, module and handler changes are self-calls
  *      (`msg.sender == address(this)`), so they run the current singleton's checks and emit its events.
  */
-contract SafePQMigration is SafeStorage {
+contract SafuMigration is SafeStorage {
     address internal constant SENTINEL = address(0x1);
 
     address public immutable SELF;
-    address public immutable SAFE_PQ;
+    address public immutable SAFU;
     address public immutable FACTORY;
     address public immutable FALLBACK_HANDLER;
 
@@ -44,21 +44,21 @@ contract SafePQMigration is SafeStorage {
         _;
     }
 
-    constructor(address safePQ, address factory, address fallbackHandler) {
+    constructor(address safu, address factory, address fallbackHandler) {
         SELF = address(this);
-        SAFE_PQ = safePQ;
+        SAFU = safu;
         FACTORY = factory;
         FALLBACK_HANDLER = fallbackHandler;
     }
 
     /**
      * @notice Makes the owners of `publicKeys` the only owners, sets `threshold` and sets the fallback handler. On a
-     *         non-PQ Safe it also disables all modules, clears the guards and switches the singleton to SafePQ.
+     *         non-PQ Safe it also disables all modules, clears the guards and switches the singleton to Safu.
      * @param publicKeys The owners' public keys, in the order `getOwners()` lists the added owners.
      */
     function migrate(bytes32[] calldata publicKeys, uint256 threshold) external onlyDelegateCall {
         IMigratingSafe safe = IMigratingSafe(address(this));
-        bool isPQ = singleton == SAFE_PQ;
+        bool isPQ = singleton == SAFU;
         if (!isPQ) {
             bytes32 version = keccak256(bytes(safe.VERSION()));
             require(version == keccak256("1.3.0") || version == keccak256("1.4.1") || version == keccak256("1.5.0"), "Unsupported Safe version");
@@ -91,10 +91,10 @@ contract SafePQMigration is SafeStorage {
                 sstore(GUARD_STORAGE_SLOT, 0)
                 sstore(MODULE_GUARD_STORAGE_SLOT, 0)
             }
-            singleton = SAFE_PQ;
-            emit ChangedMasterCopy(SAFE_PQ);
+            singleton = SAFU;
+            emit ChangedMasterCopy(SAFU);
             // Reverts unless the proxy delegates to the singleton in slot 0.
-            require(SafePQ(payable(address(this))).SPHINCS_OWNER_FACTORY() == FACTORY, "Singleton not switched");
+            require(Safu(payable(address(this))).SPHINCS_OWNER_FACTORY() == FACTORY, "Singleton not switched");
         }
     }
 

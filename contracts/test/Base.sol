@@ -8,8 +8,8 @@ import {SafeProxyFactory} from "../src/safe/proxies/SafeProxyFactory.sol";
 import {CompatibilityFallbackHandler} from "../src/safe/handler/CompatibilityFallbackHandler.sol";
 import {MultiSendCallOnly} from "../src/safe/libraries/MultiSendCallOnly.sol";
 import {GUARD_STORAGE_SLOT, MODULE_GUARD_STORAGE_SLOT, FALLBACK_HANDLER_STORAGE_SLOT} from "../src/safe/libraries/SafeStorage.sol";
-import {SafePQ} from "../src/SafePQ.sol";
-import {SafePQMigration} from "../src/SafePQMigration.sol";
+import {Safu} from "../src/Safu.sol";
+import {SafuMigration} from "../src/SafuMigration.sol";
 import {SphincsOwnerFactory} from "../src/SphincsOwnerFactory.sol";
 
 /// Counts its calls; accepts every interface, so it serves as transaction and module guard of every Safe version.
@@ -70,10 +70,10 @@ abstract contract Base is Test {
     Enum.Operation internal constant DELEGATECALL = Enum.Operation.DelegateCall;
 
     SphincsOwnerFactory internal factory;
-    SafePQ internal singleton;
+    Safu internal singleton;
     CompatibilityFallbackHandler internal handler;
     SafeProxyFactory internal proxyFactory;
-    SafePQMigration internal migration;
+    SafuMigration internal migration;
     MultiSendCallOnly internal multiSendCallOnly;
     address internal submitter = makeAddr("submitter");
     uint256 internal saltNonce;
@@ -97,9 +97,9 @@ abstract contract Base is Test {
         addresses = new address[](4);
         addresses[0] = create2(vm.getCode("LeanSphincsLayeredAsm.sol:LeanSphincsLayeredAsm"));
         factory = SphincsOwnerFactory(addresses[1] = create2(bytes.concat(type(SphincsOwnerFactory).creationCode, abi.encode(VERIFIER))));
-        singleton = SafePQ(payable(addresses[2] = create2(bytes.concat(type(SafePQ).creationCode, abi.encode(factory)))));
-        migration = SafePQMigration(
-            addresses[3] = create2(bytes.concat(type(SafePQMigration).creationCode, abi.encode(singleton, factory, handler)))
+        singleton = Safu(payable(addresses[2] = create2(bytes.concat(type(Safu).creationCode, abi.encode(factory)))));
+        migration = SafuMigration(
+            addresses[3] = create2(bytes.concat(type(SafuMigration).creationCode, abi.encode(singleton, factory, handler)))
         );
     }
 
@@ -207,12 +207,12 @@ abstract contract Base is Test {
         (l[0], l[1], l[2], l[3], l[4]) = (a, b, c, d, e);
     }
 
-    /// A new SafePQ owned by the owners of `keys`, which its setup deploys through `SafePQMigration.deployOwners`.
-    function createSafe(uint256[] memory keys, uint256 threshold) internal returns (SafePQ safe) {
+    /// A new Safu owned by the owners of `keys`, which its setup deploys through `SafuMigration.deployOwners`.
+    function createSafe(uint256[] memory keys, uint256 threshold) internal returns (Safu safe) {
         address[] memory owners = new address[](keys.length);
         for (uint256 i = 0; i < keys.length; ++i) owners[i] = ownerOf(keys[i]);
-        bytes memory setupData = abi.encodeCall(SafePQMigration.deployOwners, (publicKeys(keys)));
-        safe = SafePQ(payable(createProxy(address(singleton), owners, threshold, address(migration), setupData)));
+        bytes memory setupData = abi.encodeCall(SafuMigration.deployOwners, (publicKeys(keys)));
+        safe = Safu(payable(createProxy(address(singleton), owners, threshold, address(migration), setupData)));
     }
 
     function createProxy(address impl, address[] memory owners, uint256 threshold, address to, bytes memory data)
@@ -267,13 +267,14 @@ abstract contract Base is Test {
         return address(uint160(uint256(vm.load(safe, 0))));
     }
 
-    /// Asserts the state of a Safe migrated to SafePQ: owners, threshold, the fallback handler and, if
+    /// Asserts the state of a Safe migrated to Safu: owners, threshold, the fallback handler and, if
     /// `legacyCleared` (first migration), no modules and no guards.
     function assertMigrated(address safe, uint256[] memory keys, uint256 threshold, bool legacyCleared) internal {
-        SafePQ pq = SafePQ(payable(safe));
+        Safu pq = Safu(payable(safe));
         assertEq(singletonOf(safe), address(singleton), "singleton");
         assertOwners(safe, keys);
         assertEq(pq.getThreshold(), threshold, "threshold");
+        assertEq(pq.VERSION(), "2.0.0", "version");
         assertEq(address(uint160(uint256(vm.load(safe, FALLBACK_HANDLER_STORAGE_SLOT)))), address(handler), "handler");
         if (legacyCleared) {
             (address[] memory modules, ) = pq.getModulesPaginated(address(1), 10);

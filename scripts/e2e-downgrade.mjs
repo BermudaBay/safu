@@ -1,5 +1,5 @@
 // Back to ECDSA owners, proven on an anvil fork of Gnosis (where the official Safe 1.5.0 contracts, SafeMigration and
-// safu's contracts are deployed): a 2-of-3 SafePQ signs one downgrade batch with two leanSPHINCS keys, ends up a
+// safu's contracts are deployed): a 2-of-3 Safu signs one downgrade batch with two leanSPHINCS keys, ends up a
 // standard SafeL2 1.5.0 owned 2-of-2 by two ECDSA keys, which then move funds, while the old keys no longer can.
 // Usage: node scripts/e2e-downgrade.mjs   (FORK_URL defaults to a public Gnosis RPC)
 import assert from 'node:assert/strict';
@@ -35,7 +35,7 @@ try {
   const send = async (req) => client.waitForTransactionReceipt({ hash: await wallet.sendTransaction(req), pollingInterval: 100 });
   const nonceOf = (safe) => client.readContract({ address: safe, abi: safeAbi, functionName: 'nonce' });
 
-  // A 2-of-3 SafePQ, funded.
+  // A 2-of-3 Safu, funded.
   await init();
   const keys = [new LocalSigner(randomSeed()), new LocalSigner(randomSeed()), new LocalSigner(randomSeed())];
   const create = buildCreateSafe({ publicKeys: keys.map((k) => k.publicKey), threshold: 2 });
@@ -44,7 +44,7 @@ try {
   await test.setBalance({ address: safe, value: parseEther('1') });
   const before = await getSafe(client, safe);
   assert.ok(before.isPQ && before.threshold === 2 && before.owners.length === 3);
-  log(`2-of-3 SafePQ ${safe}`);
+  log(`2-of-3 Safu ${safe}`);
 
   // The downgrade: one batch, signed by two leanSPHINCS keys, through the signing policy, executed by any EOA.
   const e1 = privateKeyToAccount(generatePrivateKey());

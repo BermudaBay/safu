@@ -63,7 +63,7 @@ export function GuideProvider({ route, children }: { route: Route; children: Rea
   // A PQ Safe needs no guide; a Safe route that is not a Safe keeps the user at "open".
   const legacy = !!route.safe && !!info && !info.isPQ;
   const mig = legacy
-    ? (safe?.txs ?? []).find((q) => !q.executed && q.tx.operation === 1 && isAddressEqual(q.tx.to, deployments.SafePQMigration) && BigInt(q.tx.nonce) >= info!.nonce)
+    ? (safe?.txs ?? []).find((q) => !q.executed && q.tx.operation === 1 && isAddressEqual(q.tx.to, deployments.SafuMigration) && BigInt(q.tx.nonce) >= info!.nonce)
     : undefined;
   const mine = !!app.account && !!wallet && (regs.data ?? []).some((r) => sameHex(r.signer, wallet) && sameHex(r.publicKey, app.account!.publicKey));
   const sigs = mig?.signatures.length ?? 0;

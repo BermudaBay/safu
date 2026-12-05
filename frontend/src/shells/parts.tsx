@@ -18,6 +18,7 @@ import { SafeSettings } from '../views/safesettings.tsx';
 import { GlobalSettings } from '../views/settings.tsx';
 import { Transactions } from '../views/history.tsx';
 import { pendingTxs } from '../views/tx.tsx';
+import { version } from '../../package.json';
 
 export type View = 'safes' | 'create' | 'settings' | 'address-book' | 'dashboard' | 'assets' | 'transactions' | 'apps' | 'new' | 'owners' | 'migrate';
 /** `kind`: the new tx form or the transactions tab; `token`: the token a new transfer sends. */
@@ -275,7 +276,7 @@ export function Colophon({ theme }: { theme?: boolean }) {
   const app = useApp();
   return (
     <div className="flex items-center gap-2 px-6 py-4 text-xs text-mute tabular-nums">
-      Safu v0.2.1
+      Safu v{version}
       <span aria-hidden>·</span>
       <a href="https://github.com/BermudaBay/safu" target="_blank" rel="noreferrer" className="hover:text-ink hover:underline">GitHub</a>
       {theme && <ThemeToggle className="ml-auto size-8" theme={app.theme.theme} toggle={app.theme.toggle} />}

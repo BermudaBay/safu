@@ -334,12 +334,13 @@ function WebKeys({ ext, start }: { ext: ExtensionLink; start?: boolean }) {
   }
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Chip tone="brand"><KeyRound className="size-3.5" />Browser key</Chip>
-        {(present || ext.url) && <span className="text-body">The extension is safer.</span>}
-        {!present && ext.url && <Button variant="link" size="sm" onClick={store}>Add extension</Button>}
-        {!browserKey && <Button variant="link" size="sm" onClick={() => setPick(false)}>Back</Button>}
-      </div>
+      {(present || ext.url || !browserKey) && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          {(present || ext.url) && <span className="text-body">The extension is safer.</span>}
+          {!present && ext.url && <Button variant="link" size="sm" onClick={store}>Add extension</Button>}
+          {!browserKey && <Button variant="link" size="sm" onClick={() => setPick(false)}>Back</Button>}
+        </div>
+      )}
       {reload}
       {present && browserKey && <Move done={() => { ext.use(true); setPick(false); changed(); connect(); }} />}
       <Vault onChange={changed} />

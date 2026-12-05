@@ -2,8 +2,8 @@
 pragma solidity 0.8.39;
 
 import {Base, CountingGuard, Safe} from "./Base.sol";
-import {SafePQ} from "../src/SafePQ.sol";
-import {SafePQMigration} from "../src/SafePQMigration.sol";
+import {Safu} from "../src/Safu.sol";
+import {SafuMigration} from "../src/SafuMigration.sol";
 
 contract MigrationTest is Base {
     function setUp() public {
@@ -11,7 +11,7 @@ contract MigrationTest is Base {
     }
 
     function migrateData(uint256[] memory keys, uint256 threshold) internal returns (bytes memory) {
-        return abi.encodeCall(SafePQMigration.migrate, (publicKeys(keys), threshold));
+        return abi.encodeCall(SafuMigration.migrate, (publicKeys(keys), threshold));
     }
 
     function test_onlyDelegateCall() public {
@@ -22,10 +22,11 @@ contract MigrationTest is Base {
     }
 
     function test_createSafe_deploysOwners() public {
-        SafePQ safe = createSafe(list(2, 0, 1), 2);
+        Safu safe = createSafe(list(2, 0, 1), 2);
         assertOwners(address(safe), list(2, 0, 1));
         assertEq(safe.getThreshold(), 2);
         assertEq(singletonOf(address(safe)), address(singleton));
+        assertEq(safe.VERSION(), "2.0.0");
     }
 
     function test_createSafe_requiresTheOwnersKeys() public {
@@ -34,10 +35,27 @@ contract MigrationTest is Base {
         bytes32[] memory swapped = publicKeys(list(1, 0));
         // setup reports a failed setup call as GS000; deployOwners reverts with "Key is not the next owner".
         vm.expectRevert(bytes("GS000"));
-        createProxy(address(singleton), owners, 1, address(migration), abi.encodeCall(SafePQMigration.deployOwners, (swapped)));
+        createProxy(address(singleton), owners, 1, address(migration), abi.encodeCall(SafuMigration.deployOwners, (swapped)));
         bytes32[] memory missing = publicKeys(list(0));
         vm.expectRevert(bytes("GS000"));
-        createProxy(address(singleton), owners, 1, address(migration), abi.encodeCall(SafePQMigration.deployOwners, (missing)));
+        createProxy(address(singleton), owners, 1, address(migration), abi.encodeCall(SafuMigration.deployOwners, (missing)));
+    }
+
+    /// A Safe on SafePQ 1.5.0 (the first deployment) moves to Safu 2.0.0 with the owner change it already has: same
+    /// keys and threshold, signed by its PQ owners. As for any non-current singleton, modules and guards are cleared.
+    function test_migrate_fromSafePQ150() public {
+        SafePQ150 previous = new SafePQ150(address(factory));
+        address[] memory owners = new address[](3);
+        for (uint256 i = 0; i < 3; ++i) owners[i] = ownerOf(i);
+        address safe = createProxy(address(previous), owners, 2, address(migration), abi.encodeCall(SafuMigration.deployOwners, (publicKeys(list(0, 1, 2)))));
+        assertEq(Safe(payable(safe)).VERSION(), "1.5.0");
+        assertTrue(executePQ(safe, list(0, 1), safe, 0, abi.encodeWithSignature("enableModule(address)", RECIPIENT), CALL));
+        uint256 nonce = Safe(payable(safe)).nonce();
+
+        assertTrue(executePQ(safe, list(1, 2), address(migration), 0, migrateData(list(0, 1, 2), 2), DELEGATECALL));
+        assertMigrated(safe, list(0, 1, 2), 2, true);
+        assertEq(Safe(payable(safe)).nonce(), nonce + 1);
+        assertTrue(executePQ(safe, list(0, 2), RECIPIENT, 1, "", CALL), "PQ owners still sign");
     }
 
     /// An ECDSA Safe (the vendored core, VERSION 1.5.0, with two guards and a module) migrates in place.
@@ -65,8 +83,8 @@ contract MigrationTest is Base {
         assertTrue(executePQ(safe, list(1, 2), RECIPIENT, 1, "", CALL));
     }
 
-    /// On a SafePQ, `migrate` edits the owners and threshold and keeps the guards and modules.
-    function test_migrate_editsOwnersOfSafePQ() public {
+    /// On a Safu, `migrate` edits the owners and threshold and keeps the guards and modules.
+    function test_migrate_editsOwnersOfSafu() public {
         address safe = address(createSafe(list(0, 1), 1));
         address[] memory guards = new address[](1);
         guards[0] = address(new CountingGuard());
@@ -75,8 +93,8 @@ contract MigrationTest is Base {
 
         assertTrue(executePQ(safe, list(0), address(migration), 0, migrateData(list(3, 4, 1), 2), DELEGATECALL));
         assertMigrated(safe, list(3, 4, 1), 2, false);
-        assertEq(SafePQ(payable(safe)).getGuards(), guards);
-        assertTrue(SafePQ(payable(safe)).isModuleEnabled(RECIPIENT), "module kept");
+        assertEq(Safu(payable(safe)).getGuards(), guards);
+        assertTrue(Safu(payable(safe)).isModuleEnabled(RECIPIENT), "module kept");
         assertEq(CountingGuard(guards[0]).pre(), 2);
 
         bytes memory signatures = pqSignatures(list(0, 1), txHash(safe, RECIPIENT, 1, "", CALL));
@@ -98,10 +116,19 @@ contract MigrationTest is Base {
         vm.expectRevert(bytes("GS201"));
         execute(safe, address(migration), 0, data, DELEGATECALL, signatures);
 
-        data = abi.encodeCall(SafePQMigration.migrate, (new bytes32[](0), 1));
+        data = abi.encodeCall(SafuMigration.migrate, (new bytes32[](0), 1));
         signatures = pqSignatures(list(0), txHash(safe, address(migration), 0, data, DELEGATECALL));
         vm.expectRevert(bytes("No owners"));
         execute(safe, address(migration), 0, data, DELEGATECALL, signatures);
-        assertEq(SafePQ(payable(safe)).nonce(), 0);
+        assertEq(Safu(payable(safe)).nonce(), 0);
+    }
+}
+
+/// SafePQ, the first deployment (0x1D87fA8a8bf165085564657F8171e66F3a7D3372): Safu's code, reporting Safe's 1.5.0.
+contract SafePQ150 is Safu {
+    constructor(address factory) Safu(factory) {}
+
+    function VERSION() public pure override returns (string memory) {
+        return "1.5.0";
     }
 }

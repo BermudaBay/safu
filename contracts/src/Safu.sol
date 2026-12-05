@@ -6,18 +6,26 @@ import {Enum} from "./safe/interfaces/Enum.sol";
 import {SphincsOwnerFactory} from "./SphincsOwnerFactory.sol";
 
 /**
- * @title SafePQ
+ * @title Safu
  * @notice A Safe whose signatures must all be ERC-1271 (v = 0) from owners registered by the {SphincsOwnerFactory}.
  *         Modules work as upstream: an enabled module acts without owner signatures.
  * @dev Signers and modules must be reachable in their linked lists, so entries planted outside the lists (by a setup
  *      initializer or a pre-migration delegatecall) have no authority.
  */
-contract SafePQ is Safe {
+contract Safu is Safe {
     address public immutable SPHINCS_OWNER_FACTORY;
 
     constructor(address factory) {
         require(factory.code.length != 0, "No factory");
         SPHINCS_OWNER_FACTORY = factory;
+    }
+
+    /**
+     * @notice Safu's own version (built on Safe 1.5.0). Safes on SafePQ 1.5.0 (the first deployment) move here with
+     *         SafuMigration.migrate, as any Safe 1.5.0 does.
+     */
+    function VERSION() public pure virtual override returns (string memory) {
+        return "2.0.0";
     }
 
     /**

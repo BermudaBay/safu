@@ -3,7 +3,7 @@ import type { Registration } from './api.ts';
 import type { Call } from './safe.ts';
 import { editOwners } from './txs.ts';
 
-/** Legacy Safe 1.3.0 / 1.4.1 / 1.5.0 -> SafePQ, signed by the current ECDSA owners. Only use proven keys. */
+/** Legacy Safe 1.3.0 / 1.4.1 / 1.5.0 -> Safu, signed by the current ECDSA owners. Only use proven keys. */
 export function buildMigrationTx({ publicKeys, threshold }: { safe?: Address; publicKeys: Hex[]; threshold: number }): Call {
   return editOwners(publicKeys, threshold);
 }

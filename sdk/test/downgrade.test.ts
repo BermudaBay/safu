@@ -39,7 +39,7 @@ function replay(start: readonly Address[], calls: Call[]): { owners: Address[]; 
 
 const batchOf = (tx: Call) => decodeMultiSend(decodeFunctionData({ abi: multiSendAbi, data: tx.data }).args[0]);
 
-/** A SafePQ (or legacy Safe) with `owners`; PQ1..PQ3 are SphincsOwners. */
+/** A Safu (or legacy Safe) with `owners`; PQ1..PQ3 are SphincsOwners. */
 function fakeClient(owners: Address[], { pq = true, code = migrationCode, nonce = 0n, guards = [] as Address[], moduleGuards = [] as Address[] }: {
   pq?: boolean; code?: Hex; nonce?: bigint; guards?: Address[]; moduleGuards?: Address[];
 } = {}) {
@@ -57,7 +57,7 @@ function fakeClient(owners: Address[], { pq = true, code = migrationCode, nonce 
           if (params[0].toLowerCase() === SAFE_MIGRATION.address.toLowerCase()) return code;
           return withCode.has(params[0].toLowerCase()) ? '0x6001' : '0x';
         }
-        if (method === 'eth_getStorageAt') return pad(pq ? deployments.SafePQ : '0x');
+        if (method === 'eth_getStorageAt') return pad(pq ? deployments.Safu : '0x');
         if (method === 'eth_getBlockByNumber') return { number: '0x1', baseFeePerGas: '0x1', transactions: [] };
         if (method === 'eth_maxPriorityFeePerGas') return '0x1';
         if (method === 'eth_call') {
@@ -144,7 +144,7 @@ test('downgrade: signing policy', async () => {
   const with_ = (cs: Call[]) => tx({ ...down, data: encodeMultiSend(cs) });
   await no(tx(down), /only a PQ Safe/, fakeClient(current, { pq: false }));
   await no(tx(down), /unexpected code/, fakeClient(current, { code: '0x6001' }));
-  // Only as the next tx (its prevOwner pointers are today's), and with no guard SafePQ keeps that the standard singleton would misread.
+  // Only as the next tx (its prevOwner pointers are today's), and with no guard Safu keeps that the standard singleton would misread.
   await no(tx(down), /next tx/, fakeClient(current, { nonce: 1n }));
   await no(toSafeTx(down, 1n), /next tx/);
   await no(tx(down), /remove the guards/, fakeClient(current, { guards: [E2] }));

@@ -55,8 +55,12 @@ contract Safe is
 
     /**
      * @inheritdoc ISafe
+     * @dev safu: a virtual function instead of upstream's `string public constant VERSION`, so Safu can report its own
+     *      version. Same selector and return value for this contract.
      */
-    string public constant override VERSION = "1.5.0";
+    function VERSION() public pure virtual override returns (string memory) {
+        return "1.5.0";
+    }
 
     /**
      * @dev The precomputed EIP-712 domain separator hash for Safe typed data hashing and signing.

@@ -1,6 +1,6 @@
 // End-to-end proof on an anvil mainnet fork: starts anvil (:8603, FORK_URL at block 26556793) and the backend
 // (:8788, relayer on with anvil account #1), then runs every flow through @safu/sdk and the backend HTTP API. A
-// random anvil-funded EOA stands in for the user's wallet: it sends and pays, with no authority over any SafePQ.
+// random anvil-funded EOA stands in for the user's wallet: it sends and pays, with no authority over any Safu.
 // Usage: node scripts/e2e.mjs
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -118,9 +118,9 @@ async function main() {
   const [s1, s2, s3] = [await newKey(), await newKey(), await newKey()];
   log('3 PQ keys proven (KeyProof verified by the backend through the verifier)');
 
-  // 3. Create a 2-of-3 SafePQ from the EOA, index it, fund it.
+  // 3. Create a 2-of-3 Safu from the EOA, index it, fund it.
   const create = buildCreateSafe({ publicKeys: [s1.publicKey, s2.publicKey, s3.publicKey], threshold: 2 });
-  const created = await send('create 2-of-3 SafePQ', { to: create.to, data: create.data });
+  const created = await send('create 2-of-3 Safu', { to: create.to, data: create.data });
   assert.equal(created.status, 'success');
   // The SDK predicts the address with the official Safe v1.5.0 SafeProxyFactory's proxy creation code.
   const [creation] = parseEventLogs({ abi: parseAbi(['event ProxyCreation(address indexed proxy, address singleton)']), logs: created.logs });
@@ -132,7 +132,7 @@ async function main() {
   await send('', { to: safe, value: parseEther('2') });
   const info = await getSafe(client, safe);
   assert.ok(info.isPQ && info.threshold === 2 && info.owners.length === 3);
-  log(`created 2-of-3 SafePQ ${safe} and funded it`);
+  log(`created 2-of-3 Safu ${safe} and funded it`);
 
   // 4. Proposals need an owner signature; then an ETH send, 2 PQ signatures (the proposer's counts), executed by the EOA.
   const alice = random();
@@ -166,9 +166,9 @@ async function main() {
   assert.equal(await nonceOf(safe), failing.nonce + 1n);
   log('valid batch (WETH deposit + transfer) landed at the same nonce');
 
-  // 6. Key rotation via SafePQMigration.migrate: s3 -> s4; then s4 signs.
+  // 6. Key rotation via SafuMigration.migrate: s3 -> s4; then s4 signs.
   const s4 = await newKey();
-  await execute('key rotation (migrate on SafePQ)', safe, editOwners([s1.publicKey, s2.publicKey, s4.publicKey], 2), [pq(s1, safe), pq(s2, safe)]);
+  await execute('key rotation (migrate on Safu)', safe, editOwners([s1.publicKey, s2.publicKey, s4.publicKey], 2), [pq(s1, safe), pq(s2, safe)]);
   const keys = (await getSafe(client, safe)).owners.map((o) => o.publicKey).sort();
   assert.deepEqual(keys, [s1.publicKey, s2.publicKey, s4.publicKey].sort());
   await execute('ETH send after rotation', safe, ethTransfer(alice, 1n), [pq(s2, safe), pq(s4, safe)]);
@@ -192,12 +192,12 @@ async function main() {
     await api.putRegistration(1, { safe: legacy, publicKey: s.publicKey, signer: owner.address, signature });
   }
   assert.equal((await api.registrations(1, legacy)).length, 2);
-  await execute('migrate Safe 1.4.1 -> SafePQ (2 ECDSA sigs)', legacy, buildMigrationTx({ safe: legacy, publicKeys: [s5.publicKey, s6.publicKey], threshold: 2 }),
+  await execute('migrate Safe 1.4.1 -> Safu (2 ECDSA sigs)', legacy, buildMigrationTx({ safe: legacy, publicKeys: [s5.publicKey, s6.publicKey], threshold: 2 }),
     owners.map((o) => ecdsa(o, legacy)));
   const migrated = await getSafe(client, legacy);
   assert.ok(migrated.isPQ && migrated.nonce === 1n && migrated.threshold === 2 && !migrated.guards.length && !migrated.modules.length);
   assert.deepEqual(migrated.owners.map((o) => o.publicKey), [s5.publicKey, s6.publicKey]);
-  log(`migrated Safe 1.4.1 ${legacy} to SafePQ (attestations, KeyProofs, ECDSA-signed migration)`);
+  log(`migrated Safe 1.4.1 ${legacy} to Safu (attestations, KeyProofs, ECDSA-signed migration)`);
 
   await execute('ETH send on the migrated Safe, 2-of-2', legacy, ethTransfer(alice, 2n), [pq(s5, legacy), pq(s6, legacy)]);
   const ecdsaTx = toSafeTx(ethTransfer(alice, 3n), await nonceOf(legacy));

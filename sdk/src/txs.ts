@@ -31,11 +31,11 @@ export function checkOwners(publicKeys: Hex[], threshold: number): void {
   if (threshold > MAX_THRESHOLD) throw new Error(`threshold > ${MAX_THRESHOLD}`);
 }
 
-/** Sets the PQ owners and threshold (SafePQMigration.migrate by delegatecall); also migrates a legacy Safe. */
+/** Sets the PQ owners and threshold (SafuMigration.migrate by delegatecall); also migrates a legacy Safe. */
 export function editOwners(publicKeys: Hex[], threshold: number): Call {
   checkOwners(publicKeys, threshold);
   return {
-    to: deployments.SafePQMigration,
+    to: deployments.SafuMigration,
     value: 0n,
     data: encodeFunctionData({ abi: migrationAbi, functionName: 'migrate', args: [publicKeys, BigInt(threshold)] }),
     operation: 1,

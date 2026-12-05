@@ -72,7 +72,7 @@ test('key proofs', { skip: fork }, async () => {
   assert.deepEqual(await api.key(unproven.publicKey), { proven: false });
 });
 
-test('create a SafePQ, propose, 2 PQ signatures, execute from an EOA', { skip: fork }, async () => {
+test('create a Safu, propose, 2 PQ signatures, execute from an EOA', { skip: fork }, async () => {
   await testClient.setBalance({ address: eoa.address, value: parseEther('10') });
   const create = buildCreateSafe({ publicKeys: [s1.publicKey, s2.publicKey, s3.publicKey], threshold: 2 });
   const created = await client.waitForTransactionReceipt({ hash: await wallet.sendTransaction({ to: create.to, data: create.data }) });
@@ -92,7 +92,7 @@ test('create a SafePQ, propose, 2 PQ signatures, execute from an EOA', { skip: f
   const body = { safe, tx: { ...tx, value: String(tx.value), safeTxGas: '0', baseGas: '0', gasPrice: '0', nonce: '0' } };
   assert.equal((await post(body)).status, 400);
   assert.equal((await post(body, { 'content-type': 'text/plain' })).status, 415);
-  await rejects(api.putSafe(1, deployments.SafePQ), 400, /not a/);
+  await rejects(api.putSafe(1, deployments.Safu), 400, /not a/);
   await rejects(api.proposeTx(1, safe, tx, { ...sig1, signature: tampered }), 400, /bad signature/);
   await rejects(api.proposeTx(1, safe, tx, { ...unproven.signSafeTx({ chainId: 1, safe, tx }), kind: 'pq' }), 400, /not an owner/);
   assert.deepEqual(await api.txs(1, safe), []);

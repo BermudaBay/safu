@@ -1,5 +1,6 @@
+import { editOwners, type Call } from '@safu/sdk';
 import { useState } from 'react';
-import { zeroAddress } from 'viem';
+import { zeroAddress, type Hex } from 'viem';
 import { ShieldCheck } from 'lucide-react';
 import { useLocation } from 'wouter';
 import { useSafe } from '../lib/state.tsx';
@@ -8,7 +9,7 @@ import { Downgrade, DowngradeCard } from './downgrade.tsx';
 import { Keys } from './keys.tsx';
 import { Owners } from './owners.tsx';
 import { Settings } from './settings.tsx';
-import { known } from './tx.tsx';
+import { known, Review } from './tx.tsx';
 
 type Tab = 'setup' | 'key' | 'app';
 
@@ -43,6 +44,27 @@ function SafeDetails() {
 }
 
 /**
+ * A Safe on SafePQ 1.5.0 (the first deployment) moves to Safu 2.0.0 with one transaction its owners sign: SafuMigration
+ * with its own keys and threshold. Like every move to a new singleton, it clears modules and guards.
+ */
+function UpgradeCard() {
+  const { info, address } = useSafe();
+  const [, navigate] = useLocation();
+  const [call, setCall] = useState<Call | null>(null);
+  if (!info?.outdated) return null;
+  if (call) return <Card><Review call={call} onBack={() => setCall(null)} onDone={() => navigate(`/safe/${address}/transactions`)} /></Card>;
+  const keys = info.owners.map((o) => o.publicKey);
+  const extras = info.modules.length + info.guards.length + info.moduleGuards.length > 0;
+  return (
+    <Card title="Upgrade to Safu 2.0.0">
+      <p className="text-sm text-body">This Safe runs SafePQ 1.5.0, the first deployment. One transaction moves it to Safu 2.0.0, with the same owners and threshold.</p>
+      {extras && <Notice tone="warn" title="Modules and guards">The upgrade removes them; set them again afterwards if you still need them.</Notice>}
+      <Button className="self-start" disabled={!keys.every(Boolean)} onClick={() => setCall(editOwners(keys as Hex[], info.threshold))}><ShieldCheck />Upgrade to 2.0.0</Button>
+    </Card>
+  );
+}
+
+/**
  * Owners and threshold: the PQ editor (a reviewed Safe transaction) and, last, the way back to ECDSA owners (alone on
  * the page once opened); or the current ECDSA owners and the way to upgrade.
  */
@@ -54,6 +76,7 @@ function Setup() {
   if (info.isPQ && down) return <Downgrade onCancel={() => setDown(false)} />;
   return (
     <div className="flex flex-col gap-6">
+      <UpgradeCard />
       {info.isPQ ? <Owners /> : (
         <Card title="Owners" aside={<Chip>{info.threshold} of {info.owners.length}</Chip>}>
           <span className="flex flex-col gap-1">{info.owners.map((o) => <AddressText key={o.address} address={o.address} className="break-all" />)}</span>

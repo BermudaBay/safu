@@ -7,7 +7,7 @@ import {
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import {
-  applyRelayQuote, chainFor, chains as knownChains, checkSigningPolicy, deployments, encodeExecTransaction, hasRelayFees, maxGasRefund, migrationAbi,
+  applyRelayQuote, chainFor, chains as knownChains, checkSigningPolicy, deployments, encodeExecTransaction, hasRelayFees, isPQSingleton, maxGasRefund, migrationAbi,
   ownerFactoryAbi, packEcdsaSignatures, packPqSignatures, PolicyError, PQ_SIGNATURE_BYTES, quoteToJson, RELAY_GAS, registrationTypedData, relayBaseGas,
   relayFees, safeAbi, safeTxFromJson, safeTxHash, safeTxToJson, sphincsOwnerAbi, toSafeTx, verifyKeyProof,
   type Call, type QueuedTx, type RelayInfo, type SafeTx, type TxSignature,
@@ -125,7 +125,7 @@ const PROXY_CODEHASHES = new Set([
   '0xd7d408ebcd99b2b70be43e20253d6d92a8ea8fab29bd3be7f55b10032331fb4c',
   '0x4e381985ca68b3e5d27b4425fa581c19cf33146d3f887a3cfca96f55528ea46f',
 ]);
-/** Official Safe 1.3.0 (and eip155), 1.4.1 and 1.5.0 singletons, L1 and L2; SafePQ is added per deployment. */
+/** Official Safe 1.3.0 (and eip155), 1.4.1 and 1.5.0 singletons, L1 and L2; Safu is added per deployment. */
 const SINGLETONS: Address[] = [
   '0xd9Db270c1B5E3Bd161E8c8503c55cEABeE709552', '0x3E5c63644E683549055b9Be8653de26E0B4CD36E', '0x69f4D1788e39c87893C980c06EdF4b7f686e2938',
   '0xfb1bffC9d739B8D520DaF37dF666da4C687191EA', '0x41675C099F32341bf84BFc5382aF534df5C7461a', '0x29fcB43b46531BcA003ddC8FCB67FFE91900C762',
@@ -236,12 +236,12 @@ export function createApp(config: Config): Server {
       client.getStorageAt({ address: safe, slot: toHex(0, { size: 32 }) }),
     ]), 'not a Safe');
     const master = getAddress(slice(singleton ?? toHex(0, { size: 32 }), 12));
-    return { owners, nonce, threshold: Number(threshold), master, isPQ: isAddressEqual(master, deployments.SafePQ) };
+    return { owners, nonce, threshold: Number(threshold), master, isPQ: isPQSingleton(master) };
   }
-  /** Only official SafeProxy code with an official Safe or SafePQ singleton enters the Safe index. */
+  /** Only official SafeProxy code with an official Safe or Safu singleton enters the Safe index. */
   async function genuineOwners(client: PublicClient, safe: Address, state: { owners: readonly Address[]; master: Address }) {
     if (state.owners.length > MAX_OWNERS) bad('too many owners');
-    if (!isAddressEqual(state.master, deployments.SafePQ) && !SINGLETONS.some((s) => isAddressEqual(s, state.master))) bad('not an official Safe');
+    if (!isPQSingleton(state.master) && !SINGLETONS.some((s) => isAddressEqual(s, state.master))) bad('not an official Safe');
     const code = await client.getCode({ address: safe });
     if (!code || !PROXY_CODEHASHES.has(keccak256(code))) bad('not an official Safe proxy');
     return state.owners;
@@ -460,7 +460,7 @@ export function createApp(config: Config): Server {
   }
 
   function requireProvenKeys(tx: SafeTx) {
-    if (tx.operation !== 1 || !isAddressEqual(tx.to, deployments.SafePQMigration)) return;
+    if (tx.operation !== 1 || !isAddressEqual(tx.to, deployments.SafuMigration)) return;
     let keys: readonly Hex[] = [];
     try {
       keys = decodeFunctionData({ abi: migrationAbi, data: tx.data }).args[0];

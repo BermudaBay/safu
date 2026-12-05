@@ -86,7 +86,7 @@ export function Downgrade({ onCancel }: { onCancel: () => void }) {
       {n > 1 && <Notice tone="warn" title="Check every address">Only your wallet is proven. A wrong address whose signature is needed locks the Safe for good.</Notice>}
       <Notice tone="warn" title="Ends PQAI protection">
         These addresses replace every leanSPHINCS owner. From then on only their wallets sign, with ECDSA keys that are not quantum-safe.
-        A standard Safe also obeys owner or module entries written outside its lists, which SafePQ ignores: if you did not create
+        A standard Safe also obeys owner or module entries written outside its lists, which Safu ignores: if you did not create
         this Safe, or it ever ran a delegatecall you do not fully trust, move the assets to a new Safe instead.
       </Notice>
       {queued && <Notice title="Queued transactions">A downgrade must be the next transaction: execute the queued ones first.</Notice>}

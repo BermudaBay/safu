@@ -31,13 +31,13 @@ export function checkEcdsaOwners(safe: Address, owners: Address[], threshold: nu
 }
 
 /**
- * Turns a SafePQ back into a standard Safe 1.5.0 owned by `owners`: one MultiSend batch (all or nothing) that first
+ * Turns a Safu back into a standard Safe 1.5.0 owned by `owners`: one MultiSend batch (all or nothing) that first
  * delegatecalls SafeMigration (SafeL2, or Safe on Ethereum, as Safe{Wallet} deploys them), then adds the new owners,
- * removes every current one and sets the threshold. The leanSPHINCS owners sign it like any SafePQ tx; it must stay
- * one batch, since a SafePQ with ECDSA owners could never sign again. It must be the Safe's next tx (the removals
+ * removes every current one and sets the threshold. The leanSPHINCS owners sign it like any Safu tx; it must stay
+ * one batch, since a Safu with ECDSA owners could never sign again. It must be the Safe's next tx (the removals
  * point at today's owner list), and the Safe must have no guards (the policy checks both).
  * Limit: the standard singleton honours any owner or module entry written outside the owner and module lists (by a
- * setup initializer or an earlier delegatecall), which SafePQ ignores and no batch can find or clear. For a Safe
+ * setup initializer or an earlier delegatecall), which Safu ignores and no batch can find or clear. For a Safe
  * someone else created, or one that ever ran a delegatecall its owners do not fully trust, move the assets to a new
  * Safe instead.
  * @param current The Safe's owners in getOwners() order.
