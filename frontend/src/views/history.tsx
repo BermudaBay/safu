@@ -8,7 +8,7 @@ import { zeroAddress, type Address } from 'viem';
 import { Link, useLocation } from 'wouter';
 import { useApp, useSafe } from '../lib/state.tsx';
 import { amount, cn, errMsg, nameAndAddr, sameHex, shortAddr } from '../lib/utils.ts';
-import { Button, CopyButton, Loading, Notice, Rows, Tabs, useFlat } from '../ui/kit.tsx';
+import { Button, CopyButton, Loading, Notice, Rows, Tabs, useBoxed, useFlat } from '../ui/kit.tsx';
 import { useTokens } from './assets.tsx';
 import { Messages } from './messages.tsx';
 import {
@@ -168,6 +168,7 @@ export function History() {
   const scan = useScan();
   const tokens = useTokens();
   const flat = useFlat();
+  const boxed = useBoxed();
   // A missing RPC opens the RPC prompt; logs the RPC refuses only end the scan (see the notice below).
   const onError = (e: unknown) => {
     if (!(e instanceof LogsUnavailableError) && rpcUnavailable(e)) app.fail(e);
@@ -199,11 +200,13 @@ export function History() {
   const older = () => (scan.top === undefined ? scan.newer() : scan.older()).catch(onError);
   return (
     <div className="flex flex-col gap-4">
-      {!groups.length && !scan.error && <div className={cn('text-center text-sm text-mute', flat ? 'py-6' : 'card px-5 py-12')}>No transactions yet</div>}
+      {!groups.length && !scan.error && <div className={cn('text-center text-sm text-mute', boxed ? 'card py-6' : flat ? 'py-6' : 'card px-5 py-12')}>No transactions yet</div>}
       {groups.map(([label, list]) => (
-        <section key={label} className={cn('flex flex-col', !flat && 'gap-2')}>
+        <section key={label} className={cn('flex flex-col', (!flat || boxed) && 'gap-2')}>
           <p className="section-label">{label}</p>
-          {list.map((e) => <HistoryRow key={e.txHash} e={e} q={e.safeTxHash ? byHash.get(e.safeTxHash.toLowerCase()) : undefined} tokens={tokens} />)}
+          <div className={cn('flex flex-col', !flat && 'gap-2', boxed && 'card px-4')}>
+            {list.map((e) => <HistoryRow key={e.txHash} e={e} q={e.safeTxHash ? byHash.get(e.safeTxHash.toLowerCase()) : undefined} tokens={tokens} />)}
+          </div>
         </section>
       ))}
       {scan.error instanceof LogsUnavailableError ? (

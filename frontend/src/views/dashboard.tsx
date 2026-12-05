@@ -88,10 +88,10 @@ function Overview({ assets }: { assets: ReturnType<typeof useAssets> }) {
             </span>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex min-w-0 gap-2 max-sm:w-full">
           {/* A legacy Safe upgrades from the guide card's Continue or Settings → Setup. */}
-          {info.isPQ && <Button onClick={() => navigate(`/safe/${address}/new`)}><ArrowUpRight />Send</Button>}
-          <Button variant="secondary" aria-expanded={receive} onClick={() => setReceive(!receive)}><ArrowDownLeft />Receive</Button>
+          {info.isPQ && <Button className="max-sm:min-w-0 max-sm:flex-1 max-sm:shrink" onClick={() => navigate(`/safe/${address}/new`)}><ArrowUpRight />Send</Button>}
+          <Button variant="secondary" className="max-sm:min-w-0 max-sm:flex-1 max-sm:shrink" aria-expanded={receive} onClick={() => setReceive(!receive)}><ArrowDownLeft />Receive</Button>
         </div>
       </div>
       {receive && (

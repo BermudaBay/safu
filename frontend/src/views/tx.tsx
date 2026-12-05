@@ -11,7 +11,7 @@ import { nextNonce, useApp, useLoad, useSafe, verifiedRegistrations } from '../l
 import { savedMessages, messageText, type SavedMessage } from '../lib/messages.ts';
 import { amount, amountUp, cn, nameAndAddr, sameHex, shortAddr, visualAmount } from '../lib/utils.ts';
 import {
-  AddressText, Blockie, Button, buttonVariants, Chip, ConfirmationsChip, CopyButton, Loading, Menu, menuItem, Notice, Rows, Segmented, ShellCtx, useFlat,
+  AddressText, Blockie, Button, buttonVariants, Chip, ConfirmationsChip, CopyButton, Loading, Menu, menuItem, Notice, Rows, Segmented, ShellCtx, useBoxed, useFlat,
 } from '../ui/kit.tsx';
 import { Hint, useGuide } from '../ui/guide.tsx';
 import { TokenIcon } from '../ui/token.tsx';
@@ -676,12 +676,13 @@ export function QueueList({ limit }: { limit?: number }) {
   const { served } = useApp();
   const { info, txs } = useSafe();
   const flat = useFlat();
+  const boxed = useBoxed();
   if (!served) return <Notice>No backend here.</Notice>;
   if (!info || txs === undefined) return <Loading />;
   const pending = (txs ?? []).filter((t) => !t.executed).sort((a, b) => (BigInt(a.tx.nonce) < BigInt(b.tx.nonce) ? -1 : 1));
-  if (!pending.length) return <div className={cn('text-center text-sm text-mute', flat ? 'py-6' : 'card px-5 py-12')}>No transactions to sign</div>;
+  if (!pending.length) return <div className={cn('text-center text-sm text-mute', boxed ? 'card py-6' : flat ? 'py-6' : 'card px-5 py-12')}>No transactions to sign</div>;
   return (
-    <div className={cn('flex flex-col', !flat && 'gap-2')}>
+    <div className={cn('flex flex-col', !flat && 'gap-2', boxed && 'card px-4')}>
       {pending.slice(0, limit).map((q) => <QueueRow key={q.safeTxHash} q={q} />)}
     </div>
   );

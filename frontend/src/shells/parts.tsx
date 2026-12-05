@@ -122,12 +122,18 @@ export function SafeMenu({ current, compact }: { current?: Address; compact?: bo
     <Menu
       label="Switch Safe"
       buttonClassName={compact
-        ? 'flex min-w-0 max-w-full items-center gap-2 rounded-full border border-border bg-surface py-1 pl-1 pr-2 text-xs font-semibold hover:bg-surface-soft'
+        ? 'flex min-w-0 max-w-full items-center gap-2 whitespace-nowrap rounded-full border border-border bg-surface py-1 pl-1 pr-2 text-xs font-semibold hover:bg-surface-soft'
         : 'flex size-7 items-center justify-center rounded-full text-mute hover:bg-surface-soft'}
       trigger={compact ? (
         <>
           <Blockie address={current} size={20} />
-          {current ? <AddressText address={current} named={false} copy={false} lead={6} tail={4} truncate className="text-xs" /> : <span>Safes</span>}
+          {/* Shorter as the header narrows (container `bar`), down to the blockie alone; never wraps. */}
+          {current ? (
+            <>
+              <AddressText address={current} named={false} copy={false} lead={6} tail={4} truncate className="hidden text-xs @min-[18.5rem]/bar:inline" />
+              <AddressText address={current} named={false} copy={false} lead={4} tail={4} truncate className="hidden text-xs @min-[17rem]/bar:inline @min-[18.5rem]/bar:hidden" />
+            </>
+          ) : <span>Safes</span>}
           <ChevronDown className="size-3.5 shrink-0 text-mute" />
         </>
       ) : <ChevronDown className="size-4" />}

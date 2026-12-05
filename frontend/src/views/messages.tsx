@@ -6,7 +6,7 @@ import { useLocation } from 'wouter';
 import { messageText, savedMessages, type SavedMessage } from '../lib/messages.ts';
 import { useApp, useLoad, useSafe } from '../lib/state.tsx';
 import { cn, errMsg, sameHex, shortAddr } from '../lib/utils.ts';
-import { Button, Loading, Notice, Rows, useFlat } from '../ui/kit.tsx';
+import { Button, Loading, Notice, Rows, useBoxed, useFlat } from '../ui/kit.tsx';
 import { AuditLog, Expanded, Explorer, MessageNotice, QueueRow, signSteps, validSigs } from './tx.tsx';
 
 /** The message hash a Safe tx signs through SignMessageLib, else undefined. */
@@ -77,6 +77,7 @@ export function Messages() {
   const app = useApp();
   const { info, txs, address } = useSafe();
   const flat = useFlat();
+  const boxed = useBoxed();
   const [, navigate] = useLocation();
   const saved = useLoad(() => savedMessages(app.platform.storage), [txs?.length]);
   if (!app.served) return <Notice>No backend here.</Notice>;
@@ -96,9 +97,9 @@ export function Messages() {
         {info.isPQ && <Button size="sm" onClick={() => navigate(`/safe/${address}/new/message`)}><Plus />Sign message</Button>}
       </div>
       {!list.length ? (
-        <div className={cn('text-center text-sm text-mute', flat ? 'py-6' : 'card px-5 py-12')}>No messages yet</div>
+        <div className={cn('text-center text-sm text-mute', boxed ? 'card py-6' : flat ? 'py-6' : 'card px-5 py-12')}>No messages yet</div>
       ) : (
-        <div className={cn('flex flex-col', !flat && 'gap-2')}>
+        <div className={cn('flex flex-col', !flat && 'gap-2', boxed && 'card px-4')}>
           {list.map(({ q, hash }) => (q.executed
             ? <SignedRow key={q.safeTxHash} q={q} hash={hash} saved={saved.data?.[hash.toLowerCase()]} />
             : <QueueRow key={q.safeTxHash} q={q} />))}

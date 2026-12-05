@@ -42,7 +42,7 @@ export function CompactShell({ route }: { route: Route }) {
   const ext = app.platform.kind === 'extension';
   return (
     <div className={cn('mx-auto flex flex-col overflow-hidden bg-background', ext ? 'h-[600px] w-[360px]' : 'h-dvh w-full max-w-[30rem]')}>
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
+      <header className="@container/bar flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
         <Button variant="ghost" size="icon-sm" aria-label={menu ? 'Close menu' : 'Menu'} aria-expanded={menu} aria-controls="menu" onClick={() => setMenu(!menu)}>
           {menu ? <X /> : <MenuIcon />}
         </Button>

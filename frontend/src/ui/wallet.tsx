@@ -20,7 +20,7 @@ export function WalletButton({ size = 'sm', primary }: { size?: 'sm' | 'default'
   if (addr) {
     return (
       <Hint at="wallet" side={side}>
-        <span {...copy} className={cn('flex min-w-0 items-center gap-2 rounded-full bg-surface-soft py-1.5 pl-2 pr-3 hover:bg-surface-pressed', copyCls)} title={`${addr} (click to copy)`}>
+        <span {...copy} className={cn('flex min-w-0 items-center gap-2 whitespace-nowrap rounded-full bg-surface-soft py-1.5 pl-2 pr-3 hover:bg-surface-pressed', copyCls)} title={`${addr} (click to copy)`}>
           <Blockie address={addr} size={20} />
           <AddressText address={addr} named={false} copy={false} lead={6} tail={4} truncate />
         </span>

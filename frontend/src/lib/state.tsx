@@ -17,7 +17,7 @@ export type Settings = { backendUrl?: string; rpc: Record<string, string>; token
 
 /** The chains the app offers. */
 export const CHAINS = chains.filter((c) => c.id === 100);
-/** Listed in the chain selector, disabled: Ethereum until Safu 2.0.3 is deployed there. */
+/** Listed in the chain selector, disabled: Ethereum (Safu 2.0.3 is deployed there) until it is switched on. */
 export const SOON = chains.filter((c) => c.id === 1);
 
 type AppState = {

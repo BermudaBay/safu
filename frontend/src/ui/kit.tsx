@@ -10,19 +10,27 @@ export const ShellCtx = createContext<'web' | 'compact'>('web');
 export const NamesCtx = createContext<(address: string) => string | undefined>(() => undefined);
 const Nested = createContext(false);
 
-/** Cards render flat (plain sections) in the compact shell and inside another card. */
+/** Rows and lists lay out flat (border-separated) in the compact shell and inside a card or sheet. */
 export function useFlat() {
   const compact = useContext(ShellCtx) === 'compact';
   return useContext(Nested) || compact;
 }
 
+/** A compact list not already inside a card or sheet: boxed as one card around its flat rows. */
+export function useBoxed() {
+  const compact = useContext(ShellCtx) === 'compact';
+  return !useContext(Nested) && compact;
+}
+
+/** A card, tighter in the compact shell; a plain section inside another card or sheet. */
 export function Card({ title, aside, className, children }: { title?: ReactNode; aside?: ReactNode; className?: string; children: ReactNode }) {
-  const flat = useFlat();
+  const nested = useContext(Nested);
+  const compact = useContext(ShellCtx) === 'compact';
   return (
-    <section className={cn('flex min-w-0 flex-col gap-4', !flat && 'card p-6', className)}>
+    <section className={cn('flex min-w-0 flex-col gap-4', !nested && (compact ? 'card p-4' : 'card p-6'), className)}>
       {(title || aside) && (
         <div className="flex min-h-6 flex-wrap items-center justify-between gap-2">
-          {title && <h2 className={flat ? 'section-label' : 'text-base font-semibold'}>{title}</h2>}
+          {title && <h2 className={nested ? 'section-label' : 'text-base font-semibold'}>{title}</h2>}
           {aside}
         </div>
       )}
@@ -34,7 +42,7 @@ export function Card({ title, aside, className, children }: { title?: ReactNode;
 /** Cards side by side when the page is wide enough. */
 export function Grid({ className, children }: { className?: string; children: ReactNode }) {
   const flat = useFlat();
-  return <div className={cn('grid min-w-0 items-start', flat ? 'gap-5' : 'gap-6 @4xl/main:grid-cols-2', className)}>{children}</div>;
+  return <div className={cn('grid min-w-0 items-start', flat ? 'gap-4' : 'gap-6 @4xl/main:grid-cols-2', className)}>{children}</div>;
 }
 
 export const menuItem = 'flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm hover:bg-surface-soft';
@@ -285,7 +293,7 @@ export function Sheet({ title, onClose, locked, children }: { title: string; onC
             <X className="size-4" />
           </button>
         </div>
-        {children}
+        <Nested.Provider value={true}>{children}</Nested.Provider>
       </div>
     </div>
   );
