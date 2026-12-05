@@ -69,7 +69,7 @@ const plainJson = <T,>(v: T): T => JSON.parse(JSON.stringify(v, (_, x) => (typeo
 
 /**
  * The app in an iframe and its Safe Apps SDK bridge: messages count only from that frame's window and origin,
- * and replies go to that origin. Every transaction opens the usual review; only Sign & propose answers the app.
+ * and replies go to that origin. Every transaction opens the usual review; only Sign answers the app.
  */
 function AppFrame({ app, onClose }: { app: SafeApp; onClose: () => void }) {
   const ctx = useApp();

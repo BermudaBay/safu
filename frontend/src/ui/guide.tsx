@@ -8,7 +8,7 @@ import { useLocation } from 'wouter';
 import { useApp, useLoad, useSafeOptional, verifiedRegistrations } from '../lib/state.tsx';
 import { cn, sameHex } from '../lib/utils.ts';
 import type { Route } from '../shells/parts.tsx';
-import { Button, Card, Segmented } from './kit.tsx';
+import { Button, Card, Segmented, ShellCtx } from './kit.tsx';
 
 export type Target = 'key-connect' | 'wallet' | 'create-submit' | 'nav-migrate' | 'register' | 'propose' | 'nav-queue' | 'sign' | 'execute';
 export type StepId = 'key' | 'wallet' | 'open' | 'create' | 'register' | 'propose' | 'sign' | 'execute';
@@ -21,6 +21,8 @@ type Guide = {
   current?: Step & { target?: Target };
   /** safeTxHash of the queued migration, if any. */
   migration?: Hex;
+  /** This page shows the guide card. */
+  card: boolean;
   hidden: boolean;
   setHidden(h: boolean): void;
   reload(): void;
@@ -53,6 +55,10 @@ export function GuideProvider({ route, children }: { route: Route; children: Rea
   // Pages showing the guide card: it carries the key, wallet, open and create actions and points to the rest.
   const card = v === 'safes' || v === 'dashboard' || v === 'migrate';
   const at = (pages: Route['view'][], inPage: Target, nav?: Target) => (pages.includes(v) ? inPage : card ? undefined : nav);
+  // The upgrade has one way in, the Safe card's Upgrade to PQAI. On the web it is always in view, so the steps point
+  // there from every page, the guide card's too, rather than offering a Go of their own.
+  const web = useContext(ShellCtx) === 'web';
+  const toMigrate = (inPage: Target) => (v === 'migrate' ? inPage : web || !card ? 'nav-migrate' : undefined);
   const wallet = app.wallet.address;
   const owner = !!wallet && !!info && info.owners.some((o) => sameHex(o.address, wallet));
   const track: Track = route.safe ? 'migrate' : trackPick;
@@ -86,8 +92,8 @@ export function GuideProvider({ route, children }: { route: Route; children: Rea
         },
         key,
         { id: 'open', label: 'Safe', done: !!route.safe && !!info, hint: route.safe && safe?.error ? `Not a Safe on ${app.chain.name}` : 'Open your Safe', go: '/' },
-        { id: 'register', label: 'Register', done: mine || !!mig, hint: 'Register your key', target: at(['migrate'], 'register', 'nav-migrate'), go: migrate },
-        { id: 'propose', label: 'Propose', done: !!mig, hint: 'Propose the upgrade', target: at(['migrate'], 'propose', 'nav-migrate'), go: migrate },
+        { id: 'register', label: 'Register', done: mine || !!mig, hint: 'Register your key', target: toMigrate('register'), go: migrate },
+        { id: 'propose', label: 'Propose', done: !!mig, hint: 'Propose the upgrade', target: toMigrate('propose'), go: migrate },
         {
           id: 'sign', label: 'Sign', done: ready,
           hint: `${signed ? 'Waiting for co-owners' : 'Sign the upgrade'}${info ? ` · ${sigs}/${info.threshold}` : ''}`,
@@ -98,18 +104,20 @@ export function GuideProvider({ route, children }: { route: Route; children: Rea
   const next = plan.find((s) => !s.done);
   const active = !(route.safe && info?.isPQ);
   const value: Guide = {
-    track, setTrack, hidden, setHidden, reload: regs.reload, migration: mig?.safeTxHash,
+    track, setTrack, card, hidden, setHidden, reload: regs.reload, migration: mig?.safeTxHash,
     steps: plan,
     current: active ? next : undefined,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
-/** Highlights `children` with a short tip when the guide points at `at`; `flow` puts the tip below instead of over what follows. */
-export function Hint({ at, side = 'bottom', flow, className, children }: { at?: Target; side?: 'bottom' | 'bottom-end' | 'right' | 'top' | 'top-end'; flow?: boolean; className?: string; children: ReactNode }) {
+/** Highlights `children` with a short tip when the guide points at `at`; `flow` puts the tip below instead of over what
+ *  follows; without `tip`, the ring alone (the page already names the step). */
+export function Hint({ at, side = 'bottom', flow, tip = true, className, children }: { at?: Target; side?: 'bottom' | 'bottom-end' | 'right' | 'top' | 'top-end'; flow?: boolean; tip?: boolean; className?: string; children: ReactNode }) {
   const g = useGuide();
   const on = !!at && !!g && !g.hidden && g.current?.target === at;
   if (!on) return <>{children}</>;
+  if (!tip) return <div className={cn('relative', className)}><div className="guide-ring rounded-md">{children}</div></div>;
   const pos = {
     bottom: 'left-0 top-full mt-2.5',
     'bottom-end': 'right-0 top-full mt-2.5',
@@ -207,9 +215,13 @@ export function GuidePanel({ chooser, actions = {} }: { chooser?: boolean; actio
   if (!g || !g.current) return null;
   const current = g.current;
   const step = g.steps.find((s) => s.id === picked && actions[s.id]) ?? current;
+  // The upgrade goes on in the Safe card's button, which the guide rings.
+  const sidebar = step === current && current.target === 'nav-migrate'
+    ? <p className="text-sm text-body">Continue with <span className="font-semibold text-ink">Upgrade to PQAI</span> in the sidebar.</p>
+    : undefined;
   // No Go when the step's control is on this page (it carries the hint).
-  const action = actions[step.id] ?? (step.go && step.go !== location && !(step === current && current.target) && (
-    <Button variant="secondary" className="self-start" onClick={() => navigate(step.go!)}>Go<ArrowRight /></Button>
+  const action = actions[step.id] ?? sidebar ?? (step.go && step.go !== location && !(step === current && current.target) && (
+    <Button variant="secondary" className="self-start" onClick={() => navigate(step.go!)}>Continue<ArrowRight /></Button>
   ));
   const toggle = (
     <button type="button" className="text-xs font-semibold text-mute hover:text-ink" onClick={() => g.setHidden(!g.hidden)}>
@@ -220,7 +232,7 @@ export function GuidePanel({ chooser, actions = {} }: { chooser?: boolean; actio
   return (
     <Card
       className="@container/strip gap-6"
-      title={chooser ? undefined : 'Upgrade to post-quantum'}
+      title={chooser ? undefined : 'Upgrade to PQAI'}
       aside={
         <>
           {chooser && (
@@ -233,8 +245,8 @@ export function GuidePanel({ chooser, actions = {} }: { chooser?: boolean; actio
       {chooser && (
         <p className="text-sm text-body">
           {g.track === 'migrate'
-            ? 'Your existing Safe upgrades in place, keeping its address and assets; its owners become post-quantum leanSPHINCS keys.'
-            : 'Your new Safe is owned by post-quantum leanSPHINCS keys, not ECDSA keys.'}
+            ? 'Your existing Safe upgrades to PQAI in place, keeping its address and assets; its owners become leanSPHINCS keys.'
+            : 'Your new PQAI Safe is owned by leanSPHINCS keys, not ECDSA keys.'}
         </p>
       )}
       {!g.hidden && <Strip track={g.track} steps={g.steps} current={current.id} shown={step.id} pick={Object.fromEntries(Object.keys(actions).map((id) => [id, () => setPicked(id as StepId)]))} />}

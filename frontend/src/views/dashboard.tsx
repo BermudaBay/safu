@@ -1,11 +1,10 @@
 import { decodeSafeTx, knownTokens, safeTxFromJson } from '@safu/sdk';
-import { ArrowDownLeft, ArrowUpRight, ChevronRight, ShieldCheck } from 'lucide-react';
-import { useContext, useState, type ReactNode } from 'react';
+import { ArrowDownLeft, ArrowUpRight, ChevronRight } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import { useApp, useSafe } from '../lib/state.tsx';
 import { errMsg, shortAddr } from '../lib/utils.ts';
-import { Hint } from '../ui/guide.tsx';
-import { AddressText, Blockie, Button, Card, Chip, CopyButton, Loading, Notice, ShellCtx } from '../ui/kit.tsx';
+import { AddressText, Blockie, Button, Card, Chip, CopyButton, Loading, Notice } from '../ui/kit.tsx';
 import { AssetList, useAssets } from './assets.tsx';
 import { Guide } from './safes.tsx';
 import { Explorer, pendingTxs, summary, TxInfo, TxType, validSigs, type TxTitle } from './tx.tsx';
@@ -53,7 +52,6 @@ function Overview({ assets }: { assets: ReturnType<typeof useAssets> }) {
   const { info, address, txs } = useSafe();
   const [, navigate] = useLocation();
   const [receive, setReceive] = useState(false);
-  const compact = useContext(ShellCtx) === 'compact';
   if (!info) return null;
   const held = assets.data?.filter((a) => a.balance > 0n || a.custom).length;
   return (
@@ -71,12 +69,8 @@ function Overview({ assets }: { assets: ReturnType<typeof useAssets> }) {
           </div>
         </div>
         <div className="flex gap-2">
-          {info.isPQ ? <Button onClick={() => navigate(`/safe/${address}/new`)}><ArrowUpRight />Send</Button> : (
-            // The guide points here on mobile; beside the web sidebar it points at the sidebar's button.
-            <Hint at={compact ? 'nav-migrate' : undefined} side="bottom-end">
-              <Button onClick={() => navigate(`/safe/${address}/migrate`)}><ShieldCheck />Upgrade</Button>
-            </Hint>
-          )}
+          {/* A legacy Safe upgrades from the Safe card's Upgrade to PQAI, its one way in. */}
+          {info.isPQ && <Button onClick={() => navigate(`/safe/${address}/new`)}><ArrowUpRight />Send</Button>}
           <Button variant="secondary" aria-expanded={receive} onClick={() => setReceive(!receive)}><ArrowDownLeft />Receive</Button>
         </div>
       </div>

@@ -200,7 +200,7 @@ export function NewTx({ kind: initial, token: initialToken }: { kind?: string; t
         </div>
       )}
       {error && <p role="alert" className="text-sm text-danger-ink">{error}</p>}
-      <Button className="self-end" busy={busy} onClick={next}>Review</Button>
+      <Button className="self-end" busy={busy} onClick={next}>Next</Button>
     </Card>
   );
 }

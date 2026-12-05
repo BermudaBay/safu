@@ -4,7 +4,7 @@ import { getAddress, type Address } from 'viem';
 import { Link, useLocation } from 'wouter';
 import { CHAINS, useApp, useSafe, useSafeOptional } from '../lib/state.tsx';
 import { amount, cn, sameHex } from '../lib/utils.ts';
-import { Hint, type Target } from '../ui/guide.tsx';
+import { Hint, useGuide, type Target } from '../ui/guide.tsx';
 import { AddressText, Blockie, Button, Chip, CopyButton, Menu, menuItem, ShellCtx, ThemeToggle, Wordmark } from '../ui/kit.tsx';
 import { AddressBook } from '../views/addressbook.tsx';
 import { Apps } from '../views/apps.tsx';
@@ -140,8 +140,6 @@ export function Nav({ route }: { route: Route }) {
     { href: to('/assets'), label: 'Assets', icon: Coins, active: !!s && route.view === 'assets' },
     { href: to('/transactions'), label: 'Transactions', icon: ArrowLeftRight, active: !!s && route.view === 'transactions', badge: s ? pending : 0, hint: 'nav-queue' },
     ...(app.platform.kind === 'extension' ? [] : [{ href: to('/apps'), label: 'Apps', icon: Blocks, active: !!s && route.view === 'apps' }]),
-    // Owners and threshold live in Settings → Setup, as in Safe{Wallet}; a legacy Safe keeps its Upgrade entry.
-    ...(s && safe?.info?.isPQ === false ? [{ href: `/safe/${s}/migrate`, label: 'Upgrade', icon: ShieldCheck, active: route.view === 'migrate' }] : []),
   ];
   items.push(
     { href: '/address-book', label: 'Address book', icon: BookUser, active: route.view === 'address-book' },
@@ -173,6 +171,7 @@ export function SafeCard() {
   const [location, navigate] = useLocation();
   const { symbol, decimals } = app.chain.nativeCurrency;
   const web = useContext(ShellCtx) === 'web';
+  const g = useGuide();
   return (
     <div className="flex flex-col gap-3 border-b border-border p-4">
       <div className="flex items-center gap-3">
@@ -201,9 +200,10 @@ export function SafeCard() {
           <Plus />New transaction
         </Button>
       ) : (
-        <Hint at={web ? 'nav-migrate' : undefined} side="right">
+        // The upgrade's one way in (no nav item, no Overview button). Where the guide card names the step, just the ring.
+        <Hint at={web ? 'nav-migrate' : undefined} side="right" tip={!g?.card}>
           <Button className="w-full" variant={location === `/safe/${address}/migrate` ? 'subtle' : 'primary'} onClick={() => navigate(`/safe/${address}/migrate`)}>
-            <ShieldCheck />Upgrade to post-quantum
+            <ShieldCheck />Upgrade to PQAI
           </Button>
         </Hint>
       ))}
@@ -226,7 +226,7 @@ export function Colophon({ theme }: { theme?: boolean }) {
   const app = useApp();
   return (
     <div className="flex items-center gap-2 px-6 py-4 text-xs text-mute tabular-nums">
-      Safu v0.1.0
+      Safu v0.2.0
       <span aria-hidden>·</span>
       <a href="https://github.com/BermudaBay/safu" target="_blank" rel="noreferrer" className="hover:text-ink hover:underline">GitHub</a>
       {theme && <ThemeToggle className="ml-auto size-8" theme={app.theme.theme} toggle={app.theme.toggle} />}

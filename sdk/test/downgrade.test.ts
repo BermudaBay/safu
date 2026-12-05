@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { createPublicClient, custom, decodeFunctionData, encodeFunctionData, getAddress, pad, toHex, type Address, type Hex } from 'viem';
+import {
+  applyRelayQuote, buildDowngradeTx, checkSigningPolicy, decodeDowngrade, decodeMultiSend, deployments, encodeMultiSend, ethTransfer, multiSendAbi,
+  ownerFactoryAbi, PolicyError, relayFees, SAFE_MIGRATION, safeAbi, toSafeTx, type Call, type RelayInfo, type SafeTx,
+} from '../src/index.ts';
+
+const SAFE = getAddress('0x5afe5afe5afe5afe5afe5afe5afe5afe5afe5afe');
+const PQ1 = getAddress('0x1111111111111111111111111111111111111111');
+const PQ2 = getAddress('0x2222222222222222222222222222222222222222');
+const PQ3 = getAddress('0x3333333333333333333333333333333333333333');
+const E1 = getAddress('0xe1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1');
+const E2 = getAddress('0xe2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2');
+const RELAYER = getAddress('0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
+const SENTINEL = getAddress('0x0000000000000000000000000000000000000001');
+const migrationCode = readFileSync(new URL('./fixtures/safe-migration-1.5.0.hex', import.meta.url), 'utf8').trim() as Hex;
+
+/** Safe's OwnerManager list, to replay a batch's owner calls and catch a wrong prevOwner. */
+function replay(start: readonly Address[], calls: Call[]): { owners: Address[]; threshold: bigint } {
+  const list = [...start];
+  let threshold = 0n;
+  for (const c of calls) {
+    if (c.operation !== 0 || c.to !== SAFE) continue;
+    const d = decodeFunctionData({ abi: safeAbi, data: c.data });
+    if (d.functionName === 'addOwnerWithThreshold') {
+      assert.ok(!list.includes(d.args[0]), 'GS204: already an owner');
+      list.unshift(d.args[0]);
+    } else if (d.functionName === 'removeOwner') {
+      const i = list.indexOf(d.args[1]);
+      assert.ok(i >= 0, 'GS205: not an owner');
+      assert.equal(d.args[0], i === 0 ? SENTINEL : list[i - 1], 'GS205: wrong prevOwner');
+      list.splice(i, 1);
+    } else if (d.functionName === 'changeThreshold') threshold = d.args[0];
+  }
+  return { owners: list, threshold };
+}
+
+const batchOf = (tx: Call) => decodeMultiSend(decodeFunctionData({ abi: multiSendAbi, data: tx.data }).args[0]);
+
+/** A SafePQ (or legacy Safe) with `owners`; PQ1..PQ3 are SphincsOwners. */
+function fakeClient(owners: Address[], { pq = true, code = migrationCode, nonce = 0n, guards = [] as Address[], moduleGuards = [] as Address[] }: {
+  pq?: boolean; code?: Hex; nonce?: bigint; guards?: Address[]; moduleGuards?: Address[];
+} = {}) {
+  const withCode = new Set([SAFE, deployments.MultiSend].map((a) => a.toLowerCase()));
+  const sphincs = new Set([PQ1, PQ2, PQ3].map((a) => a.toLowerCase()));
+  const getThreshold = encodeFunctionData({ abi: safeAbi, functionName: 'getThreshold' });
+  const getOwners = encodeFunctionData({ abi: safeAbi, functionName: 'getOwners' });
+  const getNonce = encodeFunctionData({ abi: safeAbi, functionName: 'nonce' });
+  const getGuards = encodeFunctionData({ abi: safeAbi, functionName: 'getGuards' });
+  const getModuleGuards = encodeFunctionData({ abi: safeAbi, functionName: 'getModuleGuards' });
+  return createPublicClient({
+    transport: custom({
+      async request({ method, params }) {
+        if (method === 'eth_getCode') {
+          if (params[0].toLowerCase() === SAFE_MIGRATION.address.toLowerCase()) return code;
+          return withCode.has(params[0].toLowerCase()) ? '0x6001' : '0x';
+        }
+        if (method === 'eth_getStorageAt') return pad(pq ? deployments.SafePQ : '0x');
+        if (method === 'eth_getBlockByNumber') return { number: '0x1', baseFeePerGas: '0x1', transactions: [] };
+        if (method === 'eth_maxPriorityFeePerGas') return '0x1';
+        if (method === 'eth_call') {
+          const { to, data } = params[0] as { to: Address; data: Hex };
+          if (data === getThreshold) return toHex(1, { size: 32 });
+          if (data === getOwners) return encodeOwners(owners);
+          if (data === getNonce) return toHex(nonce, { size: 32 });
+          if (data === getGuards) return encodeOwners(guards);
+          if (data === getModuleGuards) return encodeOwners(moduleGuards);
+          if (to.toLowerCase() === deployments.SphincsOwnerFactory.toLowerCase()) {
+            const d = decodeFunctionData({ abi: ownerFactoryAbi, data });
+            if (d.functionName === 'isSphincsOwner') return toHex(sphincs.has((d.args[0] as Address).toLowerCase()) ? 1 : 0, { size: 32 });
+          }
+        }
+        throw new Error(`unexpected ${method}`);
+      },
+    }),
+  });
+}
+
+function encodeOwners(owners: Address[]): Hex {
+  // ABI: offset, length, then one word per address.
+  return `0x${[32n, BigInt(owners.length)].map((n) => toHex(n, { size: 32 }).slice(2)).join('')}${owners.map((o) => pad(o).slice(2)).join('')}`;
+}
+
+test('downgrade: one batch, SafeMigration first, owners swapped in order, threshold last', () => {
+  const tx = buildDowngradeTx({ chainId: 100, safe: SAFE, current: [PQ1, PQ2, PQ3], owners: [E1, E2], threshold: 2 });
+  assert.equal(tx.to, deployments.MultiSend);
+  assert.equal(tx.operation, 1);
+  const calls = batchOf(tx);
+  assert.equal(calls[0].to, SAFE_MIGRATION.address);
+  assert.equal(calls[0].operation, 1);
+  assert.equal(calls[0].data, encodeFunctionData({ abi: [{ type: 'function', name: 'migrateL2WithFallbackHandler', inputs: [], outputs: [], stateMutability: 'nonpayable' }] }));
+  assert.ok(calls.slice(1).every((c) => c.operation === 0 && c.to === SAFE && c.value === 0n));
+  assert.deepEqual(replay([PQ1, PQ2, PQ3], calls), { owners: [E1, E2], threshold: 2n });
+  assert.deepEqual(decodeDowngrade(tx, SAFE), { l2: true, added: [E2, E1], removed: [PQ1, PQ2, PQ3], threshold: 2n, fees: [] });
+  // Ethereum gets the L1 singleton, as Safe{Wallet} deploys it there.
+  assert.equal(decodeDowngrade(buildDowngradeTx({ chainId: 1, safe: SAFE, current: [PQ1], owners: [E1], threshold: 1 }), SAFE)?.l2, false);
+  // Any order of current owners replays cleanly.
+  for (const current of [[PQ3, PQ1], [PQ2], [PQ1, PQ2, PQ3]]) {
+    assert.deepEqual(replay(current, batchOf(buildDowngradeTx({ chainId: 100, safe: SAFE, current, owners: [E1], threshold: 1 }))).owners, [E1]);
+  }
+});
+
+test('downgrade: bad owner sets are refused', () => {
+  const build = (owners: Address[], threshold: number) => () => buildDowngradeTx({ chainId: 100, safe: SAFE, current: [PQ1], owners, threshold });
+  assert.throws(build([], 1), /no owners/);
+  assert.throws(build([E1, E1], 1), /duplicate/);
+  assert.throws(build([E1], 2), /bad threshold/);
+  assert.throws(build([E1], 0), /bad threshold/);
+  assert.throws(build([SAFE], 1), /cannot own/);
+  assert.throws(build([SENTINEL], 1), /cannot own/);
+});
+
+test('downgrade: only the exact shape decodes', () => {
+  const tx = buildDowngradeTx({ chainId: 100, safe: SAFE, current: [PQ1], owners: [E1], threshold: 1 });
+  const calls = batchOf(tx);
+  const re = (cs: Call[], to = deployments.MultiSend) => ({ ...tx, to, data: encodeMultiSend(cs) });
+  assert.equal(decodeDowngrade(re([...calls, ethTransfer(E2, 1n)]), SAFE), null);
+  assert.deepEqual(decodeDowngrade(re([...calls, ethTransfer(RELAYER, 5n)]), SAFE, RELAYER)?.fees, [ethTransfer(RELAYER, 5n)]);
+  assert.equal(decodeDowngrade(re([calls[1], calls[0], ...calls.slice(2)]), SAFE), null);
+  assert.equal(decodeDowngrade(re([{ ...calls[0], to: E2 }, ...calls.slice(1)]), SAFE), null);
+  assert.equal(decodeDowngrade(re(calls.slice(0, -1)), SAFE), null, 'needs changeThreshold last');
+  assert.equal(decodeDowngrade(re(calls, deployments.MultiSendCallOnly), SAFE), null);
+  assert.equal(decodeDowngrade({ ...tx, operation: 0 }, SAFE), null);
+});
+
+test('downgrade: signing policy', async () => {
+  const current = [PQ1, PQ2];
+  const client = fakeClient(current);
+  const tx = (c: Call) => toSafeTx(c, 0n);
+  const no = (t: SafeTx, re: RegExp, c = client, relay?: RelayInfo) =>
+    assert.rejects(checkSigningPolicy(c, SAFE, t, relay), (e) => e instanceof PolicyError && re.test(e.message));
+  const down = buildDowngradeTx({ chainId: 100, safe: SAFE, current, owners: [E1], threshold: 1 });
+  await checkSigningPolicy(client, SAFE, tx(down));
+
+  // Relayed: the relayer's min fee joins the batch and still passes.
+  const terms: RelayInfo = { feeBps: 5, minFee: '6300000000000', receiver: RELAYER };
+  const relayed = applyRelayQuote(tx(down), { safeTxGas: 300_000n, baseGas: 200_000n, gasPrice: 1n, refundReceiver: RELAYER, fees: relayFees(SAFE, down, terms) });
+  assert.equal(batchOf(relayed).length, batchOf(down).length + 1);
+  await checkSigningPolicy(client, SAFE, relayed, terms);
+
+  const calls = batchOf(down);
+  const with_ = (cs: Call[]) => tx({ ...down, data: encodeMultiSend(cs) });
+  await no(tx(down), /only a PQ Safe/, fakeClient(current, { pq: false }));
+  await no(tx(down), /unexpected code/, fakeClient(current, { code: '0x6001' }));
+  // Only as the next tx (its prevOwner pointers are today's), and with no guard SafePQ keeps that the standard singleton would misread.
+  await no(tx(down), /next tx/, fakeClient(current, { nonce: 1n }));
+  await no(toSafeTx(down, 1n), /next tx/);
+  await no(tx(down), /remove the guards/, fakeClient(current, { guards: [E2] }));
+  await no(tx(down), /remove the guards/, fakeClient(current, { moduleGuards: [E2] }));
+  // Keeping a leanSPHINCS owner, or only switching the singleton, would leave a Safe safu cannot sign for.
+  const removeFirstOnly = calls.filter((c, i) => i !== 3);
+  await no(with_(removeFirstOnly), /replace every leanSPHINCS owner/);
+  await no(with_([calls[0], calls[calls.length - 1]]), /replace every leanSPHINCS owner/);
+  await no(with_([...calls.slice(0, -1), { ...calls[calls.length - 1], data: encodeFunctionData({ abi: safeAbi, functionName: 'changeThreshold', args: [2n] }) }]), /bad threshold/);
+  // Anything else stays out: an extra transfer, another nested delegatecall, owner adds outside a downgrade.
+  await no(with_([...calls, ethTransfer(E2, 1n)]), /nested delegatecall/);
+  await no(with_([{ ...calls[0], to: E2 }, ...calls.slice(1)]), /nested delegatecall/);
+  await no(tx({ to: SAFE, value: 0n, operation: 0, data: encodeFunctionData({ abi: safeAbi, functionName: 'addOwnerWithThreshold', args: [E1, 1n] }) }), /through migrate/);
+});

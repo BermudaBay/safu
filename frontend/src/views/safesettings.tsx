@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { zeroAddress } from 'viem';
 import { Link, useLocation } from 'wouter';
 import { useSafe } from '../lib/state.tsx';
 import { AddressText, Card, Chip, Loading, Notice, Rows, Tabs } from '../ui/kit.tsx';
+import { Downgrade, DowngradeCard } from './downgrade.tsx';
 import { Keys } from './keys.tsx';
 import { Owners } from './owners.tsx';
 import { Settings } from './settings.tsx';
@@ -39,10 +41,15 @@ function SafeDetails() {
   );
 }
 
-/** Owners and threshold: the PQ editor (a reviewed Safe transaction), or the current ECDSA owners and the way to upgrade. */
+/**
+ * Owners and threshold: the PQ editor (a reviewed Safe transaction) and, last, the way back to ECDSA owners (alone on
+ * the page once opened); or the current ECDSA owners and the way to upgrade.
+ */
 function Setup() {
   const { info, address } = useSafe();
+  const [down, setDown] = useState(false);
   if (!info) return <Loading />;
+  if (info.isPQ && down) return <Downgrade onCancel={() => setDown(false)} />;
   return (
     <div className="flex flex-col gap-6">
       {info.isPQ ? <Owners /> : (
@@ -55,6 +62,7 @@ function Setup() {
         </Card>
       )}
       <SafeDetails />
+      {info.isPQ && <DowngradeCard onOpen={() => setDown(true)} />}
     </div>
   );
 }

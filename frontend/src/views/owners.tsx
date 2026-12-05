@@ -45,8 +45,9 @@ export function ThresholdField({ n, value, set }: { n: number; value: number; se
   );
 }
 
+/** For a multisig without a spare key. One key is a single-owner Safe by choice, as the ECDSA Safe it may come from. */
 export function SpareWarning({ n, t }: { n: number; t: number }) {
-  if (n === 0 || n - t >= 1) return null;
+  if (n <= 1 || n - t >= 1) return null;
   return <Notice tone="warn" title="No spare key">Losing any one key locks this Safe.</Notice>;
 }
 
@@ -103,7 +104,7 @@ export function Owners() {
         <ThresholdField n={n} value={t} set={setThreshold} />
         <SpareWarning n={n} t={t} />
         {error && <p role="alert" className="text-sm text-danger-ink">{error}</p>}
-        <Button className="self-end" busy={busy} onClick={next}>Review</Button>
+        <Button className="self-end" busy={busy} onClick={next}>Next</Button>
       </Card>
     </Grid>
   );

@@ -292,10 +292,14 @@ function WebKeys({ ext, start }: { ext: ExtensionLink; start?: boolean }) {
     return (
       <Grid>
         <Card title="Extension">
-          {app.account ? <KeyCard /> : <Hint at="key-connect" flow className="items-start self-start"><Button className="self-start" busy={busy} onClick={connect}><Puzzle />Connect extension</Button></Hint>}
-          {(browserKey || (!app.account && isSecureContext)) && (
-            <Button variant="ghost" size="sm" className="self-start" onClick={useBrowser}><KeyRound />Use browser key</Button>
-          )}
+          {app.account && <KeyCard />}
+          {/* Short, same-size faces in one row: the extension's Connect first, the browser key as the alternative. */}
+          <div className="flex flex-wrap items-start gap-2">
+            {!app.account && <Hint at="key-connect" flow className="items-start"><Button busy={busy} onClick={connect}><Puzzle />Connect</Button></Hint>}
+            {(browserKey || (!app.account && isSecureContext)) && (
+              <Button variant="secondary" title="Keep the key in this browser instead" onClick={useBrowser}><KeyRound />Browser</Button>
+            )}
+          </div>
           {browserKey && <Erase label="Erase browser key" done={changed} />}
         </Card>
       </Grid>
@@ -305,11 +309,12 @@ function WebKeys({ ext, start }: { ext: ExtensionLink; start?: boolean }) {
     return (
       <Grid>
         <Card>
-          <div className="flex flex-wrap gap-2">
-            {ext.url && <Hint at="key-connect"><Button onClick={store}><Puzzle />Add extension</Button></Hint>}
+          <p className="text-sm text-body">Keep your key in</p>
+          <div className="flex flex-wrap items-start gap-2">
+            {ext.url && <Hint at="key-connect"><Button title="Add the safu extension (safer)" onClick={store}><Puzzle />Extension</Button></Hint>}
             {isSecureContext && (
               <Hint at={ext.url ? undefined : 'key-connect'}>
-                <Button variant={ext.url ? 'secondary' : 'primary'} onClick={() => setPick(true)}><KeyRound />Use browser key</Button>
+                <Button variant={ext.url ? 'secondary' : 'primary'} title="Keep the key in this browser" onClick={() => setPick(true)}><KeyRound />Browser</Button>
               </Hint>
             )}
           </div>

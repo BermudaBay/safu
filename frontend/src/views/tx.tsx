@@ -1,6 +1,6 @@
 import {
-  applyRelayQuote, checkSigningPolicy, decodeSafeTx, deployments, isMultiSend, knownTokens, packEcdsaSignatures, packPqSignatures, prepareExecution,
-  relayQuote, safeTxFromJson, safeTxHash, safeTxTypedData, toSafeTx, type Call, type DecodedCall, type QueuedTx, type SafeInfo, type SafeTx, type Token,
+  applyRelayQuote, checkSigningPolicy, decodeDowngrade, decodeSafeTx, deployments, isMultiSend, knownTokens, maxGasRefund, packEcdsaSignatures, packPqSignatures, prepareExecution,
+  relayQuote, SAFE_MIGRATION, safeTxFromJson, safeTxHash, safeTxTypedData, toSafeTx, type Call, type DecodedCall, type Downgrade, type QueuedTx, type SafeInfo, type SafeTx, type Token,
   type TxSignature,
 } from '@safu/sdk';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Clock, Code, ExternalLink, Hash, Layers, PenLine, Plus, Puzzle, Settings2, UserCog, X, type LucideIcon } from 'lucide-react';
@@ -9,11 +9,12 @@ import { toast } from 'sonner';
 import { concat, isAddress, size, slice, zeroAddress, type Address, type Hex } from 'viem';
 import { nextNonce, useApp, useLoad, useSafe, verifiedRegistrations } from '../lib/state.tsx';
 import { savedMessages, messageText } from '../lib/messages.ts';
-import { amount, cn, nameAndAddr, sameHex, shortAddr, visualAmount } from '../lib/utils.ts';
+import { amount, amountUp, cn, nameAndAddr, sameHex, shortAddr, visualAmount } from '../lib/utils.ts';
 import { AddressText, Blockie, Button, Chip, ConfirmationsChip, CopyButton, Loading, Notice, Rows, Segmented, ShellCtx, useFlat } from '../ui/kit.tsx';
 import { Hint, useGuide } from '../ui/guide.tsx';
 
-export const known = (a: string) => Object.entries(deployments).find(([, d]) => sameHex(d, a))?.[0];
+export const known = (a: string) =>
+  Object.entries(deployments).find(([, d]) => sameHex(d, a))?.[0] ?? (sameHex(a, SAFE_MIGRATION.address) ? 'SafeMigration' : undefined);
 
 /** `v` units of `token`: with its symbol when listed, else raw units and its address. */
 export function tokenAmount(tokens: readonly Token[], token: Address, v: bigint): string {
@@ -60,6 +61,12 @@ export function summary(
   const who = (a: string) => nameAndAddr(a, nameOf(a));
   const keys = migrationKeys(c);
   if (keys) return { type: info.isPQ ? 'Change owners' : 'Upgrade to leanSPHINCS', icon: UserCog, info: `${c.args?.[1]} of ${keys.length} leanSPHINCS keys`, amounts: [] };
+  const down = decodeDowngrade(c, info.address, c.relay?.receiver);
+  // Every owner of a SafePQ is a leanSPHINCS owner, so the new owners are exactly the added ones (also in history).
+  if (down) {
+    const names = down.added.length <= 2 ? down.added.map(who).join(', ') : `${who(down.added[0])} +${down.added.length - 1}`;
+    return { type: 'Back to ECDSA owners', icon: UserCog, info: `${down.threshold} of ${down.added.length} ECDSA owners: ${names}`, amounts: [] };
+  }
   if (c.function === 'multiSend' && c.calls) return { type: 'Batch', icon: Layers, info: `${c.calls.length} action${c.calls.length === 1 ? '' : 's'}`, amounts: [] };
   if (c.operation === 0 && c.function && sameHex(c.to, info.address)) {
     const a = c.args?.find((x) => typeof x === 'string' && isAddress(x)) as string | undefined;
@@ -270,12 +277,23 @@ export function signSteps(sigs: { owner: string }[], threshold: number): AuditSt
   return [{ kind: 'created', title: 'Created', by: sigs[0].owner }, ...sigs.map((s, i): AuditStep => ({ kind: 'signed', title: `Signed (${i + 1}/${threshold})`, by: s.owner }))];
 }
 
-/** Non-zero refund fields of a Safe tx. */
-function gasRows(tx: SafeTx): [string, ReactNode][] {
-  const rows: [string, ReactNode][] = [];
+type Native = { symbol: string; decimals: number };
+
+/** Who pays the gas, then the non-zero refund fields of a Safe tx. */
+function gasRows(tx: SafeTx, { symbol, decimals }: Native): [string, ReactNode][] {
+  const rows: [string, ReactNode][] = [
+    ['Gas', tx.gasPrice > 0n ? `Relayer, paid back by the Safe (up to ${amountUp(maxGasRefund(tx), decimals)} ${symbol})` : 'Paid by the wallet that executes'],
+  ];
   for (const k of ['safeTxGas', 'baseGas', 'gasPrice'] as const) if (tx[k] !== 0n) rows.push([k, String(tx[k])]);
   for (const k of ['gasToken', 'refundReceiver'] as const) if (!sameHex(tx[k], zeroAddress)) rows.push([k, <AddressText address={tx[k]} />]);
   return rows;
+}
+
+/** Why a relayed tx cannot run yet: the Safe refunds the relayer's gas from its own balance (as the relayer checks). */
+function refundShortfall(tx: SafeTx, balance: bigint, { symbol, decimals }: Native): string | undefined {
+  const need = maxGasRefund(tx);
+  if (tx.gasPrice === 0n || balance >= need) return undefined;
+  return `The relayer is paid back from the Safe's own balance: this Safe holds ${amount(balance, decimals)} ${symbol} and needs at least ${amountUp(need, decimals)} ${symbol}.`;
 }
 
 /** The message a SignMessageLib call signs: its text when it was proposed from this device, else only its hash. */
@@ -312,6 +330,13 @@ function TxWarnings({ call }: { call: DecodedCall }) {
         </Notice>
       ))}
       {all.filter((c) => sameHex(c.to, deployments.SignMessageLib)).map((c, i) => <MessageNotice key={`m${i}`} hash={c.args?.[0] as Hex | undefined} />)}
+      {all.some((c) => c.operation === 1 && sameHex(c.to, SAFE_MIGRATION.address)) && (
+        <Notice tone="warn" title="Ends PQAI protection">
+          The Safe becomes a standard Safe 1.5.0 again: the new owners sign with ECDSA keys, and no leanSPHINCS key can sign for it.
+          A standard Safe also obeys owner or module entries written outside its lists, which SafePQ ignores: if you did not create
+          this Safe, or it ever ran a delegatecall you do not fully trust, move the assets to a new Safe instead.
+        </Notice>
+      )}
     </>
   );
 }
@@ -344,6 +369,30 @@ function KeysCheck({ keys, attested }: { keys: Hex[]; attested?: Map<string, Add
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * A downgrade's new owners (address book names shown, the connected wallet marked, any other address flagged) and its
+ * threshold; a warning when the unknown addresses alone could sign for the Safe.
+ */
+function DowngradeCheck({ down }: { down: Downgrade }) {
+  const app = useApp();
+  const mine = (a: string) => sameHex(a, app.wallet.address);
+  const unknown = down.added.filter((a) => !mine(a) && !app.nameOf(a));
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-border p-3">
+      <p className="text-sm font-semibold">New owners: {String(down.threshold)} of {down.added.length} sign</p>
+      {down.added.map((a) => (
+        <div key={a} className="flex flex-col gap-0.5 text-xs">
+          <AddressText address={a} className="break-all" />
+          {mine(a) ? <span className="text-mute">your wallet</span> : unknown.includes(a) && <span className="text-mute">not in your address book</span>}
+        </div>
+      ))}
+      {BigInt(unknown.length) >= down.threshold && (
+        <p className="text-xs font-semibold text-danger-ink">Addresses you have not saved could sign for this Safe without you: check every address before you sign.</p>
+      )}
     </div>
   );
 }
@@ -440,7 +489,9 @@ export function QueueRow({ q }: { q: QueuedTx }) {
   if (!parsed) return <Notice tone="warn" title="Undecodable transaction"><span className="text-address break-all">{q.safeTxHash}</span></Notice>;
   const { tx, decoded } = parsed;
   const blocked = unattested(info, keys, attested.data);
-  const reviewFirst = compact && !open;
+  const down = decodeDowngrade(decoded, info.address, decoded.relay?.receiver);
+  // A downgrade is signed only after opening the row, where its new owners are listed.
+  const reviewFirst = (compact || !!down) && !open;
   const tokens = knownTokens(app.chainId);
   const title = summary(decoded, info, tokens, app.nameOf);
   const sigs = validSigs(q, info);
@@ -450,6 +501,12 @@ export function QueueRow({ q }: { q: QueuedTx }) {
   const ready = sigs.length >= info.threshold;
   const relayed = tx.gasPrice > 0n;
   const canRelay = relayed && !!app.relay && sameHex(app.relay.receiver, tx.refundReceiver);
+  const short = refundShortfall(tx, info.balance, app.chain.nativeCurrency);
+  // Checked live before relaying or executing: whoever sends it, the Safe pays the refund, and info may be stale.
+  const checkRefund = async () => {
+    const why = refundShortfall(tx, await app.client.getBalance({ address: info.address }), app.chain.nativeCurrency);
+    if (why) throw new Error(`${why} Send some ${app.chain.nativeCurrency.symbol} to the Safe first.`);
+  };
 
   const run = (kind: 'sign' | 'exec', fn: () => Promise<void>) => async () => {
     setBusy(kind);
@@ -469,6 +526,7 @@ export function QueueRow({ q }: { q: QueuedTx }) {
     toast.success('Signed');
   });
   const onRelay = run('exec', async () => {
+    await checkRefund();
     const { txHash } = await app.api.relay(app.chainId, q.safeTxHash);
     toast('Sent by the relayer');
     await app.confirm(txHash);
@@ -476,6 +534,7 @@ export function QueueRow({ q }: { q: QueuedTx }) {
     app.refresh();
   });
   const onExec = run('exec', async () => {
+    await checkRefund();
     const picked = sigs.slice(0, info.threshold).map(({ owner, signature }) => ({ owner, signature }));
     const signatures = info.isPQ ? packPqSignatures(picked) : packEcdsaSignatures(picked);
     const { address, wc } = await app.walletClient();
@@ -493,7 +552,7 @@ export function QueueRow({ q }: { q: QueuedTx }) {
     <Chip tone="warn">superseded</Chip>
   ) : ready && tx.nonce === info.nonce ? (
     <Hint at={mig ? 'execute' : undefined} side="bottom-end">
-      <Button size="sm" busy={busy === 'exec'} onClick={canRelay ? onRelay : onExec}><ArrowRight />{canRelay ? 'Relay' : 'Execute'}</Button>
+      <Button size="sm" busy={busy === 'exec'} onClick={canRelay ? onRelay : onExec}><ArrowRight />Execute</Button>
     </Hint>
   ) : ready ? (
     <Chip>after #{String(info.nonce)}</Chip>
@@ -506,8 +565,9 @@ export function QueueRow({ q }: { q: QueuedTx }) {
   );
 
   return (
-    <div className={cn(flat ? 'border-b border-border py-3 last:border-0' : 'card overflow-hidden', superseded && 'opacity-60')}>
-      <div className={cn('flex items-center gap-3', !flat && 'px-5 py-4', !flat && open && 'bg-surface-soft')}>
+    <div className={cn(flat ? 'border-b border-border py-3 last:border-0' : 'card', superseded && 'opacity-60')}>
+      {/* No overflow-hidden on the card: it would clip the guide's tip under the action button. */}
+      <div className={cn('flex items-center gap-3', !flat && 'px-5 py-4', !flat && open && 'rounded-t-[inherit] bg-surface-soft')}>
         <button type="button" onClick={() => setOpen(!open)} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-expanded={open}>
           <span className="w-8 shrink-0 text-sm text-body tabular-nums">{String(tx.nonce)}</span>
           {flat ? (
@@ -530,7 +590,11 @@ export function QueueRow({ q }: { q: QueuedTx }) {
               <TxWarnings call={decoded} />
               <CallFacts call={decoded} title={title} tokens={tokens} />
               {keys && <KeysCheck keys={keys} attested={attested.data} />}
-              {relayed && ready && tx.nonce === info.nonce && (
+              {down && <DowngradeCheck down={down} />}
+              {relayed && ready && tx.nonce === info.nonce && short && (
+                <Notice tone="warn" title="Safe balance too low">{short} Send some {app.chain.nativeCurrency.symbol} to the Safe, then execute.</Notice>
+              )}
+              {relayed && ready && tx.nonce === info.nonce && !short && (
                 <Notice tone="warn">
                   Relayed tx: from your own wallet you pay the gas and the Safe still refunds {shortAddr(tx.refundReceiver)}.
                   {canRelay && <Button size="sm" variant="secondary" className="mt-2" busy={busy === 'exec'} onClick={onExec}>Execute from my wallet</Button>}
@@ -538,7 +602,7 @@ export function QueueRow({ q }: { q: QueuedTx }) {
               )}
               <DetailsBox method={decoded.function} open>
                 <CallTree call={decoded} />
-                <Rows rows={[['Nonce', String(tx.nonce)], ...gasRows(tx), ['SafeTxHash', <span className="text-address break-all">{q.safeTxHash}</span>]]} />
+                <Rows rows={[['Nonce', String(tx.nonce)], ...gasRows(tx, app.chain.nativeCurrency), ['SafeTxHash', <span className="text-address break-all">{q.safeTxHash}</span>]]} />
               </DetailsBox>
             </>
           )}
@@ -575,7 +639,7 @@ export function QueueList({ limit }: { limit?: number }) {
   );
 }
 
-/** Decoded review of a call as the next Safe tx (optionally in the relayed form), then one Sign & propose prompt. */
+/** Decoded review of a call as the next Safe tx (optionally in the relayed form), then one Sign prompt (it proposes too). */
 export function Review({ call, onBack, onDone, check }: { call: Call; onBack: () => void; onDone: (q: QueuedTx) => void; check?: () => Promise<void> }) {
   const app = useApp();
   const { info, txs, reload } = useSafe();
@@ -590,7 +654,8 @@ export function Review({ call, onBack, onDone, check }: { call: Call; onBack: ()
     let tx = toSafeTx(call, nonce);
     if (relay) tx = applyRelayQuote(tx, await relayQuote(app.api, app.chainId, info.address, tx));
     await checkSigningPolicy(app.client, info.address, tx, relay);
-    return { tx, hash: safeTxHash({ chainId: app.chainId, safe: info.address, tx }) };
+    const short = relay ? refundShortfall(tx, await app.client.getBalance({ address: info.address }), app.chain.nativeCurrency) : undefined;
+    return { tx, hash: safeTxHash({ chainId: app.chainId, safe: info.address, tx }), short };
   }, [info?.address, app.chainId, nonce, call.to, call.data, call.value, relay?.receiver]);
   const decoded = decodeSafeTx(prep.data?.tx ?? call);
   const keys = migrationKeys(decoded);
@@ -599,6 +664,7 @@ export function Review({ call, onBack, onDone, check }: { call: Call; onBack: ()
   const me = info.isPQ ? app.account?.owner : app.wallet.address;
   const notOwner = !!me && !info.owners.some((o) => sameHex(o.address, me));
   const blocked = unattested(info, keys, attested.data);
+  const down = decodeDowngrade(decoded, info.address, decoded.relay?.receiver);
 
   const propose = async () => {
     if (!prep.data) return;
@@ -622,20 +688,26 @@ export function Review({ call, onBack, onDone, check }: { call: Call; onBack: ()
           className="self-start"
           value={gas}
           onChange={setGas}
-          items={[{ value: 'wallet', label: 'Gas: my wallet' }, { value: 'relay', label: `Relayer (fee ${app.relay.feeBps / 100}%)` }]}
+          items={[{ value: 'wallet', label: 'Gas: my wallet' }, { value: 'relay', label: 'Relayer' }]}
         />
       )}
       <TxWarnings call={decoded} />
       <CallTree call={decoded} />
       {keys && <KeysCheck keys={keys} attested={attested.data} />}
-      <Rows rows={[['Nonce', String(nonce)], ...(prep.data ? gasRows(prep.data.tx) : []), ['SafeTxHash', prep.data ? <span className="text-address break-all">{prep.data.hash}</span> : '…']]} />
+      {down && <DowngradeCheck down={down} />}
+      <Rows rows={[['Nonce', String(nonce)], ...(prep.data ? gasRows(prep.data.tx, app.chain.nativeCurrency) : []), ['SafeTxHash', prep.data ? <span className="text-address break-all">{prep.data.hash}</span> : '…']]} />
       {prep.error ? <Notice tone="warn" title="Cannot propose">{(prep.error as Error).message}</Notice> : null}
+      {prep.data?.short && (
+        <Notice tone="warn" title="Safe balance too low to relay">
+          {prep.data.short} Send some {app.chain.nativeCurrency.symbol} to the Safe first, or choose Gas: my wallet.
+        </Notice>
+      )}
       {!app.served && <Notice>No backend here.</Notice>}
       {notOwner && <Notice>Only owners can propose.</Notice>}
       <div className="flex justify-between gap-2">
         <Button variant="secondary" onClick={onBack}><ArrowLeft />Back</Button>
         <Hint at={keys ? 'propose' : undefined} side="top-end">
-          <Button busy={busy || prep.loading} disabled={!prep.data || !app.served || notOwner || blocked} onClick={propose}>Sign & propose</Button>
+          <Button busy={busy || prep.loading} disabled={!prep.data || !!prep.data.short || !app.served || notOwner || blocked} onClick={propose}>Sign</Button>
         </Hint>
       </div>
     </div>

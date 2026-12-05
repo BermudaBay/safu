@@ -10,7 +10,7 @@ Parameter set: leanSPHINCS "layered" ([EthLib PR #152](https://github.com/ethere
 hypertree 10+8+8, FORS 24×10, WOTS+C (64 chains, w = 4). 32-byte public keys, 7,740-byte signatures, 127-bit
 security up to ~1.18·10⁹ signatures per key; never sign more than 2³⁰ messages with one key.
 
-## Credits
+## Credit
 
 safu stands on the post-quantum signature work of **Nicolas Consigny** in
 [nconsigny/SPHINCS-](https://github.com/nconsigny/SPHINCS-): the leanSPHINCS verifier (`contracts/src/verifier/`) and

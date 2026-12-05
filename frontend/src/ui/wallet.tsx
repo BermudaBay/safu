@@ -1,5 +1,6 @@
 import { Wallet } from 'lucide-react';
 import { useContext, useState } from 'react';
+import { isMobileDevice, walletAppLinks } from '../lib/mobile.ts';
 import { useApp } from '../lib/state.tsx';
 import { Hint, useGuide } from './guide.tsx';
 import { AddressText, Blockie, Button, buttonVariants, Sheet, ShellCtx } from './kit.tsx';
@@ -29,6 +30,28 @@ export function WalletButton({ size = 'sm', primary }: { size?: 'sm' | 'default'
       <Hint at="wallet" side={side}>
         <a href={app.platform.webAppUrl} target="_blank" rel="noreferrer" className={buttonVariants({ size, variant: 'secondary' })}>Continue in web app</a>
       </Hint>
+    );
+  }
+  // A phone browser has no wallet of its own: Connect wallet offers to reopen safu in a wallet app's browser.
+  if (!app.platform.wallet() && app.platform.kind !== 'extension' && window.top === window.self && isMobileDevice(navigator)) {
+    return (
+      <>
+        <Hint at="wallet" side={side}>
+          <Button size={size} variant={quiet ? 'secondary' : 'primary'} onClick={() => setPick(true)}><Wallet />Connect wallet</Button>
+        </Hint>
+        {pick && (
+          <Sheet title="Connect wallet" onClose={() => setPick(false)}>
+            <p className="text-sm text-body">This browser has no wallet. Open safu in your wallet app:</p>
+            <div className="flex flex-col gap-1">
+              {walletAppLinks(location, navigator).map((l) => (
+                <a key={l.name} href={l.href} rel="noreferrer" className="flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-semibold hover:bg-surface-soft">
+                  <Wallet className="size-5" />{l.name}
+                </a>
+              ))}
+            </div>
+          </Sheet>
+        )}
+      </>
     );
   }
   const connect = async () => {

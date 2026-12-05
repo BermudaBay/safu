@@ -29,6 +29,14 @@ export function amount(v: bigint, decimals = 18, max = 6): string {
   return frac ? `${i}.${frac}` : i;
 }
 
+/** `v` rounded up to two significant digits, for an "at least" amount. */
+export function amountUp(v: bigint, decimals = 18): string {
+  if (v <= 0n) return '0';
+  const digits = v.toString().length;
+  const unit = digits > 2 ? 10n ** BigInt(digits - 2) : 1n;
+  return amount(((v + unit - 1n) / unit) * unit, decimals, decimals);
+}
+
 const plainAmount = new Intl.NumberFormat(undefined, { maximumFractionDigits: 5 });
 const compactAmount = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 2 });
 
@@ -44,6 +52,8 @@ export function visualAmount(v: bigint, decimals = 18): string {
 export function errMsg(e: unknown): string {
   if (e instanceof BaseError) return e.shortMessage;
   if (e instanceof Error) return e.message;
+  // Wallets reject with plain { code, message } objects (EIP-1193).
+  if (e && typeof e === 'object' && typeof (e as { message?: unknown }).message === 'string') return (e as { message: string }).message;
   return String(e);
 }
 

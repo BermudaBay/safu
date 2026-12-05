@@ -5,6 +5,7 @@ import {
 import { erc20Abi, migrationAbi, multiSendAbi, ownerFactoryAbi, safeAbi, signMessageLibAbi, sphincsOwnerAbi } from './abi.ts';
 import { ownerAddress } from './create.ts';
 import { deployments } from './deployments.ts';
+import { decodeDowngrade, SAFE_MIGRATION } from './downgrade.ts';
 import { feeTransfers, hasRelayFees, maxGasRefund, relayBaseGas, type Fee, type RelayInfo } from './relay.ts';
 import { checkOwners } from './txs.ts';
 
@@ -206,6 +207,8 @@ export async function checkSigningPolicy(client: PublicClient, safe: Address, tx
   const targets: Address[] = [];
   const calls: Call[] = [];
   const thresholds: bigint[] = [];
+  // Back to ECDSA owners (buildDowngradeTx): the one batch that may delegatecall inside and add owners to a SafePQ.
+  const downgrade = tx.operation === 1 ? decodeDowngrade(tx, safe, tx.gasPrice !== 0n ? relay?.receiver : undefined) : null;
   if (tx.operation === 1) {
     const allowed = [deployments.SafePQMigration, deployments.MultiSendCallOnly, deployments.MultiSend, deployments.SignMessageLib];
     if (!allowed.some((a) => isAddressEqual(a, tx.to))) fail(`delegatecall to ${tx.to} is not allowed`);
@@ -215,8 +218,8 @@ export async function checkSigningPolicy(client: PublicClient, safe: Address, tx
       } catch {
         fail('malformed batch');
       }
-      for (const c of calls) {
-        if (c.operation !== 0) fail('nested delegatecall in batch');
+      for (const [i, c] of calls.entries()) {
+        if (c.operation !== 0 && !(downgrade && i === 0)) fail('nested delegatecall in batch');
         if (size(c.data)) targets.push(c.to);
       }
     } else if (isAddressEqual(tx.to, deployments.SafePQMigration)) {
@@ -247,10 +250,11 @@ export async function checkSigningPolicy(client: PublicClient, safe: Address, tx
   if (tx.gasPrice !== 0n && !hasRelayFees(safe, tx, relay!)) fail('fee transfers do not match the relayer fee');
   const unique = [...new Set(targets.map((a) => getAddress(a)))];
   if (unique.length > MAX_TARGETS) fail(`more than ${MAX_TARGETS} call targets`);
-  const [threshold, singleton, codes] = await Promise.all([
+  const [threshold, singleton, codes, current] = await Promise.all([
     client.readContract({ address: safe, abi: safeAbi, functionName: 'getThreshold' }).then(Number),
     client.getStorageAt({ address: safe, slot: pad('0x') }),
     Promise.all(unique.map((address) => client.getCode({ address }))),
+    downgrade ? client.readContract({ address: safe, abi: safeAbi, functionName: 'getOwners' }) : Promise.resolve([] as readonly Address[]),
   ]);
   unique.forEach((t, i) => { if (!codes[i] || codes[i] === '0x') fail(`${t} has no code`); });
   const isPQ = !isAddressEqual(deployments.SafePQ, zeroAddress) && !!singleton && isAddressEqual(slice(singleton, 12), deployments.SafePQ);
@@ -266,7 +270,24 @@ export async function checkSigningPolicy(client: PublicClient, safe: Address, tx
     if (d.functionName === 'changeThreshold') thresholds.push(d.args[0]);
     else if (d.functionName === 'addOwnerWithThreshold') thresholds.push(d.args[1]);
     else if (d.functionName === 'removeOwner') thresholds.push(d.args[2]);
-    if (isPQ && (d.functionName === 'addOwnerWithThreshold' || d.functionName === 'swapOwner')) fail('owners of a PQ Safe change only through migrate');
+    if (isPQ && !downgrade && (d.functionName === 'addOwnerWithThreshold' || d.functionName === 'swapOwner')) fail('owners of a PQ Safe change only through migrate');
+  }
+  if (downgrade) {
+    if (!isPQ) fail('only a PQ Safe goes back to ECDSA owners');
+    const read = (functionName: 'nonce' | 'getGuards' | 'getModuleGuards') => client.readContract({ address: safe, abi: safeAbi, functionName });
+    const [nonce, guards, moduleGuards] = await Promise.all([read('nonce'), read('getGuards'), read('getModuleGuards')]);
+    // Built from the owners on chain now (prevOwner pointers), so nothing may run before it.
+    if (tx.nonce !== nonce) fail('a downgrade must be the next tx: execute or replace the queued txs first');
+    // The standard singleton reads one guard where SafePQ keeps a list (and a guard made for SafePQ may not fit it).
+    if ((guards as readonly Address[]).length || (moduleGuards as readonly Address[]).length) fail('remove the guards before going back to ECDSA owners');
+    const code = codes[unique.findIndex((t) => isAddressEqual(t, SAFE_MIGRATION.address))];
+    if (!code || keccak256(code) !== SAFE_MIGRATION.codeHash) fail('SafeMigration has unexpected code on this chain');
+    if (downgrade.removed.some((r) => !current.some((o) => isAddressEqual(o, r)))) fail('removes an address that is not an owner');
+    const after = [...current.filter((o) => !downgrade.removed.some((r) => isAddressEqual(r, o))), ...downgrade.added];
+    if (downgrade.threshold < 1n || downgrade.threshold > BigInt(after.length)) fail('bad threshold for the new owners');
+    // No leanSPHINCS owner may stay: on the standard singleton safu could no longer sign for it.
+    const pq = await Promise.all(after.map((o) => client.readContract({ address: deployments.SphincsOwnerFactory, abi: ownerFactoryAbi, functionName: 'isSphincsOwner', args: [o] })));
+    if (pq.some(Boolean)) fail('going back to ECDSA owners must replace every leanSPHINCS owner');
   }
   for (const t of [BigInt(threshold), ...thresholds]) if (t > BigInt(MAX_THRESHOLD)) fail(`threshold ${t} > ${MAX_THRESHOLD}`);
   if (execTxBytes(tx, threshold) > MAX_TX_BYTES) fail('transaction too large');

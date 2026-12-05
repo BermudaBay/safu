@@ -123,10 +123,10 @@ function OpenSafe() {
   );
 }
 
-/** The key step: one Start button, then the key setup in place. */
+/** The key step: one Create key button, then the key setup in place. */
 function KeyStart() {
   const [started, setStarted] = useState(false);
-  return started ? <Keys start /> : <Button className="self-start" onClick={() => setStarted(true)}>Start</Button>;
+  return started ? <Keys start /> : <Button className="self-start" onClick={() => setStarted(true)}>Create key</Button>;
 }
 
 /**

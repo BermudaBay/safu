@@ -41,6 +41,10 @@ export function Migrate() {
   const attesters = (k: Hex) => [...byOwner.values()].filter((r) => sameHex(r.publicKey, k)).map((r) => r.signer);
   const chosen = keys.filter((k) => picked[k] !== false);
   const t = Math.min(threshold || info.threshold, Math.max(chosen.length, 1));
+  // Registered with the key in use: nothing left to do here. Another key of this wallet can still replace it.
+  const wallet = app.wallet.address;
+  const mine = wallet ? byOwner.get(wallet.toLowerCase()) : undefined;
+  const canRegister = !mine || (!!app.account && !sameHex(mine.publicKey, app.account.publicKey));
 
   const notices = [
     'After migration only the leanSPHINCS keys control this Safe.',
@@ -104,7 +108,11 @@ export function Migrate() {
               })}
             </div>
           )}
-          <Hint at="register" flow className="items-start self-start"><Button variant="secondary" className="self-start" busy={busy === 'register'} onClick={register}>Register my key</Button></Hint>
+          {canRegister && (
+            <Hint at="register" flow className="items-start self-start">
+              <Button variant="secondary" className="self-start" busy={busy === 'register'} onClick={register}>{mine ? 'Register my current key' : 'Register my key'}</Button>
+            </Hint>
+          )}
         </Card>
 
         <Card title="Propose">
@@ -125,7 +133,7 @@ export function Migrate() {
               <ThresholdField n={chosen.length} value={t} set={setThreshold} />
               <SpareWarning n={chosen.length} t={t} />
               {error && <p role="alert" className="text-sm text-danger-ink">{error}</p>}
-              <Hint at="propose" flow className="items-start self-start"><Button className="self-start" busy={busy === 'propose'} disabled={!chosen.length} onClick={propose}>Review</Button></Hint>
+              <Hint at="propose" flow className="items-start self-start"><Button className="self-start" busy={busy === 'propose'} disabled={!chosen.length} onClick={propose}>Next</Button></Hint>
             </>
           )}
         </Card>

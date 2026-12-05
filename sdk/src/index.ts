@@ -3,6 +3,7 @@ export * from './addressbook.ts';
 export * from './api.ts';
 export * from './create.ts';
 export * from './deployments.ts';
+export * from './downgrade.ts';
 export * from './history.ts';
 export * from './keys.ts';
 export * from './message.ts';
