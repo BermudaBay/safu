@@ -10,19 +10,22 @@ import { useCustomTokens } from './assets.tsx';
 import { OffchainSign } from './messages.tsx';
 import { Review, validSigs } from './tx.tsx';
 
-/** A dapp that speaks the Safe Apps SDK; `chains`: where it runs. */
-/** `icon`: the app's own logo, bundled under /apps/ (same origin: no request to the app's site until it is opened). */
-export type SafeApp = { name: string; url: string; description: string; chains: number[]; icon?: string };
+/**
+ * A dapp that speaks the Safe Apps SDK; `chains`: where it runs. `icon`: the app's own logo, bundled under /apps/ (same
+ * origin: no request to the app's site until it is opened). `allowlist`: the app trusts only Safe's own origins, so it
+ * stays disabled until it allowlists safu.
+ */
+export type SafeApp = { name: string; url: string; description: string; chains: number[]; icon?: string; allowlist?: boolean };
 
 export const APPS: SafeApp[] = [
   { name: 'Transaction Builder', url: 'https://apps-portal.safe.global/tx-builder', description: 'Compose batches of contract calls from an ABI.', chains: [1, 100], icon: '/apps/tx-builder.png' },
   { name: 'CSV Airdrop', url: 'https://apps-portal.safe.global/csv', description: 'Send many token transfers from one CSV file.', chains: [1, 100], icon: '/apps/csv-airdrop.svg' },
-  { name: 'CoW Swap', url: 'https://swap.cow.fi/', description: 'Swap tokens with MEV protection.', chains: [1, 100], icon: '/apps/cow-swap.png' },
-  { name: 'Uniswap', url: 'https://app.uniswap.org/', description: 'Swap tokens and provide liquidity.', chains: [1], icon: '/apps/uniswap.png' },
-  { name: 'Aave', url: 'https://app.aave.com/', description: 'Lend and borrow assets.', chains: [1, 100], icon: '/apps/aave.svg' },
-  { name: 'Spark', url: 'https://app.spark.fi/', description: 'Savings and lending.', chains: [1, 100], icon: '/apps/spark.png' },
-  { name: 'Lido', url: 'https://stake.lido.fi/', description: 'Stake ETH.', chains: [1], icon: '/apps/lido.svg' },
-  { name: 'ENS', url: 'https://app.ens.domains/', description: 'Register and manage .eth names.', chains: [1], icon: '/apps/ens.svg' },
+  { name: 'CoW Swap', url: 'https://swap.cow.fi/', description: 'Swap tokens with MEV protection.', chains: [1, 100], icon: '/apps/cow-swap.png', allowlist: true },
+  { name: 'Uniswap', url: 'https://app.uniswap.org/', description: 'Swap tokens and provide liquidity.', chains: [1], icon: '/apps/uniswap.png', allowlist: true },
+  { name: 'Aave', url: 'https://app.aave.com/', description: 'Lend and borrow assets.', chains: [1, 100], icon: '/apps/aave.svg', allowlist: true },
+  { name: 'Spark', url: 'https://app.spark.fi/', description: 'Savings and lending.', chains: [1, 100], icon: '/apps/spark.png', allowlist: true },
+  { name: 'Lido', url: 'https://stake.lido.fi/', description: 'Stake ETH.', chains: [1], icon: '/apps/lido.svg', allowlist: true },
+  { name: 'ENS', url: 'https://app.ens.domains/', description: 'Register and manage .eth names.', chains: [1], icon: '/apps/ens.svg', allowlist: true },
   { name: 'Snapshot', url: 'https://snapshot.box/', description: 'Vote in DAO proposals.', chains: [1, 100], icon: '/apps/snapshot.svg' },
 ];
 
@@ -286,20 +289,33 @@ export function Apps() {
         Apps that only trust app.safe.global will not connect.
       </Notice>
       <div className="grid gap-3 @2xl/main:grid-cols-2 @5xl/main:grid-cols-3">
-        {APPS.filter((a) => a.chains.includes(app.chainId)).map((a) => (
-          <button key={a.url} type="button" onClick={() => setOpen(a)} className="card flex items-start gap-3 p-4 text-left transition-colors hover:bg-surface-soft">
-            {a.icon ? (
-              <img src={a.icon} alt="" className="size-10 shrink-0 rounded-lg bg-white object-contain p-1" />
-            ) : (
-              <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-surface-pressed text-sm font-bold">{a.name[0]}</span>
-            )}
-            <span className="min-w-0">
-              <span className="block font-semibold">{a.name}</span>
-              <span className="block text-sm text-body">{a.description}</span>
-              <span className="block truncate text-xs text-mute">{new URL(a.url).host}</span>
-            </span>
-          </button>
-        ))}
+        {APPS.filter((a) => a.chains.includes(app.chainId)).map((a) => {
+          const body = (
+            <>
+              {a.icon ? (
+                <img src={a.icon} alt="" className="size-10 shrink-0 rounded-lg bg-white object-contain p-1" />
+              ) : (
+                <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-surface-pressed text-sm font-bold">{a.name[0]}</span>
+              )}
+              <span className="min-w-0">
+                <span className="block font-semibold">{a.name}</span>
+                <span className="block text-sm text-body">{a.description}</span>
+                <span className="block truncate text-xs text-mute">{new URL(a.url).host}</span>
+              </span>
+            </>
+          );
+          if (!a.allowlist) return (
+            <button key={a.url} type="button" onClick={() => setOpen(a)} className="card flex items-start gap-3 p-4 text-left transition-colors hover:bg-surface-soft">{body}</button>
+          );
+          return (
+            <div key={a.url} tabIndex={0} aria-disabled aria-describedby={`allowlist-${new URL(a.url).host}`} className="card group relative flex cursor-not-allowed items-start gap-3 p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink">
+              <span className="contents [&>*]:opacity-50">{body}</span>
+              <span id={`allowlist-${new URL(a.url).host}`} role="tooltip" className="pointer-events-none absolute inset-x-3 bottom-full z-10 mb-2 rounded-lg bg-ink p-2.5 text-xs font-medium leading-snug text-on-ink opacity-0 shadow-raised transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+                The safu frontend needs to be allowlisted by {a.name} first.
+              </span>
+            </div>
+          );
+        })}
       </div>
       <Card title="Open an app by URL">
         <Field label="App URL" htmlFor="app-url" error={error}>
