@@ -65,27 +65,28 @@ function UpgradeCard() {
 }
 
 /**
- * Owners and threshold: the PQ editor (a reviewed Safe transaction) and, last, the way back to ECDSA owners (alone on
- * the page once opened); or the current ECDSA owners and the way to upgrade.
+ * Owners and required confirmations (each change a flow, alone on the page while open) and, last, the way back to ECDSA
+ * owners (alone on the page once opened); or the current ECDSA owners and the way to upgrade.
  */
 function Setup() {
   const { info, address } = useSafe();
   const [, navigate] = useLocation();
   const [down, setDown] = useState(false);
+  const [focus, setFocus] = useState(false);
   if (!info) return <Loading />;
   if (info.isPQ && down) return <Downgrade onCancel={() => setDown(false)} />;
   return (
     <div className="flex flex-col gap-6">
-      <UpgradeCard />
-      {info.isPQ ? <Owners /> : (
+      {!focus && <UpgradeCard />}
+      {info.isPQ ? <Owners onFocus={setFocus} /> : (
         <Card title="Owners" aside={<Chip>{info.threshold} of {info.owners.length}</Chip>}>
           <span className="flex flex-col gap-1">{info.owners.map((o) => <AddressText key={o.address} address={o.address} className="break-all" />)}</span>
           <Notice tone="warn" title="ECDSA owners">Owners and threshold change here once the Safe has leanSPHINCS owners.</Notice>
           <Button className="self-start" onClick={() => navigate(`/safe/${address}/migrate`)}><ShieldCheck />Upgrade to PQAI</Button>
         </Card>
       )}
-      <SafeDetails />
-      {info.isPQ && <DowngradeCard onOpen={() => setDown(true)} />}
+      {!focus && <SafeDetails />}
+      {!focus && info.isPQ && <DowngradeCard onOpen={() => setDown(true)} />}
     </div>
   );
 }

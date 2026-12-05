@@ -1,11 +1,11 @@
 import { editOwners, MAX_THRESHOLD, type Call } from '@safu/sdk';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Repeat, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type { Hex } from 'viem';
 import { Link, useLocation } from 'wouter';
 import { useApp, useSafe } from '../lib/state.tsx';
 import { errMsg, isKey, sameHex, shortAddr } from '../lib/utils.ts';
-import { Button, Card, Chip, Field, Grid, Input, Loading, Notice, Select } from '../ui/kit.tsx';
+import { AddressText, Button, Card, Field, Input, Loading, Notice, Select } from '../ui/kit.tsx';
 import { Review } from './tx.tsx';
 
 /** Editable list of 32-byte PQ public keys. */
@@ -62,15 +62,86 @@ export async function checkKeys(raw: string[], unproven: (k: Hex[]) => Promise<H
   return keys as Hex[];
 }
 
-export function Owners() {
+type Flow = { kind: 'add' } | { kind: 'remove' | 'replace'; i: number } | { kind: 'threshold' };
+
+const FLOW_TITLE = { add: 'Add owner', remove: 'Remove owner', replace: 'Replace owner', threshold: 'Change threshold' } as const;
+
+/** One owner change, as a Safe{Wallet} flow: the form, then Next to the reviewed transaction. */
+function OwnerFlow({ flow, keys, threshold, hidden, onCancel, onNext }: {
+  flow: Flow; keys: string[]; threshold: number; hidden?: boolean; onCancel: () => void; onNext: (call: Call) => void;
+}) {
+  const app = useApp();
+  const [key, setKey] = useState('');
+  const n = flow.kind === 'add' ? keys.length + 1 : flow.kind === 'remove' ? keys.length - 1 : keys.length;
+  const [t, setT] = useState(Math.min(threshold, Math.max(n, 1)));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const old = flow.kind === 'remove' || flow.kind === 'replace' ? keys[flow.i] : undefined;
+  const asks = flow.kind === 'add' || flow.kind === 'replace';
+  const mine = app.account && !keys.some((k) => sameHex(k, app.account!.publicKey)) ? app.account.publicKey : undefined;
+
+  const next = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      const list = flow.kind === 'add' ? [...keys, key]
+        : flow.kind === 'remove' ? keys.filter((_, j) => j !== flow.i)
+        : flow.kind === 'replace' ? keys.map((k, j) => (j === flow.i ? key : k))
+        : keys;
+      if (asks && !key.trim()) throw new Error('Enter the new owner\'s public key');
+      const pk = await checkKeys(list, app.unproven);
+      onNext(editOwners(pk, Math.min(t, pk.length)));
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card title={FLOW_TITLE[flow.kind]} className={hidden ? 'hidden' : undefined}>
+      {old && (
+        <Field label={flow.kind === 'remove' ? 'Owner to remove' : 'Current owner'}>
+          <AddressText address={old} className="break-all" />
+        </Field>
+      )}
+      {asks && (
+        <Field
+          label="New owner"
+          htmlFor="new-owner"
+          error={key && !isKey(key.trim()) ? '32-byte public key, 0x…' : null}
+          hint={mine && <Button variant="link" size="sm" onClick={() => setKey(mine)}>Use my key</Button>}
+        >
+          <Input id="new-owner" mono autoFocus placeholder="0x… public key" value={key} onChange={(e) => setKey(e.target.value)} />
+        </Field>
+      )}
+      {flow.kind !== 'replace' && (
+        <>
+          <ThresholdField n={n} value={t} set={setT} />
+          <SpareWarning n={n} t={t} />
+        </>
+      )}
+      {error && <p role="alert" className="text-sm text-danger-ink">{error}</p>}
+      <div className="flex items-center justify-between gap-3 border-t border-border pt-4">
+        <Button variant="secondary" onClick={onCancel}>Back</Button>
+        <Button busy={busy} onClick={next}>Next</Button>
+      </div>
+    </Card>
+  );
+}
+
+/**
+ * Owners and required confirmations as in Safe{Wallet}'s Setup: read as lists, changed one step at a time (add,
+ * replace, remove, change threshold), each a flow that ends in the reviewed transaction. `onFocus` says when a flow is
+ * open, so the page can show it alone.
+ */
+export function Owners({ onFocus }: { onFocus?: (open: boolean) => void }) {
   const app = useApp();
   const { info, address } = useSafe();
   const [, navigate] = useLocation();
-  const [keys, setKeys] = useState<string[] | null>(null);
-  const [threshold, setThreshold] = useState(0);
-  const [call, setCall] = useState<Call | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [flow, setFlowState] = useState<Flow | null>(null);
+  const [call, setCallState] = useState<Call | null>(null);
+  const setFlow = (f: Flow | null) => { setFlowState(f); setCallState(null); onFocus?.(!!f); };
+  const setCall = (c: Call | null) => setCallState(c);
   if (!info) return <Loading />;
   if (!info.isPQ) {
     return (
@@ -79,33 +150,47 @@ export function Owners() {
       </Notice>
     );
   }
-  const list = keys ?? info.owners.map((o) => o.publicKey ?? o.address);
-  // Owners as checkKeys keeps them; the threshold follows the list down (2-of-2 minus one owner is 1-of-1), as shown.
-  const n = list.filter((k) => k.trim()).length;
-  const t = Math.min(threshold || info.threshold, Math.max(n, 1), MAX_THRESHOLD);
-  if (call) return <Card><Review call={call} onBack={() => setCall(null)} onDone={() => navigate(`/safe/${address}/transactions`)} /></Card>;
-
-  const next = async () => {
-    setError(null);
-    setBusy(true);
-    try {
-      const pk = await checkKeys(list, app.unproven);
-      setCall(editOwners(pk, Math.min(t, pk.length)));
-    } catch (e) {
-      setError(errMsg(e));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const keys = info.owners.map((o) => o.publicKey ?? o.address);
+  if (flow) {
+    // The form stays mounted under the review, so Back returns to it as it was.
+    return (
+      <>
+        {call && <Card><Review call={call} onBack={() => setCall(null)} onDone={() => navigate(`/safe/${address}/transactions`)} /></Card>}
+        <OwnerFlow flow={flow} keys={keys} threshold={info.threshold} hidden={!!call} onCancel={() => setFlow(null)} onNext={setCall} />
+      </>
+    );
+  }
+  const n = keys.length;
   return (
-    <Grid className="@4xl/main:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-      <Card title="Owners" aside={<Chip>{info.threshold} of {info.owners.length} now</Chip>}><KeyList keys={list} setKeys={setKeys} /></Card>
-      <Card title="Threshold">
-        <ThresholdField n={n} value={t} set={setThreshold} />
-        <SpareWarning n={n} t={t} />
-        {error && <p role="alert" className="text-sm text-danger-ink">{error}</p>}
-        <Button className="self-end" busy={busy} onClick={next}>Next</Button>
+    <>
+      <Card title="Owners">
+        <p className="text-sm text-body">Owners have full control over this Safe: they propose, sign and execute transactions.</p>
+        <ul className="flex flex-col divide-y divide-border">
+          {info.owners.map((o, i) => {
+            const name = app.nameOf(o.address);
+            const you = !!app.account && sameHex(keys[i], app.account.publicKey);
+            return (
+              <li key={o.address} className="flex items-center gap-2 py-2.5">
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  {(name || you) && <span className="truncate text-sm font-semibold text-ink">{name ?? 'You'}{name && you && <span className="font-normal text-mute"> (you)</span>}</span>}
+                  <AddressText address={keys[i]} lead={10} tail={8} truncate named={false} />
+                </span>
+                <Button variant="ghost" size="icon-sm" aria-label="Replace owner" title="Replace owner" onClick={() => setFlow({ kind: 'replace', i })}><Repeat /></Button>
+                <Button variant="ghost" size="icon-sm" aria-label="Remove owner" title={n === 1 ? 'A Safe needs at least one owner' : 'Remove owner'} disabled={n === 1} onClick={() => setFlow({ kind: 'remove', i })}><Trash2 /></Button>
+              </li>
+            );
+          })}
+        </ul>
+        <Button variant="secondary" size="sm" className="self-start" onClick={() => setFlow({ kind: 'add' })}><Plus />Add owner</Button>
       </Card>
-    </Grid>
+      <Card title="Required confirmations">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-body">
+            Any transaction requires the confirmation of <b className="text-ink">{info.threshold}</b> out of <b className="text-ink">{n}</b> owner{n === 1 ? '' : 's'}.
+          </p>
+          <Button variant="secondary" size="sm" disabled={n === 1} title={n === 1 ? 'Add an owner first' : undefined} onClick={() => setFlow({ kind: 'threshold' })}>Change</Button>
+        </div>
+      </Card>
+    </>
   );
 }

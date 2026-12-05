@@ -5,6 +5,7 @@ import { BaseError, ContractFunctionZeroDataError } from 'viem';
 import { Link, useLocation } from 'wouter';
 import { useApp, useSafe } from '../lib/state.tsx';
 import { errMsg, shortAddr, usd } from '../lib/utils.ts';
+import { qrModules } from '../lib/qr.ts';
 import { AddressText, Blockie, Button, Card, Chip, Loading, Notice } from '../ui/kit.tsx';
 import { AssetList, useAssets, useSafeValue, valueNote } from './assets.tsx';
 import { Guide } from './safes.tsx';
@@ -53,6 +54,19 @@ function Stat({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** A QR code of `text` (dark on white, with its quiet zone), as Safe{Wallet} shows on Receive. */
+function QrCode({ text, className }: { text: string; className?: string }) {
+  const m = qrModules(text);
+  const n = m.length + 8;
+  const d = m.flatMap((row, y) => row.map((dark, x) => (dark ? `M${x + 4} ${y + 4}h1v1h-1z` : ''))).join('');
+  return (
+    <svg viewBox={`0 0 ${n} ${n}`} shapeRendering="crispEdges" role="img" aria-label={`QR code: ${text}`} className={className}>
+      <rect width={n} height={n} fill="#fff" />
+      <path d={d} fill="#000" />
+    </svg>
+  );
+}
+
 /** The Safe at a glance, as Safe{Wallet}'s home opens: who it is, Send / Receive, and its key numbers. */
 function Overview({ assets }: { assets: ReturnType<typeof useAssets> }) {
   const app = useApp();
@@ -81,12 +95,15 @@ function Overview({ assets }: { assets: ReturnType<typeof useAssets> }) {
         </div>
       </div>
       {receive && (
-        <div className="flex flex-col gap-1 rounded-lg bg-surface-soft p-4">
-          <p className="text-sm font-semibold">Receive on {app.chain.name}</p>
-          <span className="flex min-w-0 items-center gap-1">
-            <AddressText address={address} named={false} className="min-w-0 break-all text-sm" />
-          </span>
-          <p className="text-xs text-mute">Only send assets on {app.chain.name} to this address.</p>
+        <div className="flex flex-wrap items-center gap-4 rounded-lg bg-surface-soft p-4">
+          <QrCode text={address} className="size-36 shrink-0 rounded-md" />
+          <div className="flex min-w-0 flex-1 basis-56 flex-col gap-1">
+            <p className="text-sm font-semibold">Receive on {app.chain.name}</p>
+            <span className="flex min-w-0 items-center gap-1">
+              <AddressText address={address} named={false} className="min-w-0 break-all text-sm" />
+            </span>
+            <p className="text-xs text-mute">Only send assets on {app.chain.name} to this address.</p>
+          </div>
         </div>
       )}
       <div className="grid grid-cols-2 gap-4 border-t border-border pt-4 sm:grid-cols-4">
