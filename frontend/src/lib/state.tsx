@@ -15,10 +15,9 @@ export type Shell = 'web' | 'compact';
 /** `tokens`: the user's token addresses per chain id (metadata is always read on chain). */
 export type Settings = { backendUrl?: string; rpc: Record<string, string>; tokens?: Record<string, Address[]> };
 
-/** The chains the app offers. */
-export const CHAINS = chains.filter((c) => c.id === 100);
-/** Listed in the chain selector, disabled: Ethereum (Safu 2.0.3 is deployed there) until it is switched on. */
-export const SOON = chains.filter((c) => c.id === 1);
+/** The chains the app offers; new visitors start on Gnosis. */
+export const CHAINS = chains.filter((c) => c.id === 1 || c.id === 100);
+const START_CHAIN = 100;
 
 type AppState = {
   platform: Platform;
@@ -92,7 +91,7 @@ export function AppProvider({ platform, shell, children }: { platform: Platform;
   const [, navigate] = useLocation();
   const [ready, setReady] = useState(false);
   const [settings, setSettings] = useState<Settings>({ rpc: {} });
-  const [chainId, setChain] = useState(CHAINS[0].id);
+  const [chainId, setChain] = useState(START_CHAIN);
   const [savedSafes, setSavedSafes] = useState<Address[]>([]);
   const [book, setBook] = useState<AddressBook>({});
   /** Address book saves, one at a time. */
