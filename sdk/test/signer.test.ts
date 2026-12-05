@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { concat, decodeAbiParameters, keccak256, pad, stringToHex, zeroAddress, type Hex } from 'viem';
 import {
-  initSync, keyGen, keyProofDigest, keyWords, LocalSigner, open, ownerDigest, safeMessageHash, safeTxHash, seal, seedToWords, Signer, toSafeTx,
-  verify, wordsToSeed,
+  deployments, earlierDeployments, initSync, keyGen, keyOwners, keyProofDigest, keyWords, LocalSigner, open, ownerAddress, ownerDigest, ownerFactories,
+  safeMessageHash, safeTxHash, seal, seedToWords, Signer, toSafeTx, verify, wordsToSeed,
 } from '../src/index.ts';
 
 initSync();
@@ -53,6 +53,26 @@ test('ownerDigest binds the signature to the owner', () => {
   const m = s.signSafeMessage({ chainId: 1, safe, hash: msg });
   assert.equal(verify(s.publicKey, ownerDigest(s.owner, safeMessageHash({ chainId: 1, safe, hash: msg })), m.signature), true);
   assert.equal(verify(s.publicKey, ownerDigest(s.owner, safeMessageHash({ chainId: 100, safe, hash: msg })), m.signature), false);
+  s.dispose();
+});
+
+test("a key signs as its owner under an earlier owner factory, and only as the key's owners", () => {
+  const s = new LocalSigner(seed);
+  const earlier = earlierDeployments[earlierDeployments.length - 1].factory;
+  assert.deepEqual(ownerFactories, [deployments.SafuOwnerFactory, earlier]);
+  const old = ownerAddress(s.publicKey, earlier);
+  assert.notEqual(old, s.owner);
+  assert.deepEqual(keyOwners(s.publicKey), [s.owner, old]);
+  const tx = toSafeTx({ to: zeroAddress, value: 1n, data: '0x', operation: 0 }, 0n);
+  const safe = '0x2222222222222222222222222222222222222222';
+  const { owner, signature } = s.signSafeTx({ chainId: 100, safe, tx, owner: old });
+  assert.equal(owner, old);
+  assert.equal(verify(s.publicKey, ownerDigest(old, safeTxHash({ chainId: 100, safe, tx })), signature), true);
+  assert.equal(verify(s.publicKey, ownerDigest(s.owner, safeTxHash({ chainId: 100, safe, tx })), signature), false);
+  assert.throws(() => s.signSafeTx({ chainId: 100, safe, tx, owner: safe }), /not an owner of this key/);
+  assert.throws(() => s.signSafeMessage({ chainId: 100, safe, hash: msg, owner: ownerAddress(keyGen(seed.map((b) => b ^ 1)), earlier) }), /not an owner/);
+  // A key proof made under the earlier factory binds the earlier owner.
+  assert.notEqual(keyProofDigest(s.publicKey, old), keyProofDigest(s.publicKey));
   s.dispose();
 });
 

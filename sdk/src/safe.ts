@@ -1,9 +1,9 @@
 import {
-  concat, decodeFunctionData, encodeAbiParameters, encodeFunctionData, encodePacked, getAddress, hashTypedData, hexToBigInt,
+  AbiDecodingDataSizeTooSmallError, BaseError, concat, ContractFunctionRevertedError, ContractFunctionZeroDataError, decodeFunctionData, encodeAbiParameters, encodeFunctionData, encodePacked, getAddress, hashTypedData, hexToBigInt,
   hexToNumber, isAddressEqual, keccak256, pad, size, slice, toHex, zeroAddress, type Address, type Hex, type PublicClient,
 } from 'viem';
-import { erc20Abi, migrationAbi, multiSendAbi, ownerFactoryAbi, safeAbi, signMessageLibAbi, sphincsOwnerAbi } from './abi.ts';
-import { ownerAddress } from './create.ts';
+import { erc20Abi, migrationAbi, multiSendAbi, ownerFactoryAbi, safeAbi, signMessageLibAbi, safuOwnerAbi } from './abi.ts';
+import { keyOwners, ownerAddress } from './create.ts';
 import { deployments, earlierDeployments } from './deployments.ts';
 import { decodeDowngrade, SAFE_MIGRATION } from './downgrade.ts';
 import { feeTransfers, hasRelayFees, maxGasRefund, relayBaseGas, type Fee, type RelayInfo } from './relay.ts';
@@ -14,6 +14,11 @@ export type Operation = 0 | 1;
 /** The earlier PQ deployment a singleton belongs to, whose Safes move to Safu with migrate, else undefined. */
 export function earlierDeployment(singleton: Address) {
   return earlierDeployments.find((d) => isAddressEqual(singleton, d.singleton));
+}
+
+/** The owner factory a PQ singleton checks signers against: an earlier deployment's own, else the current one. */
+export function ownerFactory(singleton: Address): Address {
+  return earlierDeployment(singleton)?.factory ?? deployments.SafuOwnerFactory;
 }
 
 /** A PQ singleton: Safu, or one of an earlier deployment. */
@@ -75,7 +80,7 @@ export function safeTxHash(args: { chainId: number; safe: Address; tx: SafeTx })
   return hashTypedData(safeTxTypedData(args));
 }
 
-/** What a SphincsOwner's key signs: keccak256(abi.encode(owner, hash)). */
+/** What a SafuOwner's key signs: keccak256(abi.encode(owner, hash)). */
 export function ownerDigest(owner: Address, hash: Hex): Hex {
   return keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'bytes32' }], [owner, hash]));
 }
@@ -296,7 +301,7 @@ export async function checkSigningPolicy(client: PublicClient, safe: Address, tx
     const after = [...current.filter((o) => !downgrade.removed.some((r) => isAddressEqual(r, o))), ...downgrade.added];
     if (downgrade.threshold < 1n || downgrade.threshold > BigInt(after.length)) fail('bad threshold for the new owners');
     // No leanSPHINCS owner may stay: on the standard singleton safu could no longer sign for it.
-    const pq = await Promise.all(after.map((o) => client.readContract({ address: deployments.SphincsOwnerFactory, abi: ownerFactoryAbi, functionName: 'isSphincsOwner', args: [o] })));
+    const pq = await Promise.all(after.map((o) => ownerPublicKey(client, o)));
     if (pq.some(Boolean)) fail('going back to ECDSA owners must replace every leanSPHINCS owner');
   }
   for (const t of [BigInt(threshold), ...thresholds]) if (t > BigInt(MAX_THRESHOLD)) fail(`threshold ${t} > ${MAX_THRESHOLD}`);
@@ -332,21 +337,31 @@ export type SafeInfo = {
   balance: bigint;
 };
 
-/** The public key of a registered SphincsOwner, else undefined. */
-export async function ownerPublicKey(client: PublicClient, owner: Address): Promise<Hex | undefined> {
+/** The address `publicKey` owns a Safe by: its owner under the Safe's owner factory, if that is an owner, else undefined. */
+export function keyOwnerOf(info: Pick<SafeInfo, 'singleton' | 'owners'>, publicKey: Hex): Address | undefined {
+  const owner = ownerAddress(publicKey, ownerFactory(info.singleton));
+  return info.owners.some((o) => isAddressEqual(o.address, owner)) ? owner : undefined;
+}
+
+/**
+ * The public key of a SafuOwner deployed by `factory`, or by any owner factory if none is given, else undefined. An
+ * owner factory registers exactly the owners it deployed, at their CREATE2 address, so the address proves it. An RPC
+ * failure throws: it says nothing about the owner.
+ */
+export async function ownerPublicKey(client: PublicClient, owner: Address, factory?: Address): Promise<Hex | undefined> {
   try {
-    const registered = await client.readContract({
-      address: deployments.SphincsOwnerFactory, abi: ownerFactoryAbi, functionName: 'isSphincsOwner', args: [owner],
-    });
-    if (!registered) return undefined;
     const [root, seed] = await Promise.all([
-      client.readContract({ address: owner, abi: sphincsOwnerAbi, functionName: 'PK_ROOT' }),
-      client.readContract({ address: owner, abi: sphincsOwnerAbi, functionName: 'PK_SEED' }),
+      client.readContract({ address: owner, abi: safuOwnerAbi, functionName: 'PK_ROOT' }),
+      client.readContract({ address: owner, abi: safuOwnerAbi, functionName: 'PK_SEED' }),
     ]);
     const publicKey = concat([slice(root, 0, 16), slice(seed, 0, 16)]);
-    return isAddressEqual(ownerAddress(publicKey), owner) ? publicKey : undefined;
-  } catch {
-    return undefined;
+    const owners = factory ? [ownerAddress(publicKey, factory)] : keyOwners(publicKey);
+    return owners.some((o) => isAddressEqual(o, owner)) ? publicKey : undefined;
+  } catch (e) {
+    const notAnOwner = (x: unknown) =>
+      x instanceof ContractFunctionRevertedError || x instanceof ContractFunctionZeroDataError || x instanceof AbiDecodingDataSizeTooSmallError;
+    if (e instanceof BaseError && e.walk(notAnOwner)) return undefined;
+    throw e;
   }
 }
 
@@ -369,7 +384,7 @@ export async function getSafe(client: PublicClient, address: Address): Promise<S
   const [guards, moduleGuards, ownerKeys] = await Promise.all([
     isPQ ? client.readContract({ ...c, functionName: 'getGuards' }) : slot(GUARD_SLOT).then((g) => [g].filter(nonZero)),
     isPQ ? client.readContract({ ...c, functionName: 'getModuleGuards' }) : slot(MODULE_GUARD_SLOT).then((g) => [g].filter(nonZero)),
-    Promise.all(owners.map((o) => ownerPublicKey(client, o))),
+    Promise.all(owners.map((o) => ownerPublicKey(client, o, ownerFactory(singleton)))),
   ]);
   return {
     address, version, singleton, isPQ, outdated, offchainMessages: isPQ && (earlierDeployment(singleton)?.offchainMessages ?? true),

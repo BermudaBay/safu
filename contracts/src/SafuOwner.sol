@@ -4,11 +4,11 @@ pragma solidity 0.8.39;
 import {ILeanSphincsLayered} from "./verifier/ILeanSphincsLayered.sol";
 
 /**
- * @title SphincsOwner
+ * @title SafuOwner
  * @notice An ERC-1271 Safe owner holding one leanSPHINCS public key. The key signs
  *         `keccak256(abi.encode(owner, hash))`, so a signature is bound to this owner. No storage, never reverts.
  */
-contract SphincsOwner {
+contract SafuOwner {
     address public immutable VERIFIER;
     bytes32 public immutable PK_SEED;
     bytes32 public immutable PK_ROOT;

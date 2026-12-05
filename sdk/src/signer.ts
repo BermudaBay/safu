@@ -1,7 +1,7 @@
-import { bytesToHex, hexToBytes, type Address, type Hex } from 'viem';
+import { bytesToHex, hexToBytes, isAddressEqual, type Address, type Hex } from 'viem';
 import initWasm, { initSync as initWasmSync, keyGen as wasmKeyGen, LeanSphincsSigner, verify as wasmVerify } from './wasm/leansphincs_layered.js';
 import { WASM_BASE64 } from './wasm/wasm-inline.ts';
-import { ownerAddress } from './create.ts';
+import { keyOwners, ownerAddress } from './create.ts';
 import { safeMessageHash } from './message.ts';
 import { keyProofDigest } from './proof.ts';
 import { ownerDigest, safeTxHash, type SafeTx } from './safe.ts';
@@ -96,12 +96,18 @@ export class LocalSigner {
     return new LocalSigner(seed);
   }
 
-  signSafeTx({ chainId, safe, tx }: { chainId: number; safe: Address; tx: SafeTx }): { owner: Address; signature: Hex } {
-    return { owner: this.owner, signature: this.#signer.sign(ownerDigest(this.owner, safeTxHash({ chainId, safe, tx }))) };
+  /** `owner`: the key's owner in the Safe, by default its current one (a Safe on an earlier deployment keeps an earlier one). */
+  signSafeTx({ chainId, safe, tx, owner = this.owner }: { chainId: number; safe: Address; tx: SafeTx; owner?: Address }): { owner: Address; signature: Hex } {
+    return { owner, signature: this.#signer.sign(ownerDigest(this.#own(owner), safeTxHash({ chainId, safe, tx }))) };
   }
 
-  signSafeMessage({ chainId, safe, hash }: { chainId: number; safe: Address; hash: Hex }): { owner: Address; signature: Hex } {
-    return { owner: this.owner, signature: this.#signer.sign(ownerDigest(this.owner, safeMessageHash({ chainId, safe, hash }))) };
+  signSafeMessage({ chainId, safe, hash, owner = this.owner }: { chainId: number; safe: Address; hash: Hex; owner?: Address }): { owner: Address; signature: Hex } {
+    return { owner, signature: this.#signer.sign(ownerDigest(this.#own(owner), safeMessageHash({ chainId, safe, hash }))) };
+  }
+
+  #own(owner: Address): Address {
+    if (!keyOwners(this.publicKey).some((o) => isAddressEqual(o, owner))) throw new Error(`${owner} is not an owner of this key`);
+    return owner;
   }
 
   keyProof(): Hex {

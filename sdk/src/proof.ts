@@ -1,6 +1,6 @@
-import { hashTypedData, pad, slice, type Hex, type PublicClient } from 'viem';
+import { hashTypedData, pad, slice, type Address, type Hex, type PublicClient } from 'viem';
 import { verifierAbi } from './abi.ts';
-import { ownerAddress } from './create.ts';
+import { keyOwners, ownerAddress } from './create.ts';
 import { deployments } from './deployments.ts';
 import { ownerDigest } from './safe.ts';
 
@@ -14,9 +14,9 @@ export function keyProofTypedData(publicKey: Hex) {
   } as const;
 }
 
-/** The message the key signs: ownerDigest(ownerAddress(publicKey), hash(KeyProof)). */
-export function keyProofDigest(publicKey: Hex): Hex {
-  return ownerDigest(ownerAddress(publicKey), hashTypedData(keyProofTypedData(publicKey)));
+/** The message the key signs: ownerDigest(owner, hash(KeyProof)), owner by default the key's current owner address. */
+export function keyProofDigest(publicKey: Hex, owner: Address = ownerAddress(publicKey)): Hex {
+  return ownerDigest(owner, hashTypedData(keyProofTypedData(publicKey)));
 }
 
 /** The verifier's key words: pkSeed = P ‖ 0^16, pkRoot = root ‖ 0^16. */
@@ -24,15 +24,22 @@ export function keyWords(publicKey: Hex): { pkSeed: Hex; pkRoot: Hex } {
   return { pkSeed: pad(slice(publicKey, 16, 32), { dir: 'right' }), pkRoot: pad(slice(publicKey, 0, 16), { dir: 'right' }) };
 }
 
-/** eth_call to the (pure) verifier, so the owner need not be deployed. False on any failure. */
+/**
+ * eth_call to the (pure) verifier, so the owner need not be deployed. A proof bound to any of the key's owner addresses
+ * counts (one made before the current owner factory binds the earlier owner). False on any failure.
+ */
 export async function verifyKeyProof(client: PublicClient, publicKey: Hex, signature: Hex): Promise<boolean> {
   const { pkSeed, pkRoot } = keyWords(publicKey);
-  try {
-    return await client.readContract({
-      address: deployments.LeanSphincsLayeredAsm, abi: verifierAbi, functionName: 'verify', args: [pkSeed, pkRoot, keyProofDigest(publicKey), signature],
-    });
-  } catch {
-    return false;
+  for (const owner of keyOwners(publicKey)) {
+    try {
+      const ok = await client.readContract({
+        address: deployments.LeanSphincsLayeredAsm, abi: verifierAbi, functionName: 'verify', args: [pkSeed, pkRoot, keyProofDigest(publicKey, owner), signature],
+      });
+      if (ok) return true;
+    } catch {
+      // try the next owner address
+    }
   }
+  return false;
 }
 

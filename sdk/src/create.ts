@@ -3,23 +3,33 @@ import {
   type Address, type Hex,
 } from 'viem';
 import { migrationAbi, proxyFactoryAbi, safeAbi } from './abi.ts';
-import { creationCode, deployments } from './deployments.ts';
+import { creationCode, deployments, earlierDeployments } from './deployments.ts';
 import { checkOwners } from './txs.ts';
 
-/** The SphincsOwner address of a public key (factory CREATE2, salt 0), deployed or not. */
-export function ownerAddress(publicKey: Hex): Address {
+/** The owner factories: the current one, then the one Safes on earlier deployments keep until they migrate. */
+export const ownerFactories: readonly Address[] = [deployments.SafuOwnerFactory, ...earlierDeployments.map((d) => d.factory)].filter(
+  (f, i, all) => all.findIndex((g) => g.toLowerCase() === f.toLowerCase()) === i,
+);
+
+/** The SafuOwner address of a public key under `factory` (CREATE2, salt 0), deployed or not. */
+export function ownerAddress(publicKey: Hex, factory: Address = deployments.SafuOwnerFactory): Address {
   return getContractAddress({
     opcode: 'CREATE2',
-    from: deployments.SphincsOwnerFactory,
+    from: factory,
     salt: zeroHash,
-    bytecode: concat([creationCode.SphincsOwner, encodeAbiParameters([{ type: 'address' }, { type: 'bytes32' }], [deployments.LeanSphincsLayeredAsm, publicKey])]),
+    bytecode: concat([creationCode.SafuOwner, encodeAbiParameters([{ type: 'address' }, { type: 'bytes32' }], [deployments.LeanSphincsLayeredAsm, publicKey])]),
   });
+}
+
+/** The key's owner address under every owner factory, the current one first. */
+export function keyOwners(publicKey: Hex): Address[] {
+  return ownerFactories.map((f) => ownerAddress(publicKey, f));
 }
 
 /** A new Safu (official Safe v1.5.0 proxy factory call, sent and paid by the user's wallet). Owners are deployed during setup. */
 export function buildCreateSafe({ publicKeys, threshold, saltNonce = randomSaltNonce() }: { publicKeys: Hex[]; threshold: number; saltNonce?: bigint }) {
   checkOwners(publicKeys, threshold);
-  const owners = publicKeys.map(ownerAddress);
+  const owners = publicKeys.map((k) => ownerAddress(k));
   const initializer = encodeFunctionData({
     abi: safeAbi,
     functionName: 'setup',

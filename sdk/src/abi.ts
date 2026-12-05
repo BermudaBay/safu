@@ -28,7 +28,7 @@ export const proxyFactoryAbi = parseAbi([
   'function createProxyWithNonce(address singleton, bytes initializer, uint256 saltNonce) returns (address proxy)',
 ]);
 
-export const sphincsOwnerAbi = parseAbi([
+export const safuOwnerAbi = parseAbi([
   'function VERIFIER() view returns (address)',
   'function PK_SEED() view returns (bytes32)',
   'function PK_ROOT() view returns (bytes32)',
@@ -39,7 +39,7 @@ export const ownerFactoryAbi = parseAbi([
   'function VERIFIER() view returns (address)',
   'function deploy(bytes32 publicKey) returns (address)',
   'function ownerOf(bytes32 publicKey) view returns (address)',
-  'function isSphincsOwner(address owner) view returns (bool)',
+  'function isSafuOwner(address owner) view returns (bool)',
   'event OwnerDeployed(address indexed owner, bytes32 publicKey)',
 ]);
 

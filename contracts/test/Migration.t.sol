@@ -4,6 +4,7 @@ pragma solidity 0.8.39;
 import {Base, CountingGuard, Safe} from "./Base.sol";
 import {Safu} from "../src/Safu.sol";
 import {SafuMigration} from "../src/SafuMigration.sol";
+import {SafuOwnerFactory} from "../src/SafuOwnerFactory.sol";
 
 contract MigrationTest is Base {
     function setUp() public {
@@ -26,7 +27,7 @@ contract MigrationTest is Base {
         assertOwners(address(safe), list(2, 0, 1));
         assertEq(safe.getThreshold(), 2);
         assertEq(singletonOf(address(safe)), address(singleton));
-        assertEq(safe.VERSION(), "2.0.2");
+        assertEq(safe.VERSION(), "2.0.3");
     }
 
     function test_createSafe_requiresTheOwnersKeys() public {
@@ -41,18 +42,24 @@ contract MigrationTest is Base {
         createProxy(address(singleton), owners, 1, address(migration), abi.encodeCall(SafuMigration.deployOwners, (missing)));
     }
 
+    /// Owners of the earlier deployments' factory, deployed up front (their Safes were set up by its own migration).
+    function earlierOwners(SafuOwnerFactory earlier, uint256[] memory keys) internal returns (address[] memory owners) {
+        owners = new address[](keys.length);
+        for (uint256 i = 0; i < keys.length; ++i) owners[i] = earlier.deploy(publicKey(keys[i]));
+    }
+
     /// A Safe on SafePQ 1.5.0 (the first deployment) moves to Safu with the owner change it already has: same
-    /// keys and threshold, signed by its PQ owners. As for any non-current singleton, modules and guards are cleared.
+    /// keys and threshold, signed by its PQ owners, whose owner contracts now come from the current factory. As for
+    /// any non-current singleton, modules and guards are cleared.
     function test_migrate_fromSafePQ150() public {
-        SafePQ150 previous = new SafePQ150(address(factory));
-        address[] memory owners = new address[](3);
-        for (uint256 i = 0; i < 3; ++i) owners[i] = ownerOf(i);
-        address safe = createProxy(address(previous), owners, 2, address(migration), abi.encodeCall(SafuMigration.deployOwners, (publicKeys(list(0, 1, 2)))));
+        SafuOwnerFactory earlier = new SafuOwnerFactory(VERIFIER);
+        SafePQ150 previous = new SafePQ150(address(earlier));
+        address safe = createProxy(address(previous), earlierOwners(earlier, list(0, 1, 2)), 2, address(0), "");
         assertEq(Safe(payable(safe)).VERSION(), "1.5.0");
-        assertTrue(executePQ(safe, list(0, 1), safe, 0, abi.encodeWithSignature("enableModule(address)", RECIPIENT), CALL));
+        assertTrue(executePQ(earlier, safe, list(0, 1), safe, 0, abi.encodeWithSignature("enableModule(address)", RECIPIENT), CALL));
         uint256 nonce = Safe(payable(safe)).nonce();
 
-        assertTrue(executePQ(safe, list(1, 2), address(migration), 0, migrateData(list(0, 1, 2), 2), DELEGATECALL));
+        assertTrue(executePQ(earlier, safe, list(1, 2), address(migration), 0, migrateData(list(0, 1, 2), 2), DELEGATECALL));
         assertMigrated(safe, list(0, 1, 2), 2, true);
         assertEq(Safe(payable(safe)).nonce(), nonce + 1);
         assertTrue(executePQ(safe, list(0, 2), RECIPIENT, 1, "", CALL), "PQ owners still sign");
@@ -60,23 +67,47 @@ contract MigrationTest is Base {
 
     /// A Safe on Safu 2.0.0 moves to the current Safu the same way.
     function test_migrate_fromSafu200() public {
-        migrateFromEarlierSafu(new Safu200(address(factory)), "2.0.0");
+        migrateFromEarlierSafu("2.0.0");
     }
 
     /// A Safe on Safu 2.0.1 moves to the current Safu the same way.
     function test_migrate_fromSafu201() public {
-        migrateFromEarlierSafu(new Safu201(address(factory)), "2.0.1");
+        migrateFromEarlierSafu("2.0.1");
     }
 
-    function migrateFromEarlierSafu(Safu previous, string memory version) internal {
-        address[] memory owners = new address[](2);
-        (owners[0], owners[1]) = (ownerOf(0), ownerOf(1));
-        address safe = createProxy(address(previous), owners, 2, address(migration), abi.encodeCall(SafuMigration.deployOwners, (publicKeys(list(0, 1)))));
+    /// A Safe on Safu 2.0.2 moves to the current Safu the same way.
+    function test_migrate_fromSafu202() public {
+        migrateFromEarlierSafu("2.0.2");
+    }
+
+    /// The earlier owners cannot sign on the current Safu, so they must not stay owners.
+    function test_migrate_replacesEarlierOwners() public {
+        SafuOwnerFactory earlier = new SafuOwnerFactory(VERIFIER);
+        address[] memory old = earlierOwners(earlier, list(0, 1));
+        address safe = createProxy(address(new Safu202(address(earlier))), old, 1, address(0), "");
+        assertTrue(executePQ(earlier, safe, list(0), address(migration), 0, migrateData(list(1, 0), 2), DELEGATECALL));
+        assertMigrated(safe, list(1, 0), 2, true);
+        assertFalse(Safe(payable(safe)).isOwner(old[0]) || Safe(payable(safe)).isOwner(old[1]), "earlier owners removed");
+        bytes memory signatures = pqSignatures(earlier, list(0, 1), txHash(safe, RECIPIENT, 1, "", CALL));
+        vm.expectRevert(bytes("GS029"));
+        execute(safe, RECIPIENT, 1, "", CALL, signatures);
+    }
+
+    function migrateFromEarlierSafu(string memory version) internal {
+        SafuOwnerFactory earlier = new SafuOwnerFactory(VERIFIER);
+        address safe = createProxy(address(earlierSafu(version, address(earlier))), earlierOwners(earlier, list(0, 1)), 2, address(0), "");
         assertEq(Safe(payable(safe)).VERSION(), version);
 
-        assertTrue(executePQ(safe, list(0, 1), address(migration), 0, migrateData(list(0, 1), 2), DELEGATECALL));
+        assertTrue(executePQ(earlier, safe, list(0, 1), address(migration), 0, migrateData(list(0, 1), 2), DELEGATECALL));
         assertMigrated(safe, list(0, 1), 2, true);
         assertTrue(executePQ(safe, list(1, 0), RECIPIENT, 1, "", CALL), "PQ owners still sign");
+    }
+
+    function earlierSafu(string memory version, address earlierFactory) internal returns (Safu) {
+        bytes32 v = keccak256(bytes(version));
+        if (v == keccak256("2.0.0")) return new Safu200(earlierFactory);
+        if (v == keccak256("2.0.1")) return new Safu201(earlierFactory);
+        return new Safu202(earlierFactory);
     }
 
     /// An ECDSA Safe (the vendored core, VERSION 1.5.0, with two guards and a module) migrates in place.
@@ -169,5 +200,14 @@ contract Safu201 is Safu {
 
     function VERSION() public pure override returns (string memory) {
         return "2.0.1";
+    }
+}
+
+/// Safu 2.0.2 (0x0cC240b9cFe118c6383c9224eC9Ba9B85dd7D77E): reports 2.0.2.
+contract Safu202 is Safu {
+    constructor(address factory) Safu(factory) {}
+
+    function VERSION() public pure override returns (string memory) {
+        return "2.0.2";
     }
 }

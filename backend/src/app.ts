@@ -8,8 +8,8 @@ import {
 import { privateKeyToAccount } from 'viem/accounts';
 import {
   applyRelayQuote, chainFor, chains as knownChains, checkSigningPolicy, deployments, encodeExecTransaction, hasRelayFees, isPQSingleton, maxGasRefund, migrationAbi,
-  ownerFactoryAbi, packEcdsaSignatures, packPqSignatures, PolicyError, PQ_SIGNATURE_BYTES, quoteToJson, RELAY_GAS, registrationTypedData, relayBaseGas,
-  relayFees, safeAbi, safeTxFromJson, safeTxHash, safeTxToJson, sphincsOwnerAbi, toSafeTx, verifyKeyProof,
+  ownerPublicKey, packEcdsaSignatures, packPqSignatures, PolicyError, PQ_SIGNATURE_BYTES, quoteToJson, RELAY_GAS, registrationTypedData, relayBaseGas,
+  relayFees, safeAbi, safeTxFromJson, safeTxHash, safeTxToJson, safuOwnerAbi, toSafeTx, verifyKeyProof,
   type Call, type QueuedTx, type RelayInfo, type SafeTx, type TxSignature,
 } from '@safu/sdk';
 import { openDb } from './db.ts';
@@ -248,18 +248,19 @@ export function createApp(config: Config): Server {
   }
   const isOwner = (owners: readonly Address[], a: Address) => owners.some((o) => isAddressEqual(o, a));
 
-  /** A current owner's signature over safeTxHash: PQ by isValidSignature on a factory-registered owner, ECDSA as the Safe
-   *  reads it (65 bytes, v 27 or 28, ecrecover equals the owner). */
+  /** A current owner's signature over safeTxHash: PQ by isValidSignature on a SafuOwner of an owner factory (the current
+   *  one, or the earlier one a Safe on an earlier deployment keeps), ECDSA as the Safe reads it (65 bytes, v 27 or 28,
+   *  ecrecover equals the owner). */
   async function checkSignature(client: PublicClient, chainId: number, safe: Address, tx: SafeTx, owners: readonly Address[], sig: TxSignature) {
     if (!isOwner(owners, sig.owner)) bad('not an owner');
     let valid = false;
     if (sig.kind === 'pq') {
       if (size(sig.signature) !== PQ_SIGNATURE_BYTES) bad('bad signature');
-      const [registered, magic] = await onChain(Promise.all([
-        client.readContract({ address: deployments.SphincsOwnerFactory, abi: ownerFactoryAbi, functionName: 'isSphincsOwner', args: [sig.owner] }),
-        client.readContract({ address: sig.owner, abi: sphincsOwnerAbi, functionName: 'isValidSignature', args: [safeTxHash({ chainId, safe, tx }), sig.signature] }),
+      const [publicKey, magic] = await onChain(Promise.all([
+        ownerPublicKey(client, sig.owner),
+        client.readContract({ address: sig.owner, abi: safuOwnerAbi, functionName: 'isValidSignature', args: [safeTxHash({ chainId, safe, tx }), sig.signature] }),
       ]), 'bad signature');
-      valid = registered && magic === MAGIC_VALUE;
+      valid = !!publicKey && magic === MAGIC_VALUE;
     } else {
       if (size(sig.signature) !== 65 || ![27, 28].includes(hexToNumber(slice(sig.signature, 64)))) bad('bad signature');
       valid = await recoverAddress({ hash: safeTxHash({ chainId, safe, tx }), signature: sig.signature }).then((a) => isAddressEqual(a, sig.owner), () => false);

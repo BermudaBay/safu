@@ -12,7 +12,7 @@ bytes32 constant GUARD_STORAGE_SLOT = 0x4a204f620c8c5ccdca3fd54d003badd85ba50043
 bytes32 constant MODULE_GUARD_STORAGE_SLOT = 0xb104e0b93118902c651344349b610029d694cfdec91c589c91ebafbcd0289947;
 import {Safu} from "../src/Safu.sol";
 import {SafuMigration} from "../src/SafuMigration.sol";
-import {SphincsOwnerFactory} from "../src/SphincsOwnerFactory.sol";
+import {SafuOwnerFactory} from "../src/SafuOwnerFactory.sol";
 
 /// Counts its calls; accepts every interface, so it serves as transaction and module guard of every Safe version.
 contract CountingGuard {
@@ -71,7 +71,7 @@ abstract contract Base is Test {
     Enum.Operation internal constant CALL = Enum.Operation.Call;
     Enum.Operation internal constant DELEGATECALL = Enum.Operation.DelegateCall;
 
-    SphincsOwnerFactory internal factory;
+    SafuOwnerFactory internal factory;
     Safu internal singleton;
     CompatibilityFallbackHandler internal handler;
     SafeProxyFactory internal proxyFactory;
@@ -98,7 +98,7 @@ abstract contract Base is Test {
 
         addresses = new address[](4);
         addresses[0] = create2(vm.getCode("LeanSphincsLayeredAsm.sol:LeanSphincsLayeredAsm"));
-        factory = SphincsOwnerFactory(addresses[1] = create2(bytes.concat(type(SphincsOwnerFactory).creationCode, abi.encode(VERIFIER))));
+        factory = SafuOwnerFactory(addresses[1] = create2(bytes.concat(type(SafuOwnerFactory).creationCode, abi.encode(VERIFIER))));
         singleton = Safu(payable(addresses[2] = create2(bytes.concat(type(Safu).creationCode, abi.encode(factory)))));
         migration = SafuMigration(
             addresses[3] = create2(bytes.concat(type(SafuMigration).creationCode, abi.encode(singleton, factory, handler)))
@@ -134,7 +134,12 @@ abstract contract Base is Test {
     }
 
     function ownerOf(uint256 key) internal returns (address) {
-        return factory.ownerOf(publicKey(key));
+        return ownerOf(factory, key);
+    }
+
+    /// The owner of `key` under `ownerFactory`: an earlier deployment's Safes keep the owners of its own factory.
+    function ownerOf(SafuOwnerFactory ownerFactory, uint256 key) internal returns (address) {
+        return ownerFactory.ownerOf(publicKey(key));
     }
 
     /// The leanSPHINCS signature of `digest` by `key` (real signer, over FFI).
@@ -146,11 +151,15 @@ abstract contract Base is Test {
 
     /// v = 0 signatures of the owners of `keys` over `hash`, sorted by owner.
     function pqSignatures(uint256[] memory keys, bytes32 hash) internal returns (bytes memory) {
+        return pqSignatures(factory, keys, hash);
+    }
+
+    function pqSignatures(SafuOwnerFactory ownerFactory, uint256[] memory keys, bytes32 hash) internal returns (bytes memory) {
         uint256 n = keys.length;
         address[] memory owners = new address[](n);
         bytes[] memory sigs = new bytes[](n);
         for (uint256 i = 0; i < n; ++i) {
-            owners[i] = ownerOf(keys[i]);
+            owners[i] = ownerOf(ownerFactory, keys[i]);
             sigs[i] = sign(keys[i], keccak256(abi.encode(owners[i], hash)));
         }
         return packContractSignatures(owners, sigs);
@@ -244,7 +253,20 @@ abstract contract Base is Test {
         internal
         returns (bool)
     {
-        return execute(safe, to, value, data, op, pqSignatures(keys, txHash(safe, to, value, data, op)));
+        return executePQ(factory, safe, keys, to, value, data, op);
+    }
+
+    function executePQ(
+        SafuOwnerFactory ownerFactory,
+        address safe,
+        uint256[] memory keys,
+        address to,
+        uint256 value,
+        bytes memory data,
+        Enum.Operation op
+    ) internal returns (bool) {
+        bytes memory signatures = pqSignatures(ownerFactory, keys, txHash(safe, to, value, data, op));
+        return execute(safe, to, value, data, op, signatures);
     }
 
     function executeECDSA(address safe, uint256[] memory keys, address to, uint256 value, bytes memory data, Enum.Operation op)
@@ -261,7 +283,7 @@ abstract contract Base is Test {
         assertEq(owners.length, keys.length, "owner count");
         for (uint256 i = 0; i < keys.length; ++i) {
             assertEq(owners[i], ownerOf(keys[i]), "owner");
-            assertTrue(factory.isSphincsOwner(owners[i]), "registered");
+            assertTrue(factory.isSafuOwner(owners[i]), "registered");
         }
     }
 
@@ -276,7 +298,7 @@ abstract contract Base is Test {
         assertEq(singletonOf(safe), address(singleton), "singleton");
         assertOwners(safe, keys);
         assertEq(pq.getThreshold(), threshold, "threshold");
-        assertEq(pq.VERSION(), "2.0.2", "version");
+        assertEq(pq.VERSION(), "2.0.3", "version");
         assertEq(address(uint160(uint256(vm.load(safe, FALLBACK_HANDLER_STORAGE_SLOT)))), address(handler), "handler");
         if (legacyCleared) {
             (address[] memory modules, ) = pq.getModulesPaginated(address(1), 10);

@@ -3,8 +3,8 @@ pragma solidity 0.8.39;
 
 import {Base, CountingGuard, Safe} from "./Base.sol";
 import {Safu} from "../src/Safu.sol";
-import {SphincsOwner} from "../src/SphincsOwner.sol";
-import {SphincsOwnerFactory} from "../src/SphincsOwnerFactory.sol";
+import {SafuOwner} from "../src/SafuOwner.sol";
+import {SafuOwnerFactory} from "../src/SafuOwnerFactory.sol";
 import {CompatibilityFallbackHandler} from "../src/safe/handler/CompatibilityFallbackHandler.sol";
 import {MultiSendCallOnly} from "../src/safe/libraries/MultiSendCallOnly.sol";
 import {SafuMigration} from "../src/SafuMigration.sol";
@@ -17,7 +17,7 @@ contract Reverter {
 
 contract LimitedCaller {
     function isValidSignature(address owner, bytes32 hash, bytes calldata sig, uint256 gasLimit) external view returns (bytes4) {
-        return SphincsOwner(owner).isValidSignature{gas: gasLimit}(hash, sig);
+        return SafuOwner(owner).isValidSignature{gas: gasLimit}(hash, sig);
     }
 }
 
@@ -59,25 +59,25 @@ contract SafuTest is Base {
     /// The SDK predicts owner and Safe addresses from the artifacts' creation code.
     function test_creationCodeMatchesArtifacts() public {
         bytes32 pk = publicKey(0);
-        bytes memory initCode = bytes.concat(vm.getCode("SphincsOwner.sol:SphincsOwner"), abi.encode(VERIFIER, pk));
+        bytes memory initCode = bytes.concat(vm.getCode("SafuOwner.sol:SafuOwner"), abi.encode(VERIFIER, pk));
         assertEq(factory.ownerOf(pk), vm.computeCreate2Address(0, keccak256(initCode), address(factory)));
         assertEq(keccak256(proxyFactory.proxyCreationCode()), keccak256(vm.getCode("SafeProxy.sol:SafeProxy")));
     }
 
     function test_constructorGuards() public {
         vm.expectRevert(bytes("No verifier"));
-        new SphincsOwner(address(0xbeef), bytes32(0));
+        new SafuOwner(address(0xbeef), bytes32(0));
         vm.expectRevert(bytes("No verifier"));
-        new SphincsOwnerFactory(address(0xbeef));
+        new SafuOwnerFactory(address(0xbeef));
         vm.expectRevert(bytes("No factory"));
         new Safu(address(0xbeef));
     }
 
-    // ---------------------------------------------------------------- SphincsOwner and factory
+    // ---------------------------------------------------------------- SafuOwner and factory
 
     function test_owner_validatesSignatures() public {
         bytes32 pk = publicKey(0);
-        SphincsOwner owner = SphincsOwner(factory.deploy(pk));
+        SafuOwner owner = SafuOwner(factory.deploy(pk));
         assertEq(owner.VERIFIER(), VERIFIER);
         assertEq(owner.PK_ROOT(), bytes32(bytes16(pk)));
         assertEq(owner.PK_SEED(), pk << 128);
@@ -88,7 +88,7 @@ contract SafuTest is Base {
         assertEq(owner.isValidSignature(hash, sig), MAGIC);
 
         assertEq(owner.isValidSignature(bytes32(0), sig), INVALID, "wrong hash");
-        assertEq(SphincsOwner(factory.deploy(publicKey(1))).isValidSignature(hash, sig), INVALID, "other key");
+        assertEq(SafuOwner(factory.deploy(publicKey(1))).isValidSignature(hash, sig), INVALID, "other key");
         assertEq(owner.isValidSignature(hash, sign(0, hash)), INVALID, "digest not bound to the owner");
         bytes memory tampered = bytes.concat(sig);
         tampered[100] ^= 0x01;
@@ -108,18 +108,18 @@ contract SafuTest is Base {
     function test_factory_idempotentRegistry() public {
         bytes32 pk = publicKey(0);
         address predicted = factory.ownerOf(pk);
-        assertFalse(factory.isSphincsOwner(predicted));
+        assertFalse(factory.isSafuOwner(predicted));
         vm.expectEmit(address(factory));
-        emit SphincsOwnerFactory.OwnerDeployed(predicted, pk);
+        emit SafuOwnerFactory.OwnerDeployed(predicted, pk);
         assertEq(factory.deploy(pk), predicted);
-        assertTrue(factory.isSphincsOwner(predicted));
+        assertTrue(factory.isSafuOwner(predicted));
 
         vm.recordLogs();
         assertEq(factory.deploy(pk), predicted);
         assertEq(vm.getRecordedLogs().length, 0);
 
         // The same key deployed outside the factory is not a registered owner.
-        assertFalse(factory.isSphincsOwner(address(new SphincsOwner(VERIFIER, pk))));
+        assertFalse(factory.isSafuOwner(address(new SafuOwner(VERIFIER, pk))));
     }
 
     // ---------------------------------------------------------------- execTransaction
@@ -140,7 +140,7 @@ contract SafuTest is Base {
         uint256 eoaKey = 0xec;
         address eoa = vm.addr(eoaKey);
         factory.deploy(publicKey(0));
-        address rogue = address(new SphincsOwner(VERIFIER, publicKey(1)));
+        address rogue = address(new SafuOwner(VERIFIER, publicKey(1)));
         address[] memory owners = new address[](3);
         (owners[0], owners[1], owners[2]) = (ownerOf(0), eoa, rogue);
         address safe = createProxy(address(singleton), owners, 2, address(0), "");
@@ -160,7 +160,7 @@ contract SafuTest is Base {
         bytes[] memory sigs = new bytes[](2);
         (signers[0], signers[1]) = (owners[0], rogue);
         (sigs[0], sigs[1]) = (pqSig, sign(1, keccak256(abi.encode(rogue, hash))));
-        assertEq(SphincsOwner(rogue).isValidSignature(hash, sigs[1]), MAGIC);
+        assertEq(SafuOwner(rogue).isValidSignature(hash, sigs[1]), MAGIC);
         bytes memory signatures = packContractSignatures(signers, sigs);
         vm.expectRevert(bytes("GS029"));
         execute(safe, RECIPIENT, 1, "", CALL, signatures);

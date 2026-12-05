@@ -1,4 +1,4 @@
-import { buildCreateSafe, deploymentStatus, getSafe, isPQSingleton, safeAbi } from '@safu/sdk';
+import { buildCreateSafe, deploymentStatus, getSafe, isPQSingleton, keyOwners, safeAbi } from '@safu/sdk';
 import { Plus, Rocket, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
@@ -140,7 +140,8 @@ export function Guide({ chooser, more }: { chooser?: boolean; more?: Partial<Rec
 export function Safes() {
   const app = useApp();
   const [, navigate] = useLocation();
-  const owners = [app.account?.owner, app.wallet.address].filter(Boolean) as Address[];
+  // A Safe on an earlier deployment is owned by the key's owner under that deployment's factory.
+  const owners = [...(app.account ? keyOwners(app.account.publicKey) : []), app.wallet.address].filter(Boolean) as Address[];
   const indexed = useLoad(
     async () => (app.served ? (await Promise.all(owners.map((o) => app.api.safes(app.chainId, o)))).flat() : []),
     [app.chainId, app.served, app.backendUrl, ...owners],

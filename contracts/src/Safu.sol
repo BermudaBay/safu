@@ -3,21 +3,21 @@ pragma solidity 0.8.39;
 
 import {Safe} from "./safe/Safe.sol";
 import {Enum} from "./safe/libraries/Enum.sol";
-import {SphincsOwnerFactory} from "./SphincsOwnerFactory.sol";
+import {SafuOwnerFactory} from "./SafuOwnerFactory.sol";
 
 /**
  * @title Safu
- * @notice A Safe whose signatures must all be ERC-1271 (v = 0) from owners registered by the {SphincsOwnerFactory}.
+ * @notice A Safe whose signatures must all be ERC-1271 (v = 0) from owners registered by the {SafuOwnerFactory}.
  *         Modules work as upstream: an enabled module acts without owner signatures.
  * @dev Signers and modules must be reachable in their linked lists, and stored message approvals are ignored, so
  *      entries planted by a setup initializer or a pre-migration delegatecall have no authority.
  */
 contract Safu is Safe {
-    address public immutable SPHINCS_OWNER_FACTORY;
+    address public immutable SAFU_OWNER_FACTORY;
 
     constructor(address factory) {
         require(factory.code.length != 0, "No factory");
-        SPHINCS_OWNER_FACTORY = factory;
+        SAFU_OWNER_FACTORY = factory;
     }
 
     /**
@@ -25,7 +25,7 @@ contract Safu is Safe {
      *         SafuMigration.migrate.
      */
     function VERSION() public pure virtual override returns (string memory) {
-        return "2.0.2";
+        return "2.0.3";
     }
 
     /**
@@ -48,7 +48,7 @@ contract Safu is Safe {
         for (uint256 i = 0; i < requiredSignatures; ++i) {
             (uint8 v, bytes32 r, ) = signatureSplit(signatures, i);
             address signer = address(uint160(uint256(r)));
-            if (v != 0 || !SphincsOwnerFactory(SPHINCS_OWNER_FACTORY).isSphincsOwner(signer)) revertWithError("GS029");
+            if (v != 0 || !SafuOwnerFactory(SAFU_OWNER_FACTORY).isSafuOwner(signer)) revertWithError("GS029");
             if (!linked(owners, signer)) revertWithError("GS026");
         }
         super.checkNSignatures(executor, dataHash, signatures, requiredSignatures);

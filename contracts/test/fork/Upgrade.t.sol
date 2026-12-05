@@ -3,6 +3,7 @@ pragma solidity 0.8.39;
 
 import {Base, Safe} from "../Base.sol";
 import {SafuMigration} from "../../src/SafuMigration.sol";
+import {SafuOwnerFactory} from "../../src/SafuOwnerFactory.sol";
 
 /// Runs against a recent fork of a chain with the earlier safu deployments (Ethereum or Gnosis):
 /// forge test --match-path test/fork/Upgrade.t.sol --fork-url <rpc>
@@ -13,6 +14,10 @@ contract UpgradeTest is Base {
     address internal constant MIGRATION_200 = 0x82728012066881F43D3a2baD1F7CCB65b5D9C12D;
     address internal constant SAFU_201 = 0xb1a7D2b99Bf3dfBAa15c2E754006DCb378920F95;
     address internal constant MIGRATION_201 = 0xD7854177F817d6D069B283a0Ff710703a99eE34F;
+    address internal constant SAFU_202 = 0x0cC240b9cFe118c6383c9224eC9Ba9B85dd7D77E;
+    address internal constant MIGRATION_202 = 0x8d792A9C57bAc005d4078BdD6A4fF4D97BFF8960;
+    /// The owner factory of every earlier deployment.
+    SafuOwnerFactory internal constant EARLIER_FACTORY = SafuOwnerFactory(0x7721d84A589eA0587D7139Ea99d034e2a0BF7359);
 
     function setUp() public {
         vm.skip(SAFE_PQ_150.code.length == 0 || SAFU_200.code.length == 0, "earlier deployments not on this chain");
@@ -32,19 +37,25 @@ contract UpgradeTest is Base {
         upgrade(SAFU_201, MIGRATION_201, "2.0.1");
     }
 
-    /// A Safe created on a deployed earlier singleton moves to the current Safu by migrate with its own keys and threshold.
+    function test_upgradeFromDeployedSafu202() public {
+        vm.skip(SAFU_202.code.length == 0, "Safu 2.0.2 not on this chain");
+        upgrade(SAFU_202, MIGRATION_202, "2.0.2");
+    }
+
+    /// A Safe created on a deployed earlier singleton moves to the current Safu by migrate with its own keys and threshold,
+    /// signed by the owners of the earlier factory, which the current factory's owners of the same keys replace.
     function upgrade(address previous, address previousMigration, string memory version) internal {
         assertEq(Safe(payable(previous)).VERSION(), version);
         assertTrue(address(singleton) != previous && address(migration) != previousMigration, "new deployment");
+        assertTrue(address(factory) != address(EARLIER_FACTORY), "new factory");
         address[] memory owners = new address[](2);
-        (owners[0], owners[1]) = (ownerOf(0), ownerOf(1));
+        (owners[0], owners[1]) = (ownerOf(EARLIER_FACTORY, 0), ownerOf(EARLIER_FACTORY, 1));
         address safe = createProxy(previous, owners, 2, previousMigration, abi.encodeCall(SafuMigration.deployOwners, (publicKeys(list(0, 1)))));
         assertEq(Safe(payable(safe)).VERSION(), version);
 
         bytes memory data = abi.encodeCall(SafuMigration.migrate, (publicKeys(list(0, 1)), 2));
-        assertTrue(executePQ(safe, list(0, 1), address(migration), 0, data, DELEGATECALL));
+        assertTrue(executePQ(EARLIER_FACTORY, safe, list(0, 1), address(migration), 0, data, DELEGATECALL));
         assertMigrated(safe, list(0, 1), 2, true);
-        assertEq(Safe(payable(safe)).VERSION(), "2.0.2");
         assertTrue(executePQ(safe, list(1, 0), RECIPIENT, 1, "", CALL), "PQ owners still sign");
     }
 }

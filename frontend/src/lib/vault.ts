@@ -1,10 +1,10 @@
 // Browser key (no extension): the SealedSeed in localStorage; while unlocked the key lives only in the SDK worker.
 // Locks after 30 min idle and on page hide. The app's Review screen is the confirmation.
 import {
-  checkSigningPolicy, init, isMultiSend, keyProofDigest, open as unseal, ownerAddress, ownerDigest, PolicyError, safeMessageHash, safeTxHash, seal, seedToWords,
+  checkSigningPolicy, init, isMultiSend, keyOwners, keyProofDigest, open as unseal, ownerAddress, ownerDigest, PolicyError, safeMessageHash, safeTxHash, seal, seedToWords,
   verify, wordsToSeed, WorkerSigner, type RelayInfo, type SealedSeed,
 } from '@safu/sdk';
-import { isAddressEqual, type Hex, type PublicClient } from 'viem';
+import { isAddressEqual, type Address, type Hex, type PublicClient } from 'viem';
 import type { KeysApi, KeyState, PqAccount, SignSafeMessageRequest, SignSafeTxRequest } from '../platform.ts';
 
 type VaultRecord = SealedSeed & { proof: Hex };
@@ -144,17 +144,21 @@ export function browserVault(env: Env): BrowserVault {
     /** Recomputes the hashes, applies the signing policy, unlocks if needed, signs in the worker and verifies. */
     async sign(req) {
       const { publicKey } = need();
-      const owner = ownerAddress(publicKey);
-      if (!isAddressEqual(req.owner, owner)) throw new Error(`${req.owner} is not the owner of this key (${owner})`);
+      const owner = ownerOfKey(publicKey, req.owner);
       if (req.tx.operation === 0 && isMultiSend(req.tx.to)) throw new PolicyError('a batch must be a delegatecall to MultiSend');
       await checkSigningPolicy(env.client(req.chainId), req.safe, req.tx, req.tx.gasPrice > 0n ? await env.relay(req.chainId) : undefined);
       return signDigest(publicKey, ownerDigest(owner, safeTxHash(req)));
     },
     async signMessage(req) {
       const { publicKey } = need();
-      const owner = ownerAddress(publicKey);
-      if (!isAddressEqual(req.owner, owner)) throw new Error(`${req.owner} is not the owner of this key (${owner})`);
+      const owner = ownerOfKey(publicKey, req.owner);
       return signDigest(publicKey, ownerDigest(owner, safeMessageHash(req)));
     },
   };
+}
+
+/** `owner` if it is one of the key's owner addresses (a Safe on an earlier deployment keeps an earlier one). */
+function ownerOfKey(publicKey: Hex, owner: Address): Address {
+  if (!keyOwners(publicKey).some((o) => isAddressEqual(o, owner))) throw new Error(`${owner} is not an owner of this key (${ownerAddress(publicKey)})`);
+  return owner;
 }

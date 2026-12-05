@@ -1,5 +1,5 @@
 import {
-  applyRelayQuote, checkSigningPolicy, decodeDowngrade, decodeSafeTx, deployments, earlierDeployments, isMultiSend, knownTokens, maxGasRefund, packEcdsaSignatures, packPqSignatures, prepareExecution,
+  applyRelayQuote, checkSigningPolicy, decodeDowngrade, decodeSafeTx, deployments, earlierDeployments, isMultiSend, keyOwnerOf, knownTokens, maxGasRefund, packEcdsaSignatures, packPqSignatures, prepareExecution,
   relayQuote, SAFE_MIGRATION, safeTxFromJson, safeTxHash, safeTxTypedData, safuVersion, toSafeTx, type Call, type DecodedCall, type Downgrade, type QueuedTx, type SafeInfo, type SafeTx, type Token,
   type TxSignature,
 } from '@safu/sdk';
@@ -462,8 +462,9 @@ function useSigner() {
     if (info.isPQ) {
       const acc = app.account ?? (await app.connectKey());
       if (!acc) throw new Error('Add or unlock your leanSPHINCS key first: Settings → leanSPHINCS key');
-      if (!isOwner(acc.owner)) throw new Error('Your key is not an owner of this Safe');
-      return { owner: acc.owner, signature: await platform.pq.signSafeTx({ chainId, safe, owner: acc.owner, tx }), kind: 'pq' };
+      const owner = keyOwnerOf(info, acc.publicKey);
+      if (!owner) throw new Error('Your key is not an owner of this Safe');
+      return { owner, signature: await platform.pq.signSafeTx({ chainId, safe, owner, tx }), kind: 'pq' };
     }
     const { address, wc } = await app.walletClient();
     if (!isOwner(address)) throw new Error('This wallet is not an owner of this Safe');
@@ -511,7 +512,7 @@ export function QueueRow({ q }: { q: QueuedTx }) {
   const tokens = knownTokens(app.chainId);
   const title = summary(decoded, info, tokens, app.nameOf);
   const sigs = validSigs(q, info);
-  const me = info.isPQ ? app.account?.owner : app.wallet.address;
+  const me = info.isPQ ? app.account && keyOwnerOf(info, app.account.publicKey) : app.wallet.address;
   const signed = !!me && sigs.some((s) => sameHex(s.owner, me));
   const superseded = tx.nonce < info.nonce;
   const ready = sigs.length >= info.threshold;
@@ -708,7 +709,7 @@ export function Review({ call, onBack, onDone, check }: { call: Call; onBack: ()
   const keys = migrationKeys(decoded);
   const attested = useAttested(keys);
   if (!info) return <Loading />;
-  const me = info.isPQ ? app.account?.owner : app.wallet.address;
+  const me = info.isPQ ? app.account && (keyOwnerOf(info, app.account.publicKey) ?? app.account.owner) : app.wallet.address;
   const notOwner = !!me && !info.owners.some((o) => sameHex(o.address, me));
   const blocked = unattested(info, keys, attested.data);
   const down = decodeDowngrade(decoded, info.address, decoded.relay?.receiver);

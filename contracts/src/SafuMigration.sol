@@ -3,7 +3,7 @@ pragma solidity 0.8.39;
 
 import {SafeStorage} from "./safe/libraries/SafeStorage.sol";
 import {Safu} from "./Safu.sol";
-import {SphincsOwnerFactory} from "./SphincsOwnerFactory.sol";
+import {SafuOwnerFactory} from "./SafuOwnerFactory.sol";
 
 /**
  * @notice The Safe functions the migration calls on itself; Safe 1.3.0, 1.4.1, 1.5.0 and Safu share them.
@@ -24,7 +24,7 @@ interface IMigratingSafe {
 
 /**
  * @title SafuMigration
- * @notice DELEGATECALL-only. `migrate` switches a Safe 1.3.0 / 1.4.1 / 1.5.0 or Safu 2.0.0 / 2.0.1 proxy (L1 or L2 singleton) in place
+ * @notice DELEGATECALL-only. `migrate` switches a Safe 1.3.0 / 1.4.1 / 1.5.0 or Safu 2.0.0 / 2.0.1 / 2.0.2 proxy (L1 or L2 singleton) in place
  *         to Safu, or edits the owners of a Safu. `deployOwners` is the `setup` hook of new Safu Safes.
  * @dev Only for the standard proxy that keeps the singleton in slot 0. Owner, module and handler changes are self-calls
  *      (`msg.sender == address(this)`), so they run the current singleton's checks and emit its events.
@@ -66,7 +66,7 @@ contract SafuMigration is SafeStorage {
             bytes32 version = keccak256(bytes(safe.VERSION()));
             require(
                 version == keccak256("1.3.0") || version == keccak256("1.4.1") || version == keccak256("1.5.0")
-                    || version == keccak256("2.0.0") || version == keccak256("2.0.1"),
+                    || version == keccak256("2.0.0") || version == keccak256("2.0.1") || version == keccak256("2.0.2"),
                 "Unsupported Safe version"
             );
         }
@@ -74,7 +74,7 @@ contract SafuMigration is SafeStorage {
 
         address[] memory newOwners = new address[](publicKeys.length);
         for (uint256 i = 0; i < publicKeys.length; ++i) {
-            newOwners[i] = SphincsOwnerFactory(FACTORY).deploy(publicKeys[i]);
+            newOwners[i] = SafuOwnerFactory(FACTORY).deploy(publicKeys[i]);
         }
         // Owners are added at the head of the list, so adding in reverse keeps the key order.
         for (uint256 i = newOwners.length; i > 0; --i) {
@@ -101,7 +101,7 @@ contract SafuMigration is SafeStorage {
             singleton = SAFU;
             emit ChangedMasterCopy(SAFU);
             // Reverts unless the proxy delegates to the singleton in slot 0.
-            require(Safu(payable(address(this))).SPHINCS_OWNER_FACTORY() == FACTORY, "Singleton not switched");
+            require(Safu(payable(address(this))).SAFU_OWNER_FACTORY() == FACTORY, "Singleton not switched");
         }
     }
 
@@ -111,7 +111,7 @@ contract SafuMigration is SafeStorage {
     function deployOwners(bytes32[] calldata publicKeys) external onlyDelegateCall {
         address owner = owners[SENTINEL];
         for (uint256 i = 0; i < publicKeys.length; ++i) {
-            require(SphincsOwnerFactory(FACTORY).deploy(publicKeys[i]) == owner, "Key is not the next owner");
+            require(SafuOwnerFactory(FACTORY).deploy(publicKeys[i]) == owner, "Key is not the next owner");
             owner = owners[owner];
         }
         require(owner == SENTINEL, "Owner without key");

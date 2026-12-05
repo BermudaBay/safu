@@ -1,4 +1,4 @@
-import { decodeSafeTx, deployments, isMessageSigned, messageHash, packPqSignatures, safeTxFromJson, type QueuedTx, type SafeMessage } from '@safu/sdk';
+import { decodeSafeTx, deployments, isMessageSigned, keyOwnerOf, messageHash, packPqSignatures, safeTxFromJson, type QueuedTx, type SafeMessage } from '@safu/sdk';
 import { ChevronDown, PenLine, Plus } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { Hex } from 'viem';
@@ -117,9 +117,10 @@ export function useMessageSigner() {
     if (info.threshold !== 1) throw new Error('Off-chain message signing needs a 1-of-n Safe for now');
     const acc = app.account ?? (await app.connectKey());
     if (!acc) throw new Error('Add or unlock your leanSPHINCS key first: Settings → leanSPHINCS key');
-    if (!info.owners.some((o) => sameHex(o.address, acc.owner))) throw new Error('Your key is not an owner of this Safe');
-    const signature = await app.platform.pq.signSafeMessage({ chainId: app.chainId, safe: info.address, owner: acc.owner, hash });
-    return packPqSignatures([{ owner: acc.owner, signature }]);
+    const owner = keyOwnerOf(info, acc.publicKey);
+    if (!owner) throw new Error('Your key is not an owner of this Safe');
+    const signature = await app.platform.pq.signSafeMessage({ chainId: app.chainId, safe: info.address, owner, hash });
+    return packPqSignatures([{ owner, signature }]);
   };
 }
 
