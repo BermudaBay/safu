@@ -10,7 +10,7 @@ import { cn, sameHex } from '../lib/utils.ts';
 import type { Route } from '../shells/parts.tsx';
 import { Button, Card, Segmented } from './kit.tsx';
 
-export type Target = 'keys' | 'key-connect' | 'wallet' | 'create-submit' | 'nav-migrate' | 'register' | 'propose' | 'nav-queue' | 'sign' | 'execute';
+export type Target = 'key-connect' | 'wallet' | 'create-submit' | 'nav-migrate' | 'register' | 'propose' | 'nav-queue' | 'sign' | 'execute';
 export type StepId = 'key' | 'wallet' | 'open' | 'create' | 'register' | 'propose' | 'sign' | 'execute';
 type Track = 'migrate' | 'create';
 type Step = { id: StepId; label: string; done: boolean; hint: string; go?: string };
@@ -67,19 +67,22 @@ export function GuideProvider({ route, children }: { route: Route; children: Rea
   const signed = !!mig && !!wallet && mig.signatures.some((s) => sameHex(s.owner, wallet));
   const ready = !!mig && !!info && sigs >= info.threshold;
   const migrate = route.safe && `/safe/${route.safe}/migrate`;
-  const queue = route.safe && `/safe/${route.safe}/queue`;
+  const queue = route.safe && `/safe/${route.safe}/transactions`;
 
-  const key = { id: 'key', label: 'Key', done: !!app.account, hint: 'Create your post-quantum key', target: at(['keys'], 'key-connect', 'keys'), go: '/keys' } as const;
+  // The key is set up from the guide card's Start or in Settings → leanSPHINCS key (the default tab with no Safe open).
+  const keyTab = v === 'settings' && (route.kind === 'key' || (!route.safe && !route.kind));
+  const keyGo = route.safe ? `/safe/${route.safe}/settings/key` : '/settings/key';
+  const key = { id: 'key', label: 'Key', done: !!app.account, hint: 'Create your leanSPHINCS key', target: keyTab ? 'key-connect' : undefined, go: keyGo } as const;
   const plan: (Step & { target?: Target })[] = track === 'create'
     ? [
-        { id: 'wallet', label: 'Wallet', done: !!wallet, hint: 'Connect your wallet', target: card ? undefined : 'wallet' },
+        { id: 'wallet', label: 'Wallet', done: !!wallet, hint: 'A wallet pays the gas to deploy', target: 'wallet' },
         key,
-        { id: 'create', label: 'Deploy', done: false, hint: 'Deploy your PQ Safe', target: v === 'create' ? 'create-submit' : undefined, go: '/create' },
+        { id: 'create', label: 'Deploy', done: false, hint: 'Deploy your new Safe', target: v === 'create' ? 'create-submit' : undefined, go: '/create' },
       ]
     : [
         {
           id: 'wallet', label: 'Wallet', done: !!wallet && (!info || owner),
-          hint: wallet ? 'Not an owner: switch wallet' : 'Connect your wallet', target: card ? undefined : 'wallet',
+          hint: wallet ? 'Not an owner: switch wallet' : 'Connect a wallet that owns the Safe', target: 'wallet',
         },
         key,
         { id: 'open', label: 'Safe', done: !!route.safe && !!info, hint: route.safe && safe?.error ? `Not a Safe on ${app.chain.name}` : 'Open your Safe', go: '/' },
@@ -88,9 +91,9 @@ export function GuideProvider({ route, children }: { route: Route; children: Rea
         {
           id: 'sign', label: 'Sign', done: ready,
           hint: `${signed ? 'Waiting for co-owners' : 'Sign the upgrade'}${info ? ` · ${sigs}/${info.threshold}` : ''}`,
-          target: signed ? undefined : at(['migrate', 'queue', 'dashboard'], 'sign', 'nav-queue'), go: queue,
+          target: signed ? undefined : at(['migrate', 'transactions', 'dashboard'], 'sign', 'nav-queue'), go: queue,
         },
-        { id: 'execute', label: 'Execute', done: false, hint: 'Execute the upgrade', target: at(['migrate', 'queue', 'dashboard'], 'execute', 'nav-queue'), go: queue },
+        { id: 'execute', label: 'Execute', done: false, hint: 'Execute the upgrade', target: at(['migrate', 'transactions', 'dashboard'], 'execute', 'nav-queue'), go: queue },
       ];
   const next = plan.find((s) => !s.done);
   const active = !(route.safe && info?.isPQ);
@@ -216,20 +219,27 @@ export function GuidePanel({ chooser, actions = {} }: { chooser?: boolean; actio
   if (g.hidden && !chooser && !actions[current.id]) return <div className="flex justify-end">{toggle}</div>;
   return (
     <Card
-      className="@container/strip"
+      className="@container/strip gap-6"
       title={chooser ? undefined : 'Upgrade to post-quantum'}
       aside={
         <>
           {chooser && (
-            <Segmented value={g.track} onChange={(t) => { g.setTrack(t); setPicked(undefined); }} items={[{ value: 'migrate', label: 'Upgrade a Safe' }, { value: 'create', label: 'New Safe' }]} />
+            <Segmented className="ml-auto" value={g.track} onChange={(t) => { g.setTrack(t); setPicked(undefined); }} items={[{ value: 'migrate', label: 'Use existing Safe' }, { value: 'create', label: 'Create new Safe' }]} />
           )}
           {!chooser && toggle}
         </>
       }
     >
+      {chooser && (
+        <p className="text-sm text-body">
+          {g.track === 'migrate'
+            ? 'Your existing Safe upgrades in place, keeping its address and assets; its owners become post-quantum leanSPHINCS keys.'
+            : 'Your new Safe is owned by post-quantum leanSPHINCS keys, not ECDSA keys.'}
+        </p>
+      )}
       {!g.hidden && <Strip track={g.track} steps={g.steps} current={current.id} shown={step.id} pick={Object.fromEntries(Object.keys(actions).map((id) => [id, () => setPicked(id as StepId)]))} />}
       {action && (
-        <div className={cn('flex min-w-0 flex-col gap-3', !g.hidden && 'border-t border-border pt-4')}>
+        <div className={cn('flex min-w-0 flex-col gap-3', !g.hidden && 'border-t border-border pt-6')}>
           <p className="text-sm font-semibold">{step.hint}</p>
           {action}
         </div>

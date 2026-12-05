@@ -9,10 +9,13 @@ const TYPES: Record<string, string> = {
 };
 
 export const WEB_HEADERS = {
-  'content-security-policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+  'content-security-policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; frame-src https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
 };
+
+/** The web app's own routes (frontend/src/shells/parts.tsx parseRoute), answered with index.html. */
+const APP_ROUTE = /^\/(?:create|keys|settings|address-book|safe\/0x[0-9a-fA-F]{40}(?:\/[\w-]+){0,3})\/?$/;
 
 /** Serves the built web app from the absolute `root`: GET/HEAD of known file types, no dotfiles, nothing outside `root`. */
 export async function serveStatic(root: string, req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
@@ -34,13 +37,23 @@ export async function serveStatic(root: string, req: IncomingMessage, res: Serve
       // missing: 404
     }
   }
+  // An app route (/safe/0x…/assets, /address-book): the app itself, which routes on the path. Only the app's routes.
+  let fallback = false;
+  if (!body && APP_ROUTE.test(rel)) {
+    try {
+      body = await readFile(join(root, 'index.html'));
+      fallback = true;
+    } catch {
+      // no index: 404
+    }
+  }
   if (!body) {
     res.writeHead(404, { ...WEB_HEADERS, 'content-type': 'text/plain; charset=utf-8' });
     res.end('not found');
     return true;
   }
   const cache = rel.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
-  res.writeHead(200, { ...WEB_HEADERS, 'content-type': type, 'content-length': body.length, 'cache-control': cache });
+  res.writeHead(200, { ...WEB_HEADERS, 'content-type': fallback ? TYPES['.html'] : type, 'content-length': body.length, 'cache-control': cache });
   res.end(req.method === 'HEAD' ? undefined : body);
   return true;
 }

@@ -57,7 +57,7 @@ export async function checkKeys(raw: string[], unproven: (k: Hex[]) => Promise<H
   for (const k of keys) if (!isKey(k)) throw new Error(`Bad public key ${shortAddr(k, 10, 6)}`);
   if (new Set(keys.map((k) => k.toLowerCase())).size !== keys.length) throw new Error('Duplicate key');
   const bad = await unproven(keys as Hex[]);
-  if (bad.length) throw new Error(`Unproven key ${shortAddr(bad[0], 10, 6)}: its owner must connect PQAI Safe once`);
+  if (bad.length) throw new Error(`Unproven key ${shortAddr(bad[0], 10, 6)}: its owner must connect Safu once`);
   return keys as Hex[];
 }
 
@@ -74,26 +74,28 @@ export function Owners() {
   if (!info.isPQ) {
     return (
       <Notice tone="warn" title="ECDSA owners">
-        <Link href={`/safe/${address}/migrate`} className="font-semibold underline underline-offset-4">Migrate</Link> to post-quantum owners first.
+        <Link href={`/safe/${address}/migrate`} className="font-semibold underline underline-offset-4">Migrate</Link> to leanSPHINCS owners first.
       </Notice>
     );
   }
   const list = keys ?? info.owners.map((o) => o.publicKey ?? o.address);
-  const t = threshold || info.threshold;
-  if (call) return <Card><Review call={call} onBack={() => setCall(null)} onDone={() => navigate(`/safe/${address}/queue`)} /></Card>;
+  // Owners as checkKeys keeps them; the threshold follows the list down (2-of-2 minus one owner is 1-of-1), as shown.
+  const n = list.filter((k) => k.trim()).length;
+  const t = Math.min(threshold || info.threshold, Math.max(n, 1), MAX_THRESHOLD);
+  if (call) return <Card><Review call={call} onBack={() => setCall(null)} onDone={() => navigate(`/safe/${address}/transactions`)} /></Card>;
 
   const next = async () => {
     setError(null);
     setBusy(true);
     try {
-      setCall(editOwners(await checkKeys(list, app.unproven), t));
+      const pk = await checkKeys(list, app.unproven);
+      setCall(editOwners(pk, Math.min(t, pk.length)));
     } catch (e) {
       setError(errMsg(e));
     } finally {
       setBusy(false);
     }
   };
-  const n = list.filter(Boolean).length;
   return (
     <Grid className="@4xl/main:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <Card title="Owners" aside={<Chip>{info.threshold} of {info.owners.length} now</Chip>}><KeyList keys={list} setKeys={setKeys} /></Card>

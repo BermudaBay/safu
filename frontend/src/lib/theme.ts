@@ -11,9 +11,9 @@ const systemDark = () => typeof matchMedia === 'function' && matchMedia(DARK).ma
 function readPref(): ThemePref {
   try {
     const p = localStorage.getItem(KEY);
-    return p === 'light' || p === 'dark' || p === 'system' ? p : 'dark';
+    return p === 'light' || p === 'dark' || p === 'system' ? p : 'light';
   } catch {
-    return 'dark';
+    return 'light';
   }
 }
 

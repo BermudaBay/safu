@@ -1,17 +1,29 @@
 import {
-  applyRelayQuote, checkSigningPolicy, decodeSafeTx, deployments, isMultiSend, packEcdsaSignatures, packPqSignatures, prepareExecution, relayQuote,
-  safeTxFromJson, safeTxHash, safeTxTypedData, toSafeTx, type Call, type DecodedCall, type QueuedTx, type SafeInfo, type SafeTx, type TxSignature,
+  applyRelayQuote, checkSigningPolicy, decodeSafeTx, deployments, isMultiSend, knownTokens, packEcdsaSignatures, packPqSignatures, prepareExecution,
+  relayQuote, safeTxFromJson, safeTxHash, safeTxTypedData, toSafeTx, type Call, type DecodedCall, type QueuedTx, type SafeInfo, type SafeTx, type Token,
+  type TxSignature,
 } from '@safu/sdk';
-import { ArrowLeft, ArrowRight, Check, ChevronDown } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Clock, Code, ExternalLink, Hash, Layers, PenLine, Plus, Puzzle, Settings2, UserCog, X, type LucideIcon } from 'lucide-react';
 import { useContext, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { concat, isAddress, size, slice, zeroAddress, type Address, type Hex } from 'viem';
 import { nextNonce, useApp, useLoad, useSafe, verifiedRegistrations } from '../lib/state.tsx';
-import { amount, cn, sameHex, shortAddr } from '../lib/utils.ts';
-import { AddressText, Button, Chip, ConfirmationsChip, Loading, Notice, Rows, Segmented, ShellCtx, useFlat } from '../ui/kit.tsx';
+import { savedMessages, messageText } from '../lib/messages.ts';
+import { amount, cn, nameAndAddr, sameHex, shortAddr, visualAmount } from '../lib/utils.ts';
+import { AddressText, Blockie, Button, Chip, ConfirmationsChip, CopyButton, Loading, Notice, Rows, Segmented, ShellCtx, useFlat } from '../ui/kit.tsx';
 import { Hint, useGuide } from '../ui/guide.tsx';
 
-const known = (a: string) => Object.entries(deployments).find(([, d]) => sameHex(d, a))?.[0];
+export const known = (a: string) => Object.entries(deployments).find(([, d]) => sameHex(d, a))?.[0];
+
+/** `v` units of `token`: with its symbol when listed, else raw units and its address. */
+export function tokenAmount(tokens: readonly Token[], token: Address, v: bigint): string {
+  const t = tokens.find((x) => sameHex(x.address, token));
+  return t ? `${amount(v, t.decimals)} ${t.symbol}` : `${v} of ${known(token) ?? shortAddr(token)}`;
+}
+
+/** Proposals not executed whose nonce is still open. */
+export const pendingTxs = (txs?: QueuedTx[] | null, info?: SafeInfo) =>
+  info ? (txs ?? []).filter((t) => !t.executed && BigInt(t.tx.nonce) >= info.nonce) : [];
 
 function fmtArg(v: unknown): string {
   if (typeof v === 'bigint') return v.toString();
@@ -21,19 +33,241 @@ function fmtArg(v: unknown): string {
 
 const flat = (c: DecodedCall): DecodedCall[] => [c, ...(c.calls ?? []).flatMap(flat)];
 /** The keys of a migrate (owner edit) by delegatecall to SafePQMigration, else undefined. */
-const migrationKeys = (c?: DecodedCall) =>
+export const migrationKeys = (c?: DecodedCall) =>
   c?.function === 'migrate' && c.operation === 1 && sameHex(c.to, deployments.SafePQMigration) ? (c.args?.[0] as Hex[]) : undefined;
 
-function summary(c: DecodedCall, info: SafeInfo, symbol: string): [string, string] {
+/** A list row's title, as Safe{Wallet} shows it: type (icon + label) and info (an amount, or a short description). */
+export type TxTitle = {
+  type: string;
+  icon: LucideIcon;
+  tone?: 'in' | 'out';
+  /** Shown when there is no amount, and as the row's tooltip. */
+  info: string;
+  /** Net amounts per asset (undefined: the native coin), signed from the Safe's side. */
+  amounts: [Address | undefined, bigint][];
+};
+
+const SETTINGS: Record<string, string> = {
+  addOwnerWithThreshold: 'Add owner', removeOwner: 'Remove owner', swapOwner: 'Swap owner', changeThreshold: 'Change threshold',
+  enableModule: 'Enable module', disableModule: 'Disable module', setGuard: 'Set guard', setModuleGuard: 'Set module guard',
+  setFallbackHandler: 'Set fallback handler', changeMasterCopy: 'Change implementation',
+};
+
+/** The title of a decoded Safe tx (queue amounts come from the call; history replaces them with what moved). */
+export function summary(
+  c: DecodedCall, info: SafeInfo, tokens: readonly Token[] = [], nameOf: (a: string) => string | undefined = () => undefined,
+): TxTitle {
+  const who = (a: string) => nameAndAddr(a, nameOf(a));
   const keys = migrationKeys(c);
-  if (keys) return [info.isPQ ? 'Owners' : 'Migrate', `${c.args?.[1]} of ${keys.length} PQ keys`];
-  if (c.function === 'multiSend' && c.calls) return ['Batch', `${c.calls.length} calls`];
-  if (c.operation === 0 && c.function === 'enableModule' && sameHex(c.to, info.address)) return ['Enable module', shortAddr(c.args?.[0] as string)];
-  if (c.operation === 0 && c.function === 'transfer' && c.args) {
-    return ['Token transfer', `${c.args[1]} of ${known(c.to) ?? shortAddr(c.to)} to ${shortAddr(c.args[0] as string)}`];
+  if (keys) return { type: info.isPQ ? 'Change owners' : 'Upgrade to leanSPHINCS', icon: UserCog, info: `${c.args?.[1]} of ${keys.length} leanSPHINCS keys`, amounts: [] };
+  if (c.function === 'multiSend' && c.calls) return { type: 'Batch', icon: Layers, info: `${c.calls.length} action${c.calls.length === 1 ? '' : 's'}`, amounts: [] };
+  if (c.operation === 0 && c.function && sameHex(c.to, info.address)) {
+    const a = c.args?.find((x) => typeof x === 'string' && isAddress(x)) as string | undefined;
+    const detail = c.function === 'changeThreshold' ? `Threshold ${c.args?.[0]}` : a ? who(a) : c.function;
+    return { type: SETTINGS[c.function] ?? c.function, icon: c.function.includes('odule') ? Puzzle : Settings2, info: detail, amounts: [] };
   }
-  if (c.operation === 0 && c.data === '0x') return ['Send', `${amount(c.value)} ${symbol} to ${shortAddr(c.to)}`];
-  return [`${c.function ?? 'Call'}${c.operation === 1 ? ' (delegatecall)' : ''}`, `${known(c.to) ?? shortAddr(c.to)}`];
+  if (c.operation === 1 && sameHex(c.to, deployments.SignMessageLib)) return { type: 'Sign message', icon: PenLine, info: 'On-chain message signature', amounts: [] };
+  if (c.operation === 0 && c.function === 'transfer' && c.args) {
+    const to = c.args[0] as string;
+    const v = c.args[1] as bigint;
+    const listed = tokens.some((t) => sameHex(t.address, c.to));
+    return { type: 'Sent', icon: ArrowUpRight, tone: 'out', info: `${tokenAmount(tokens, c.to, v)} to ${who(to)}`, amounts: listed ? [[c.to, -v]] : [] };
+  }
+  if (c.operation === 0 && c.data === '0x') return { type: 'Sent', icon: ArrowUpRight, tone: 'out', info: `to ${who(c.to)}`, amounts: c.value ? [[undefined, -c.value]] : [] };
+  return {
+    type: known(c.to) ?? who(c.to),
+    icon: Code,
+    info: `${c.function ?? 'Contract interaction'}${c.operation === 1 ? ' (delegatecall)' : ''}`,
+    amounts: c.value && c.operation === 0 ? [[undefined, -c.value]] : [],
+  };
+}
+
+/** Type column: icon (red out, green in) and label. */
+export function TxType({ t, className }: { t: TxTitle; className?: string }) {
+  return (
+    <span className={cn('flex min-w-0 items-center gap-2', className)}>
+      <t.icon className={cn('size-4 shrink-0', t.tone === 'out' ? 'text-danger-ink' : t.tone === 'in' ? 'text-confirm-done-ink' : 'text-mute')} />
+      <span className="truncate text-sm">{t.type}</span>
+    </span>
+  );
+}
+
+/** A token's mark (its blockie; the native coin by its initial) and the signed amount: -10,000 EURE, 25,000 EURE. */
+function AssetAmount({ token, v, tokens, plain }: { token?: Address; v: bigint; tokens: readonly Token[]; plain?: boolean }) {
+  const { chain } = useApp();
+  const t = token && tokens.find((x) => sameHex(x.address, token));
+  const sign = v < 0n && !plain ? '-' : '';
+  const abs = v < 0n ? -v : v;
+  const text = !token ? `${sign}${visualAmount(abs, chain.nativeCurrency.decimals)} ${chain.nativeCurrency.symbol}`
+    : t ? `${sign}${visualAmount(abs, t.decimals)} ${t.symbol}` : `${sign}${tokenAmount(tokens, token, abs)}`;
+  return (
+    <span className="inline-flex min-w-0 items-center gap-2" title={text}>
+      {token ? <Blockie address={token} size={20} /> : (
+        <span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-full bg-surface-pressed text-[0.625rem] font-bold text-ink">{chain.nativeCurrency.symbol.slice(0, 1)}</span>
+      )}
+      <span className={cn('truncate text-sm tabular-nums', !plain && 'font-semibold')}>{text}</span>
+    </span>
+  );
+}
+
+/** Info column: the amount (out and in: "-27.09K USDC to 25,000 EURE"), else the description. */
+export function TxInfo({ t, tokens }: { t: TxTitle; tokens: readonly Token[] }) {
+  const out = t.amounts.filter(([, v]) => v < 0n);
+  const inn = t.amounts.filter(([, v]) => v > 0n);
+  if (!t.amounts.length) return <span className="block min-w-0 truncate text-sm text-body" title={t.info}>{t.info}</span>;
+  if (out.length === 1 && inn.length === 1) {
+    return (
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2" title={t.info}>
+        <AssetAmount token={out[0][0]} v={out[0][1]} tokens={tokens} /><span className="text-sm text-mute">to</span><AssetAmount token={inn[0][0]} v={inn[0][1]} tokens={tokens} />
+      </span>
+    );
+  }
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-3" title={t.info}>
+      {t.amounts.slice(0, 2).map(([a, v]) => <AssetAmount key={a ?? ''} token={a} v={v} tokens={tokens} />)}
+      {t.amounts.length > 2 && <span className="text-xs text-mute">+{t.amounts.length - 2} more</span>}
+    </span>
+  );
+}
+
+export function Explorer({ path }: { path: string }) {
+  const { chain } = useApp();
+  if (!chain.explorer) return null;
+  return (
+    <a href={`${chain.explorer}/${path}`} target="_blank" rel="noreferrer" aria-label="View on explorer" title="View on explorer"
+      className="rounded p-1 text-mute transition-colors hover:bg-surface-soft hover:text-ink">
+      <ExternalLink className="size-3.5" />
+    </a>
+  );
+}
+
+/** An address as Safe{Wallet} shows a counterparty: blockie, full address (and saved name), copy, explorer. */
+export function Party({ address }: { address: string }) {
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <Blockie address={address} size={24} />
+      <AddressText address={address} className="min-w-0 break-all" />
+      <CopyButton value={address} />
+      <Explorer path={`address/${address}`} />
+    </span>
+  );
+}
+
+/** Label and value rows of the expanded card's summary ("Sent  15,000 EURE", "To  0x…"). */
+export function Facts({ rows }: { rows: [string, ReactNode][] }) {
+  return (
+    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2">
+      {rows.map(([k, v], i) => [<span key={`k${i}`} className="font-semibold">{k}</span>, <span key={`v${i}`} className="min-w-0">{v}</span>])}
+    </div>
+  );
+}
+
+/** "Sent 15,000 EURE / To 0x…" for a transfer; one line per transfer when there are several. */
+export function TransferFacts({ items, tokens }: { items: { token?: Address; amount: bigint; into: boolean; party: string }[]; tokens: readonly Token[] }) {
+  if (items.length === 1) {
+    const [t] = items;
+    return <Facts rows={[[t.into ? 'Received' : 'Sent', <AssetAmount token={t.token} v={t.amount} tokens={tokens} plain />], [t.into ? 'From' : 'To', <Party address={t.party} />]]} />;
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      {items.map((t, i) => (
+        <span key={i} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="font-semibold">{t.into ? 'Received' : 'Sent'}</span>
+          <AssetAmount token={t.token} v={t.amount} tokens={tokens} plain />
+          <span className="text-mute">{t.into ? 'from' : 'to'}</span>
+          <Party address={t.party} />
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** The collapsible "Transaction details" box with the method as a chip. */
+export function DetailsBox({ method, open, children }: { method?: string; open?: boolean; children: ReactNode }) {
+  return (
+    <details open={open} className="group rounded-lg border border-border">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 font-semibold [&::-webkit-details-marker]:hidden">
+        Transaction details
+        <span className="ml-auto flex items-center gap-2">
+          {method && <Chip className="font-mono">{method}</Chip>}
+          <ChevronDown className="size-4 text-mute transition-transform group-open:rotate-180" />
+        </span>
+      </summary>
+      <div className="flex min-w-0 flex-col gap-3 border-t border-border p-4">{children}</div>
+    </details>
+  );
+}
+
+export type AuditStep = { kind: 'created' | 'signed' | 'executed' | 'failed' | 'pending'; title: string; by?: string; time?: number };
+const STEP_ICON = { created: Plus, signed: PenLine, executed: Check, failed: X, pending: Clock } as const;
+const fullTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
+
+/** Safe{Wallet}'s audit log: created, each signature, executed; with the hashes to copy and the explorer link. */
+export function AuditLog({ steps, confirmations, safeTxHash, txHash }: { steps: AuditStep[]; confirmations?: string; safeTxHash?: string; txHash?: string }) {
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center gap-2">
+        <span className="text-xs font-bold tracking-wider text-body uppercase">Audit log</span>
+        {confirmations && <Chip><Check className="size-3" />{confirmations}</Chip>}
+        <span className="ml-auto flex items-center">
+          {safeTxHash && <CopyButton value={safeTxHash} label="Copy the safeTxHash" icon={<Hash className="size-3.5" />} />}
+          {txHash && <CopyButton value={txHash} label="Copy the transaction hash" />}
+          {txHash && <Explorer path={`tx/${txHash}`} />}
+        </span>
+      </div>
+      <ol className="flex flex-col">
+        {steps.map((s, i) => {
+          const Icon = STEP_ICON[s.kind];
+          return (
+            <li key={i} className="relative flex gap-3 pb-4 last:pb-0">
+              {i < steps.length - 1 && <span aria-hidden className="absolute top-8 bottom-0 left-[15px] w-px bg-border" />}
+              <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-soft',
+                s.kind === 'failed' ? 'text-danger-ink' : s.kind === 'pending' ? 'text-mute' : 'text-ink')}><Icon className="size-4" /></span>
+              <span className="flex min-w-0 flex-1 flex-col pt-1">
+                <span className="flex flex-wrap items-baseline justify-between gap-x-3">
+                  <span className={cn('font-semibold', s.kind === 'pending' && 'text-body')}>{s.title}</span>
+                  {s.time && <span className="text-xs text-mute">{fullTime.format(s.time * 1000)}</span>}
+                </span>
+                {s.by && <span className="text-xs text-mute">By <AddressText address={s.by} named={false} truncate /></span>}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
+/** The expanded card: what the tx does on the left, the audit log on the right (stacked when narrow or flat). */
+export function Expanded({ main, audit }: { main: ReactNode; audit: ReactNode }) {
+  const flat = useFlat();
+  return (
+    <div className={cn('grid min-w-0 text-sm', flat ? 'gap-5 pt-3' : 'border-t border-border @3xl/main:grid-cols-[minmax(0,1fr)_20rem]')}>
+      <div className={cn('flex min-w-0 flex-col gap-4', !flat && 'p-5')}>{main}</div>
+      <div className={cn(!flat && 'border-t border-border p-5 @3xl/main:border-t-0 @3xl/main:border-l')}>{audit}</div>
+    </div>
+  );
+}
+
+/** The card's summary of a decoded call: Sent / To for transfers, Interacted with for contracts, else the title. */
+export function CallFacts({ call, title, tokens }: { call: DecodedCall; title: TxTitle; tokens: readonly Token[] }) {
+  const { chain } = useApp();
+  if (call.operation === 0 && call.function === 'transfer' && call.args) {
+    return <TransferFacts items={[{ token: call.to, amount: call.args[1] as bigint, into: false, party: call.args[0] as string }]} tokens={tokens} />;
+  }
+  if (call.operation === 0 && call.data === '0x') return <TransferFacts items={[{ amount: call.value, into: false, party: call.to }]} tokens={tokens} />;
+  if (title.icon === Code) {
+    const rows: [string, ReactNode][] = [['Interacted with', <Party address={call.to} />]];
+    if (call.value) rows.push(['Value', `${amount(call.value, chain.nativeCurrency.decimals)} ${chain.nativeCurrency.symbol}`]);
+    return <Facts rows={rows} />;
+  }
+  return <Facts rows={[[title.type, title.info]]} />;
+}
+
+/** Created (by the proposer, whose signature comes first), then each owner signature as Signed (i/threshold). */
+export function signSteps(sigs: { owner: string }[], threshold: number): AuditStep[] {
+  if (!sigs.length) return [];
+  return [{ kind: 'created', title: 'Created', by: sigs[0].owner }, ...sigs.map((s, i): AuditStep => ({ kind: 'signed', title: `Signed (${i + 1}/${threshold})`, by: s.owner }))];
 }
 
 /** Non-zero refund fields of a Safe tx. */
@@ -42,6 +276,29 @@ function gasRows(tx: SafeTx): [string, ReactNode][] {
   for (const k of ['safeTxGas', 'baseGas', 'gasPrice'] as const) if (tx[k] !== 0n) rows.push([k, String(tx[k])]);
   for (const k of ['gasToken', 'refundReceiver'] as const) if (!sameHex(tx[k], zeroAddress)) rows.push([k, <AddressText address={tx[k]} />]);
   return rows;
+}
+
+/** The message a SignMessageLib call signs: its text when it was proposed from this device, else only its hash. */
+export function MessageNotice({ hash }: { hash?: Hex }) {
+  const app = useApp();
+  const saved = useLoad(() => savedMessages(app.platform.storage), [hash]);
+  const m = hash ? saved.data?.[hash.toLowerCase()] : undefined;
+  return (
+    <Notice tone="warn" title="Signs a message as the Safe">
+      <span className="flex flex-col gap-2">
+        <span>Any contract that checks EIP-1271 signatures (Permit2, Seaport, …) will accept this message. Only sign it if you know what the message is.</span>
+        {m ? (
+          <>
+            {m.origin && <span className="text-xs text-mute">Requested by {m.origin}</span>}
+            <pre className="max-h-60 overflow-auto rounded-md bg-surface-soft p-3 font-mono text-xs whitespace-pre-wrap break-all text-ink">{messageText(m.message)}</pre>
+          </>
+        ) : (
+          <span className="text-xs text-mute">Not proposed from this device: only its hash is known.</span>
+        )}
+        {hash && <span className="text-xs">Hash <span className="text-address break-all">{hash}</span></span>}
+      </span>
+    </Notice>
+  );
 }
 
 /** Module and message-signing warnings for a decoded tx. */
@@ -54,11 +311,7 @@ function TxWarnings({ call }: { call: DecodedCall }) {
           <AddressText address={String(c.args?.[0])} className="break-all" /> can move funds and change owners without any owner signature. Only enable a module you fully trust.
         </Notice>
       ))}
-      {all.some((c) => sameHex(c.to, deployments.SignMessageLib)) && (
-        <Notice tone="warn" title="Signs a message as the Safe">
-          Any contract that checks EIP-1271 signatures (Permit2, Seaport, …) will accept this message. Only sign it if you know what the message is.
-        </Notice>
-      )}
+      {all.filter((c) => sameHex(c.to, deployments.SignMessageLib)).map((c, i) => <MessageNotice key={`m${i}`} hash={c.args?.[0] as Hex | undefined} />)}
     </>
   );
 }
@@ -109,7 +362,7 @@ export function CallTree({ call }: { call: DecodedCall }) {
   if (call.relay) {
     rows.push(['Max gas refund', <span className="flex flex-wrap items-center gap-1.5">{amount(call.relay.maxRefund, decimals)} {symbol} to <AddressText address={call.relay.receiver} truncate /></span>]);
     rows.push(['Relayer fee', call.relay.fees.length ? call.relay.fees.map((f) => (sameHex(f.asset, zeroAddress)
-      ? `${amount(f.amount, decimals)} ${symbol}` : `${f.amount} of token ${shortAddr(f.asset)}`)).join(', ') : 'none']);
+      ? `${amount(f.amount, decimals)} ${symbol}` : tokenAmount(knownTokens(chain.id), f.asset, f.amount))).join(', ') : 'none']);
   }
   return (
     <div className="rounded-md border border-border p-3">
@@ -132,7 +385,7 @@ function fixV(sig: Hex): Hex {
   return v < 27 ? concat([slice(sig, 0, 64), v === 0 ? '0x1b' : '0x1c']) : sig;
 }
 
-/** The user's owner signature over a Safe tx: the PQ key for SafePQ, the ECDSA wallet for a legacy Safe. */
+/** The user's owner signature over a Safe tx: the leanSPHINCS key for SafePQ, the ECDSA wallet for a legacy Safe. */
 function useSigner() {
   const app = useApp();
   return async (info: SafeInfo, tx: SafeTx): Promise<TxSignature> => {
@@ -143,7 +396,7 @@ function useSigner() {
     await checkSigningPolicy(app.client, safe, tx, app.relay);
     if (info.isPQ) {
       const acc = app.account ?? (await app.connectKey());
-      if (!acc) throw new Error('Add or unlock your key in Keys');
+      if (!acc) throw new Error('Add or unlock your leanSPHINCS key first: Settings → leanSPHINCS key');
       if (!isOwner(acc.owner)) throw new Error('Your key is not an owner of this Safe');
       return { owner: acc.owner, signature: await platform.pq.signSafeTx({ chainId, safe, owner: acc.owner, tx }), kind: 'pq' };
     }
@@ -153,7 +406,7 @@ function useSigner() {
   };
 }
 
-function validSigs(q: QueuedTx, info: SafeInfo) {
+export function validSigs(q: QueuedTx, info: SafeInfo) {
   const kind = info.isPQ ? 'pq' : 'ecdsa';
   const seen = new Set<string>();
   return q.signatures.filter((s) => {
@@ -188,7 +441,8 @@ export function QueueRow({ q }: { q: QueuedTx }) {
   const { tx, decoded } = parsed;
   const blocked = unattested(info, keys, attested.data);
   const reviewFirst = compact && !open;
-  const [label, detail] = summary(decoded, info, app.chain.nativeCurrency.symbol);
+  const tokens = knownTokens(app.chainId);
+  const title = summary(decoded, info, tokens, app.nameOf);
   const sigs = validSigs(q, info);
   const me = info.isPQ ? app.account?.owner : app.wallet.address;
   const signed = !!me && sigs.some((s) => sameHex(s.owner, me));
@@ -252,37 +506,55 @@ export function QueueRow({ q }: { q: QueuedTx }) {
   );
 
   return (
-    <div className={cn(flat ? 'border-b border-border py-3 last:border-0' : 'card', superseded && 'opacity-60')}>
-      <div className={cn('flex items-center gap-3', !flat && 'px-5 py-4')}>
+    <div className={cn(flat ? 'border-b border-border py-3 last:border-0' : 'card overflow-hidden', superseded && 'opacity-60')}>
+      <div className={cn('flex items-center gap-3', !flat && 'px-5 py-4', !flat && open && 'bg-surface-soft')}>
         <button type="button" onClick={() => setOpen(!open)} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-expanded={open}>
-          <span className="w-8 shrink-0 text-xs text-mute tabular-nums">#{String(tx.nonce)}</span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-semibold">{label}</span>
-            <span className="block truncate text-xs text-body">{detail}</span>
-          </span>
+          <span className="w-8 shrink-0 text-sm text-body tabular-nums">{String(tx.nonce)}</span>
+          {flat ? (
+            <span className="flex min-w-0 flex-1 flex-col gap-1"><TxType t={title} /><TxInfo t={title} tokens={tokens} /></span>
+          ) : (
+            <>
+              <TxType t={title} className="w-44 shrink-0" />
+              <span className="min-w-0 flex-1"><TxInfo t={title} tokens={tokens} /></span>
+            </>
+          )}
           <ChevronDown className={cn('size-4 shrink-0 text-mute transition-transform', open && 'rotate-180')} />
         </button>
         <ConfirmationsChip count={sigs.length} threshold={info.threshold} />
         {action}
       </div>
       {open && (
-        <div className={cn('flex flex-col gap-3 text-sm', flat ? 'pt-3' : 'border-t border-border px-5 py-4')}>
-          <TxWarnings call={decoded} />
-          <CallTree call={decoded} />
-          {keys && <KeysCheck keys={keys} attested={attested.data} />}
-          {relayed && ready && tx.nonce === info.nonce && (
-            <Notice tone="warn">
-              Relayed tx: from your own wallet you pay the gas and the Safe still refunds {shortAddr(tx.refundReceiver)}.
-              {canRelay && <Button size="sm" variant="secondary" className="mt-2" busy={busy === 'exec'} onClick={onExec}>Execute from my wallet</Button>}
-            </Notice>
+        <Expanded
+          main={(
+            <>
+              <TxWarnings call={decoded} />
+              <CallFacts call={decoded} title={title} tokens={tokens} />
+              {keys && <KeysCheck keys={keys} attested={attested.data} />}
+              {relayed && ready && tx.nonce === info.nonce && (
+                <Notice tone="warn">
+                  Relayed tx: from your own wallet you pay the gas and the Safe still refunds {shortAddr(tx.refundReceiver)}.
+                  {canRelay && <Button size="sm" variant="secondary" className="mt-2" busy={busy === 'exec'} onClick={onExec}>Execute from my wallet</Button>}
+                </Notice>
+              )}
+              <DetailsBox method={decoded.function} open>
+                <CallTree call={decoded} />
+                <Rows rows={[['Nonce', String(tx.nonce)], ...gasRows(tx), ['SafeTxHash', <span className="text-address break-all">{q.safeTxHash}</span>]]} />
+              </DetailsBox>
+            </>
           )}
-          <Rows rows={[
-            ['Nonce', String(tx.nonce)],
-            ...gasRows(tx),
-            ['SafeTxHash', <span className="text-address break-all">{q.safeTxHash}</span>],
-            ['Signed by', sigs.length ? sigs.map((s) => shortAddr(s.owner)).join(', ') : '—'],
-          ]} />
-        </div>
+          audit={(
+            <AuditLog
+              steps={[
+                ...signSteps(sigs, info.threshold),
+                superseded ? { kind: 'failed', title: 'Superseded by another tx at this nonce' }
+                  : ready ? { kind: 'pending', title: tx.nonce === info.nonce ? 'Can be executed' : `Executable after #${info.nonce}` }
+                  : { kind: 'pending', title: `Needs ${info.threshold - sigs.length} more signature${info.threshold - sigs.length === 1 ? '' : 's'}` },
+              ]}
+              confirmations={`${sigs.length}/${info.threshold}`}
+              safeTxHash={q.safeTxHash}
+            />
+          )}
+        />
       )}
     </div>
   );
@@ -304,7 +576,7 @@ export function QueueList({ limit }: { limit?: number }) {
 }
 
 /** Decoded review of a call as the next Safe tx (optionally in the relayed form), then one Sign & propose prompt. */
-export function Review({ call, onBack, onDone, check }: { call: Call; onBack: () => void; onDone: () => void; check?: () => Promise<void> }) {
+export function Review({ call, onBack, onDone, check }: { call: Call; onBack: () => void; onDone: (q: QueuedTx) => void; check?: () => Promise<void> }) {
   const app = useApp();
   const { info, txs, reload } = useSafe();
   const sign = useSigner();
@@ -332,10 +604,10 @@ export function Review({ call, onBack, onDone, check }: { call: Call; onBack: ()
     if (!prep.data) return;
     setBusy(true);
     try {
-      await app.api.proposeTx(app.chainId, info.address, prep.data.tx, await sign(info, prep.data.tx));
+      const q = await app.api.proposeTx(app.chainId, info.address, prep.data.tx, await sign(info, prep.data.tx));
       toast.success('Proposed and signed');
       reload();
-      onDone();
+      onDone(q);
     } catch (e) {
       app.fail(e);
     } finally {

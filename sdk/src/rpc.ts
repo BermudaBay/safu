@@ -10,6 +10,8 @@ export type ChainInfo = {
   testnet?: boolean;
   nativeCurrency: { name: string; symbol: string; decimals: number };
   rpcUrls: string[];
+  /** Block explorer base URL (`/tx/<hash>`, `/address/<address>`). */
+  explorer?: string;
 };
 
 /** Curated chains with free, CORS-enabled public RPCs (checked when the list was written). */

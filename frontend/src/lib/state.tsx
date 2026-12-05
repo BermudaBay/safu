@@ -1,17 +1,19 @@
 import {
-  apiClient, chainFor, chains, getSafe, publicClient, registrationTypedData, rpcUnavailable, verifyKeyProof,
-  type Api, type ChainEntry, type ChainInfo, type QueuedTx, type Registration, type RelayInfo, type SafeInfo,
+  apiClient, chainFor, chains, getSafe, loadBook, publicClient, registrationTypedData, rpcUnavailable, verifyKeyProof, withContacts,
+  type AddressBook, type Api, type ChainEntry, type Contact, type ChainInfo, type QueuedTx, type Registration, type RelayInfo, type SafeInfo,
 } from '@safu/sdk';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { createWalletClient, custom, getAddress, toHex, verifyTypedData, type Address, type Hex, type PublicClient, type WalletClient } from 'viem';
 import { useLocation } from 'wouter';
 import type { Eip1193, PqAccount, Platform } from '../platform.ts';
+import { NamesCtx } from '../ui/kit.tsx';
 import { useTheme } from './theme.ts';
 import { errMsg, sameHex } from './utils.ts';
 
 export type Shell = 'web' | 'compact';
-export type Settings = { backendUrl?: string; rpc: Record<string, string> };
+/** `tokens`: the user's token addresses per chain id (metadata is always read on chain). */
+export type Settings = { backendUrl?: string; rpc: Record<string, string>; tokens?: Record<string, Address[]> };
 
 /** The chains the app offers. */
 export const CHAINS = chains.filter((c) => c.id === 1 || c.id === 100);
@@ -51,6 +53,12 @@ type AppState = {
   endUnlock(ok: boolean): void;
   savedSafes: Address[];
   saveSafe(a: Address): Promise<void>;
+  /** The address book on this chain (checksummed address -> name), and every chain's (for export). */
+  addressBook: Record<Address, string>;
+  addressBooks: AddressBook;
+  nameOf(address?: string): string | undefined;
+  /** Sets names (an empty name removes the address), on any chain. */
+  saveContacts(contacts: readonly Contact[]): Promise<void>;
   forgetSafe(a: Address): Promise<void>;
   unproven(keys: Hex[]): Promise<Hex[]>;
 };
@@ -84,6 +92,9 @@ export function AppProvider({ platform, shell, children }: { platform: Platform;
   const [settings, setSettings] = useState<Settings>({ rpc: {} });
   const [chainId, setChain] = useState(1);
   const [savedSafes, setSavedSafes] = useState<Address[]>([]);
+  const [book, setBook] = useState<AddressBook>({});
+  /** Address book saves, one at a time. */
+  const saving = useRef<Promise<void>>(Promise.resolve());
   const [backendChains, setBackendChains] = useState<ChainEntry[] | null | undefined>(undefined);
   const [wallet, setWallet] = useState<{ address?: Address; chainId?: number }>({});
   const [walletEpoch, setWalletEpoch] = useState(0);
@@ -94,14 +105,28 @@ export function AppProvider({ platform, shell, children }: { platform: Platform;
   useEffect(() => platform.setUnlockPrompt?.(() => new Promise<boolean>((resolve) => setUnlock((prev) => (prev?.resolve(false), { resolve })))), [platform]);
 
   useEffect(() => {
-    Promise.all([platform.storage.get('settings'), platform.storage.get('chain')]).then(([s, c]) => {
+    Promise.all([platform.storage.get('settings'), platform.storage.get('chain'), platform.storage.get('addressBook')]).then(([s, c, b]) => {
       if (s && typeof s === 'object') setSettings({ rpc: {}, ...(s as Partial<Settings>) });
       if (CHAINS.some((x) => x.id === c)) setChain(c as number);
+      setBook(loadBook(b));
       setReady(true);
     });
   }, [platform]);
 
+  useEffect(() => {
+    const reload = () => {
+      if (document.visibilityState === 'visible') platform.storage.get('addressBook').then((b) => setBook(loadBook(b)), () => {});
+    };
+    document.addEventListener('visibilitychange', reload);
+    return () => document.removeEventListener('visibilitychange', reload);
+  }, [platform]);
+
   const chain = CHAINS.find((c) => c.id === chainId) ?? CHAINS[0];
+  const addressBook = useMemo(() => book[String(chainId)] ?? {}, [book, chainId]);
+  const nameOf = useMemo(() => {
+    const byLower = new Map(Object.entries(addressBook).map(([a, n]) => [a.toLowerCase(), n]));
+    return (a?: string) => (a ? byLower.get(a.toLowerCase()) : undefined);
+  }, [addressBook]);
   const backendUrl = settings.backendUrl ?? platform.defaults.backendUrl;
   const rpcUrl = settings.rpc[chainId] || platform.defaults.rpcUrls[chainId] || undefined;
   const client = useMemo(() => publicClient({ chainId, rpcUrl }), [chainId, rpcUrl]);
@@ -173,7 +198,17 @@ export function AppProvider({ platform, shell, children }: { platform: Platform;
 
   const value: AppState = {
     platform, shell, theme, chainId, chain, settings, backendUrl, rpcUrl, client, api, backendChains, served, relay,
-    wallet, account, epoch, rpcPrompt, savedSafes, fail, unlockPrompt: !!unlock,
+    wallet, account, epoch, rpcPrompt, savedSafes, fail, unlockPrompt: !!unlock, addressBook, addressBooks: book, nameOf,
+    saveContacts(contacts) {
+      // Merge into what is stored now: another tab or the extension's side panel may have saved since this one loaded.
+      const run = saving.current.then(async () => {
+        const next = withContacts(loadBook(await platform.storage.get('addressBook')), contacts);
+        await platform.storage.set('addressBook', next);
+        setBook(next);
+      });
+      saving.current = run.catch(() => {});
+      return run;
+    },
     endUnlock(ok) {
       unlock?.resolve(ok);
       setUnlock(null);
@@ -241,7 +276,7 @@ export function AppProvider({ platform, shell, children }: { platform: Platform;
   };
 
   if (!ready) return null;
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={value}><NamesCtx.Provider value={nameOf}>{children}</NamesCtx.Provider></Ctx.Provider>;
 }
 
 /** Loads on mount, on dependency change and on app refresh; an unavailable RPC opens the RPC prompt. */

@@ -48,8 +48,22 @@ test('serves index and hashed assets with the security headers', async () => {
   assert.equal(head.body, '');
 });
 
+test('app paths get the app (index.html, no-cache); HEAD too', async () => {
+  for (const path of ['/safe/0x52908400098527886E0F7030069857D2E4169EE7/assets', '/address-book', '/safe/0x52908400098527886E0F7030069857D2E4169EE7/settings/app']) {
+    const r = await get(path);
+    assert.equal(r.status, 200, path);
+    assert.equal(r.body, '<!doctype html>', path);
+    assert.match(String(r.headers['content-type']), /^text\/html/, path);
+    assert.equal(r.headers['cache-control'], 'no-cache', path);
+    assert.match(String(r.headers['content-security-policy']), /frame-ancestors 'none'/, path);
+  }
+  const head = await get('/keys', 'HEAD');
+  assert.equal(head.status, 200);
+  assert.equal(head.body, '');
+});
+
 test('refuses traversal, dotfiles, unknown types and missing files', async () => {
-  for (const path of ['/../etc/passwd', '/%2e%2e/etc/passwd', '/assets/..%2f..%2fetc%2fpasswd', '/.env', '/%2eenv', '/notes.md', '/missing.js', '/%E0%A4%A']) {
+  for (const path of ['/../etc/passwd', '/%2e%2e/etc/passwd', '/assets/..%2f..%2fetc%2fpasswd', '/.env', '/%2eenv', '/notes.md', '/missing.js', '/%E0%A4%A', '/etc/passwd', '/safe/0x123/assets', '/wp-admin']) {
     const r = await get(path);
     assert.equal(r.status, 404, path);
     assert.equal(r.body, 'not found', path);

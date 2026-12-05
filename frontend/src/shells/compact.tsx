@@ -1,101 +1,69 @@
-import { ArrowUpRight, Layers, Lock, ShieldCheck, UserCog } from 'lucide-react';
-import { useRef, type ReactNode } from 'react';
+import { Lock, Menu as MenuIcon, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useLocation } from 'wouter';
-import { useApp, useSafe } from '../lib/state.tsx';
-import { amount, cn } from '../lib/utils.ts';
-import { AddressText, Blockie, Button, Chip, CopyButton, Loading, Sheet, Tabs, Wordmark } from '../ui/kit.tsx';
-import { SafeError, SafeNotices } from '../views/dashboard.tsx';
-import { Safes } from '../views/safes.tsx';
-import { QueueList } from '../views/tx.tsx';
-import { Hint } from '../ui/guide.tsx';
+import { useApp } from '../lib/state.tsx';
+import { cn } from '../lib/utils.ts';
+import { Button, Sheet, Wordmark } from '../ui/kit.tsx';
 import { WalletButton } from '../ui/wallet.tsx';
-import { ChainSelect, SafeMenu, TITLES, ViewContent, type Route } from './parts.tsx';
+import { Brand, ChainSelect, Colophon, Nav, SafeCard, SafeMenu, TITLES, ViewContent, type Route } from './parts.tsx';
 
-function Action({ icon, label, onClick, disabled }: { icon: ReactNode; label: string; onClick: () => void; disabled?: boolean }) {
+/** The web sidebar as a drawer between header and footer: the same Safe card, the same items, the same order. */
+function Drawer({ route, onClose }: { route: Route; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
   return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      className="flex flex-col items-center gap-1 rounded-lg bg-surface-soft py-2.5 text-xs font-semibold text-ink transition-colors hover:bg-surface-pressed disabled:text-mute disabled:hover:bg-surface-soft [&_svg]:size-4"
-    >
-      {icon}
-      {label}
-    </button>
-  );
-}
-
-function SafeHome() {
-  const app = useApp();
-  const { address, info, error } = useSafe();
-  const [, navigate] = useLocation();
-  if (error) return <div className="p-4"><SafeError /></div>;
-  const pq = info?.isPQ;
-  return (
-    <div className="flex flex-col gap-3 px-4 py-3">
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center gap-2">
-          <Blockie address={address} size={28} />
-          <AddressText address={address} lead={8} tail={6} truncate className="min-w-0 flex-1" />
-          <CopyButton value={address} label="Copy Safe address" />
-          {info && <Chip className="font-semibold">{info.threshold}-of-{info.owners.length}</Chip>}
-        </div>
-        {info ? (
-          <p className="flex items-center gap-2 text-xs text-mute">
-            <span>v{info.version}</span>·
-            {pq ? <span className="font-semibold text-ink">PQ owners</span> : <span className="font-medium text-warning-ink">ECDSA owners</span>}
-            <span className="ml-auto text-sm font-semibold text-ink tabular-nums">{amount(info.balance, app.chain.nativeCurrency.decimals, 4)} {app.chain.nativeCurrency.symbol}</span>
-          </p>
-        ) : <Loading className="py-2" />}
+    <div className="absolute inset-0 z-40 flex">
+      <div id="menu" className="flex w-80 max-w-[85%] flex-col overflow-y-auto border-r border-border bg-surface">
+        <div className="border-b border-border px-5 py-4"><Brand /></div>
+        {route.safe && <SafeCard />}
+        <div className="flex-1"><Nav route={route} /></div>
+        <Colophon theme />
       </div>
-      <div className="grid grid-cols-3 gap-2">
-        <Action icon={<ArrowUpRight />} label="Send" disabled={!pq} onClick={() => navigate(`/safe/${address}/new/eth`)} />
-        <Action icon={<Layers />} label="Batch" disabled={!pq} onClick={() => navigate(`/safe/${address}/new/batch`)} />
-        {info && !pq
-          ? <Hint at="nav-migrate"><Action icon={<ShieldCheck />} label="Upgrade" onClick={() => navigate(`/safe/${address}/migrate`)} /></Hint>
-          : <Action icon={<UserCog />} label="Owners" disabled={!pq} onClick={() => navigate(`/safe/${address}/owners`)} />}
-      </div>
-      <SafeNotices />
-      <div>
-        <p className="section-label mb-1">Queue</p>
-        <QueueList />
-      </div>
+      <button type="button" tabIndex={-1} aria-label="Close menu" className="flex-1 bg-black/30" onClick={onClose} />
     </div>
   );
 }
 
 export function CompactShell({ route }: { route: Route }) {
   const app = useApp();
-  const [, navigate] = useLocation();
-  const tab = route.view === 'keys' ? 'keys' : route.view === 'settings' ? 'settings' : 'safe';
+  const [location, navigate] = useLocation();
+  const [menu, setMenu] = useState(false);
+  // Any navigation, from the menu or elsewhere, closes it.
+  useEffect(() => setMenu(false), [location]);
+  // These open as a bottom sheet over the page they came from.
   const sheet = route.view === 'new' || route.view === 'owners' || route.view === 'migrate' || route.view === 'create';
   const home = route.safe ? `/safe/${route.safe}` : '/';
-  const last = useRef<{ chainId: number; safe?: string }>({ chainId: app.chainId });
-  if (route.safe || last.current.chainId !== app.chainId) last.current = { chainId: app.chainId, safe: route.safe };
+  const page: Route = sheet ? (route.safe ? { view: 'dashboard', safe: route.safe } : { view: 'safes' }) : route;
   const ext = app.platform.kind === 'extension';
   return (
     <div className={cn('mx-auto flex flex-col overflow-hidden bg-background', ext ? 'h-[600px] w-[360px]' : 'h-dvh w-full max-w-[30rem]')}>
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3">
-        <Wordmark iconOnly />
-        <SafeMenu compact current={route.safe} />
+        <Button variant="ghost" size="icon-sm" aria-label={menu ? 'Close menu' : 'Menu'} aria-expanded={menu} aria-controls="menu" onClick={() => setMenu(!menu)}>
+          {menu ? <X /> : <MenuIcon />}
+        </Button>
+        {/* With a Safe open, the switcher names it; without one, the Overview lists them. */}
+        {route.safe ? <SafeMenu compact current={route.safe} /> : <Wordmark iconOnly />}
         <ChainSelect className="ml-auto shrink-0" />
-        {app.platform.kind === 'extension' && app.account && (
+        {ext && app.account && (
           <Button variant="ghost" size="icon-sm" aria-label="Lock" title="Lock" onClick={async () => { await app.platform.keys!.lock(); await app.refreshAccount(); }}>
             <Lock />
           </Button>
         )}
       </header>
-      <Tabs
-        className="shrink-0 px-2"
-        value={tab}
-        onChange={(t) => navigate(t === 'safe' ? (last.current.safe ? `/safe/${last.current.safe}` : '/') : `/${t}`)}
-        items={[{ value: 'safe', label: 'Safe' }, { value: 'keys', label: 'Keys' }, { value: 'settings', label: 'Settings' }]}
-      />
-      <main className="min-h-0 flex-1 overflow-y-auto">
-        {tab !== 'safe' ? <div className="p-4"><ViewContent route={route} /></div>
-          : route.safe ? <SafeHome />
-          : <div className="p-4"><Safes /></div>}
-      </main>
+      <div className="relative min-h-0 flex-1">
+        <main className="h-full overflow-y-auto">
+          <div className="flex flex-col gap-4 p-4">
+            <h1 className="text-xl font-bold tracking-tight">{TITLES[page.view]}</h1>
+            <ViewContent route={page} />
+          </div>
+        </main>
+        {menu && <Drawer route={route} onClose={() => setMenu(false)} />}
+      </div>
       <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-mute">
         <span>Wallet</span>
         <WalletButton />

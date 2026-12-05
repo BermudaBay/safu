@@ -16,6 +16,9 @@ export function shortAddr(address: string, lead = 6, tail = 4): string {
   return `${shown.slice(0, lead)}…${shown.slice(-tail)}`;
 }
 
+/** For one-line labels: the short address first and the saved name after it, so truncation only ever cuts the name. */
+export const nameAndAddr = (address: string, name?: string) => (name ? `${shortAddr(address)} (${name})` : shortAddr(address));
+
 export const sameHex = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
 export const isKey = (k: string): k is Hex => /^0x[0-9a-fA-F]{64}$/.test(k);
@@ -24,6 +27,18 @@ export function amount(v: bigint, decimals = 18, max = 6): string {
   const [i, f = ''] = formatUnits(v, decimals).split('.');
   const frac = f.slice(0, max).replace(/0+$/, '');
   return frac ? `${i}.${frac}` : i;
+}
+
+const plainAmount = new Intl.NumberFormat(undefined, { maximumFractionDigits: 5 });
+const compactAmount = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 2 });
+
+/** An amount as Safe{Wallet} lists it, unsigned: up to 5 decimals (10,000 / 0.0123), compact once that gets long (27.09K). */
+export function visualAmount(v: bigint, decimals = 18): string {
+  const n = Number(formatUnits(v < 0n ? -v : v, decimals));
+  if (n === 0) return '0';
+  if (n < 0.00001) return '< 0.00001';
+  const s = plainAmount.format(n);
+  return s.length <= 9 ? s : compactAmount.format(n);
 }
 
 export function errMsg(e: unknown): string {

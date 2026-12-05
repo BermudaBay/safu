@@ -27,4 +27,16 @@ function extensionUrl(): string | undefined {
   }
 }
 
-createRoot(document.getElementById('root')!).render(<App platform={webPlatform({ backendUrl: '', rpcUrls: rpcUrls() }, extensionUrl())} />);
+const routing = import.meta.env.MODE === 'hash' ? 'hash' : 'path';
+// Links from the hash-routed app (/#/safe/0x…) open at their clean path.
+if (routing === 'path' && location.hash.startsWith('#/')) {
+  try {
+    // Same-origin paths only: '#//host' or '#/\\host' would name another origin (replaceState throws, the app never renders).
+    const to = new URL(location.hash.slice(1), location.origin);
+    if (to.origin === location.origin) history.replaceState(null, '', to.pathname + to.search + to.hash);
+  } catch {
+    // not a path of this app: stay put
+  }
+}
+
+createRoot(document.getElementById('root')!).render(<App platform={webPlatform({ backendUrl: '', rpcUrls: rpcUrls() }, extensionUrl())} routing={routing} />);

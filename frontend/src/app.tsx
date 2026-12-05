@@ -69,12 +69,12 @@ class Boundary extends Component<{ platform: Platform; children: ReactNode }, { 
   }
 }
 
-/** The web app (also the extension's UI). `shell` defaults to compact on narrow screens. */
-export function App({ platform, shell }: { platform: Platform; shell?: Shell }) {
+/** The web app (also the extension's UI). `shell` defaults to compact on narrow screens; `routing` path needs a server fallback to index.html. */
+export function App({ platform, shell, routing = 'hash' }: { platform: Platform; shell?: Shell; routing?: 'hash' | 'path' }) {
   const narrow = useNarrow();
   const s = shell ?? (narrow ? 'compact' : 'web');
   return (
-    <Router hook={useHashLocation}>
+    <Router {...(routing === 'hash' ? { hook: useHashLocation } : {})}>
       <Boundary platform={platform}>
         <AppProvider platform={platform} shell={s}>
           <ShellCtx.Provider value={s}>

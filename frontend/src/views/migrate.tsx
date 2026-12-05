@@ -28,7 +28,7 @@ export function Migrate() {
   if (!info) return <Loading />;
   if (info.isPQ) {
     return (
-      <Notice title="Post-quantum owners">
+      <Notice title="leanSPHINCS owners">
         Already upgraded. <Link href={`/safe/${address}/owners`} className="font-semibold underline underline-offset-4">Owners</Link>
       </Notice>
     );
@@ -43,7 +43,7 @@ export function Migrate() {
   const t = Math.min(threshold || info.threshold, Math.max(chosen.length, 1));
 
   const notices = [
-    'After migration only the PQ keys control this Safe.',
+    'After migration only the leanSPHINCS keys control this Safe.',
     info.modules.length > 0 && `${info.modules.length} module${info.modules.length > 1 ? 's' : ''} will be disabled.`,
     (info.guards.length > 0 || info.moduleGuards.length > 0) && 'Guards will be removed.',
     !isAddressEqual(info.fallbackHandler, deployments.CompatibilityFallbackHandler) && 'The fallback handler will be replaced.',
@@ -53,7 +53,7 @@ export function Migrate() {
     setBusy('register');
     try {
       const acc = app.account ?? (await app.connectKey());
-      if (!acc) throw new Error('Add or unlock your key in Keys');
+      if (!acc) throw new Error('Add or unlock your leanSPHINCS key first: Settings → leanSPHINCS key');
       const { address: signer, wc } = await app.walletClient();
       if (!info.owners.some((o) => sameHex(o.address, signer))) throw new Error('This wallet is not an owner of this Safe');
       const signature = await wc.signTypedData({ account: signer, ...registrationTypedData({ chainId: app.chainId, safe: address, publicKey: acc.publicKey }) });

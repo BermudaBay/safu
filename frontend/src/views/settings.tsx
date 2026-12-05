@@ -1,7 +1,9 @@
 import { useState } from 'react';
+import { useLocation } from 'wouter';
 import { CHAINS, useApp } from '../lib/state.tsx';
 import { errMsg, rpcChainId } from '../lib/utils.ts';
-import { Button, Card, Field, Input, Sheet, ThemeToggle } from '../ui/kit.tsx';
+import { Button, Card, Field, Input, Sheet, Tabs } from '../ui/kit.tsx';
+import { Keys } from './keys.tsx';
 
 type App = ReturnType<typeof useApp>;
 
@@ -83,6 +85,18 @@ function Rpc({ chainId, name }: { chainId: number; name: string }) {
   );
 }
 
+/** Settings with no Safe open: the leanSPHINCS key (backup, lock, erase, extension) and the app's own. */
+export function GlobalSettings({ tab }: { tab?: string }) {
+  const [, navigate] = useLocation();
+  const t = tab === 'app' ? 'app' : 'key';
+  return (
+    <div className="flex flex-col gap-6">
+      <Tabs value={t} onChange={(v) => navigate(`/settings/${v}`)} items={[{ value: 'key', label: 'leanSPHINCS key' }, { value: 'app', label: 'App' }]} />
+      {t === 'key' ? <Keys /> : <Settings />}
+    </div>
+  );
+}
+
 export function Settings() {
   const app = useApp();
   const [backend, setBackend] = useState(app.settings.backendUrl ?? '');
@@ -107,11 +121,6 @@ export function Settings() {
           <Input id="backend" placeholder={app.platform.defaults.backendUrl || 'Same origin'} value={backend} onChange={(e) => setBackend(e.target.value)} />
         </Field>
       </Card>
-      {app.shell === 'compact' && (
-        <Card title="Theme">
-          <ThemeToggle theme={app.theme.theme} toggle={app.theme.toggle} />
-        </Card>
-      )}
     </div>
   );
 }

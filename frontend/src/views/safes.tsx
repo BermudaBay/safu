@@ -3,12 +3,11 @@ import { Plus, Rocket, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { getAddress, isAddress, slice, type Address } from 'viem';
-import { useLocation } from 'wouter';
+import { Link, useLocation } from 'wouter';
 import { useApp, useLoad } from '../lib/state.tsx';
 import { cn, errMsg, sameHex } from '../lib/utils.ts';
 import { GuidePanel, Hint, type StepId } from '../ui/guide.tsx';
 import { AddressText, Blockie, Button, Card, Chip, Field, Grid, Input, Notice } from '../ui/kit.tsx';
-import { WalletButton } from '../ui/wallet.tsx';
 import { Keys } from './keys.tsx';
 import { checkKeys, KeyList, SpareWarning, ThresholdField } from './owners.tsx';
 import { validAddress } from './tx.tsx';
@@ -29,11 +28,11 @@ export function DeployNotice() {
     const absent = st.data.contracts.filter((c) => c.official && c.status !== 'ok').map((c) => c.name);
     return (
       <Notice tone="warn" title={`Safe v1.5.0 contracts missing on ${app.chain.name}`}>
-        PQAI Safe builds on the official Safe v1.5.0 deployments, which this chain lacks: {absent.join(', ')}.
+        Safu builds on the official Safe v1.5.0 deployments, which this chain lacks: {absent.join(', ')}.
       </Notice>
     );
   }
-  if (!st.data.arachnid) return <Notice tone="warn" title={`PQAI Safe is not on ${app.chain.name}`}>This chain has no Arachnid deployer.</Notice>;
+  if (!st.data.arachnid) return <Notice tone="warn" title={`Safu is not on ${app.chain.name}`}>This chain has no Arachnid deployer.</Notice>;
   const missing = new Set(st.data.contracts.filter((c) => !c.official && c.status === 'missing').map((c) => c.name));
   const deploy = async () => {
     setBusy(true);
@@ -46,7 +45,7 @@ export function DeployNotice() {
         await app.confirm(hash);
         toast(`${p.name} deployed`);
       }
-      toast.success('PQAI Safe deployed');
+      toast.success('Safu deployed');
       st.reload();
     } catch (e) {
       app.fail(e);
@@ -56,9 +55,9 @@ export function DeployNotice() {
     }
   };
   return (
-    <Notice tone="warn" title={`PQAI Safe is not on ${app.chain.name}`}>
+    <Notice tone="warn" title={`Safu is not on ${app.chain.name}`}>
       <p>{missing.size} contracts to deploy, at the same addresses as on every chain, on top of the official Safe v1.5.0 contracts. Your wallet pays.</p>
-      <Button className="mt-3" size="sm" busy={busy} onClick={deploy}><Rocket />Deploy PQAI Safe here</Button>
+      <Button className="mt-3" size="sm" busy={busy} onClick={deploy}><Rocket />Deploy Safu here</Button>
     </Notice>
   );
 }
@@ -83,7 +82,7 @@ function SafeRow({ address, local, pad }: { address: Address; local: boolean; pa
         <AddressText address={address} truncate className="min-w-0" />
       </button>
       {s.data && <Chip>{s.data.t}/{s.data.n}</Chip>}
-      {s.data && (s.data.pq ? <Chip tone="brand">PQ</Chip> : <Chip tone="warn">ECDSA</Chip>)}
+      {s.data && (s.data.pq ? <Chip tone="brand">leanSPHINCS</Chip> : <Chip tone="warn">ECDSA</Chip>)}
       {local ? (
         <button type="button" aria-label="Remove from list" onClick={() => app.forgetSafe(address)} className="rounded p-1.5 text-mute hover:bg-surface-pressed hover:text-ink">
           <X className="size-4" />
@@ -130,9 +129,12 @@ function KeyStart() {
   return started ? <Keys start /> : <Button className="self-start" onClick={() => setStarted(true)}>Start</Button>;
 }
 
-/** The guide card with its key and wallet steps in place; `more` adds the steps of this page. */
+/**
+ * The guide card with its key step in place; `more` adds the steps of this page. The wallet step needs nothing here:
+ * the guide rings the one Connect wallet button (header; footer in the compact shell) with its tip.
+ */
 export function Guide({ chooser, more }: { chooser?: boolean; more?: Partial<Record<StepId, ReactNode>> }) {
-  return <GuidePanel chooser={chooser} actions={{ wallet: <div className="flex"><WalletButton size="default" primary /></div>, key: <KeyStart />, ...more }} />;
+  return <GuidePanel chooser={chooser} actions={{ key: <KeyStart />, ...more }} />;
 }
 
 export function Safes() {
@@ -151,17 +153,18 @@ export function Safes() {
   return (
     <div className="flex flex-col gap-6">
       <DeployNotice />
-      <Grid className="@4xl/main:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      {/* The Safes card only when there are Safes to list; the guide alone takes the full width otherwise. */}
+      <Grid className={cn((all.length > 0 || found.length > 0) && '@4xl/main:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]')}>
         <Guide chooser more={{ open: <OpenSafe />, create: <Button className="self-start" onClick={() => navigate('/create')}><Plus />Create Safe</Button> }} />
-        <Card title={`Safes on ${app.chain.name}`} aside={app.backendChains !== undefined && !app.served && <Chip>no backend here</Chip>}>
-          {all.length || found.length ? (
+        {(all.length > 0 || found.length > 0) && (
+          <Card title={`Safes on ${app.chain.name}`} aside={app.backendChains !== undefined && !app.served && <Chip>no backend here</Chip>}>
             <div className="-mx-3 -my-1 flex flex-col">
               {all.map((a) => <SafeRow key={a} address={a} local />)}
               {found.length > 0 && <p className={cn('px-3 pb-1 text-xs text-mute', all.length > 0 && 'pt-3')}>Found by the backend: check its other owners.</p>}
               {found.map((a) => <SafeRow key={a} address={a} local={false} pad={all.length > 0} />)}
             </div>
-          ) : <p className="text-sm text-mute">None yet</p>}
-        </Card>
+          </Card>
+        )}
       </Grid>
     </div>
   );
@@ -201,7 +204,7 @@ export function Create() {
   return (
     <div className="flex flex-col gap-6">
       <DeployNotice />
-      {!app.account && <Notice>Add your key in Keys to own this Safe.</Notice>}
+      {!app.account && <Notice>Add your leanSPHINCS key in <Link href="/settings/key" className="font-semibold underline">Settings</Link> to own this Safe.</Notice>}
       <Grid className="@4xl/main:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <Card title="Owners"><KeyList keys={keys} setKeys={setKeys} /></Card>
         <Card title="Threshold">

@@ -1,5 +1,5 @@
 safu SDK
-Copyright 2026 Hyperpool AG. Licensed under the Apache License, Version 2.0 (LICENSE).
+Copyright 2026 Hyperpool AG. Licensed under the MIT License (LICENSE).
 
 Parts under other licenses:
 - src/payloads.ts embeds the compiled contracts of contracts/: LGPL-3.0-only (contracts/LICENSE, contracts/COPYING);

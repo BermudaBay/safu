@@ -5,6 +5,8 @@ import { createContext, isValidElement, cloneElement, useContext, useEffect, use
 import { checksummed, cn } from '../lib/utils.ts';
 
 export const ShellCtx = createContext<'web' | 'compact'>('web');
+/** The user's address book name of an address on this chain. */
+export const NamesCtx = createContext<(address: string) => string | undefined>(() => undefined);
 const Nested = createContext(false);
 
 /** Cards render flat (plain sections) in the compact shell and inside another card. */
@@ -157,11 +159,17 @@ export function Select({ className, children, ...props }: ComponentProps<'select
   );
 }
 
-export function AddressText({ address, lead = 6, tail = 6, truncate = false, className }: { address: string; lead?: number; tail?: number; truncate?: boolean; className?: string }) {
+/** An address (its saved name first, unless `named` is false); the address itself is always shown. */
+export function AddressText({ address, lead = 6, tail = 6, truncate = false, named = true, className }: {
+  address: string; lead?: number; tail?: number; truncate?: boolean; named?: boolean; className?: string;
+}) {
+  const nameOf = useContext(NamesCtx);
   if (!address) return null;
   const shown = checksummed(address);
+  const name = named ? nameOf(shown) : undefined;
   return (
-    <span className={cn('text-address', className)} title={shown}>
+    <span className={cn('text-address', className)} title={name ? `${name}: ${shown}` : shown}>
+      {name && <bdi className="mr-1.5 inline-block max-w-[12rem] truncate align-bottom font-sans font-semibold text-ink">{name}</bdi>}
       <span className="font-semibold text-ink">{shown.slice(0, lead)}</span>
       <span className="text-mute">{truncate ? '…' : shown.slice(lead, shown.length - tail)}</span>
       <span className="font-semibold text-ink">{shown.slice(-tail)}</span>
@@ -169,7 +177,7 @@ export function AddressText({ address, lead = 6, tail = 6, truncate = false, cla
   );
 }
 
-export function CopyButton({ value, label = 'Copy', className }: { value: string; label?: string; className?: string }) {
+export function CopyButton({ value, label = 'Copy', className, icon }: { value: string; label?: string; className?: string; icon?: ReactNode }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
@@ -185,7 +193,7 @@ export function CopyButton({ value, label = 'Copy', className }: { value: string
       }}
       className={cn('rounded p-1 text-mute transition-colors hover:bg-surface-soft hover:text-ink', className)}
     >
-      {copied ? <Check className="size-3.5 text-confirm-done-ink" strokeWidth={3} /> : <Copy className="size-3.5" />}
+      {copied ? <Check className="size-3.5 text-confirm-done-ink" strokeWidth={3} /> : icon ?? <Copy className="size-3.5" />}
     </button>
   );
 }
@@ -367,7 +375,7 @@ const BERMUDA_TYPE = [
 export function Wordmark({ className, iconOnly }: { className?: string; iconOnly?: boolean }) {
   if (iconOnly) {
     return (
-      <svg viewBox="8 5 48 38" className={cn('h-6 w-auto text-ink', className)} fill="currentColor" role="img" aria-label="Bermuda PQAI Safe">
+      <svg viewBox="8 5 48 38" className={cn('h-6 w-auto text-ink', className)} fill="currentColor" role="img" aria-label="Bermuda PQAI Safu">
         <polygon points={BERMUDA_MARK} />
       </svg>
     );
@@ -380,9 +388,9 @@ export function Wordmark({ className, iconOnly }: { className?: string; iconOnly
       </svg>
       {/* Letters spread across the logo's ink width (viewBox ink spans x 9.4 to 265.7 of 275). */}
       <span aria-hidden className="mt-1.5 flex justify-between px-[3.4%] text-[17px] font-semibold uppercase leading-none text-mute">
-        {[...'PQAI Safe'].map((ch, i) => <span key={i}>{ch === ' ' ? '\u00a0' : ch}</span>)}
+        {[...'PQAI Safu'].map((ch, i) => <span key={i}>{ch === ' ' ? '\u00a0' : ch}</span>)}
       </span>
-      <span className="sr-only">PQAI Safe</span>
+      <span className="sr-only">PQAI Safu</span>
     </span>
   );
 }

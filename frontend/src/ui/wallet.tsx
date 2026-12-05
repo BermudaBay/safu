@@ -10,8 +10,8 @@ export function WalletButton({ size = 'sm', primary }: { size?: 'sm' | 'default'
   const [pick, setPick] = useState(false);
   const [busy, setBusy] = useState(false);
   const guide = useGuide();
-  // One primary action at a time: while the guide card shows the wallet or key step, the header button stays secondary.
-  const quiet = !primary && !!guide && !guide.hidden && (guide.current?.id === 'wallet' || guide.current?.id === 'key');
+  // One primary action at a time: while the guide card shows the key step, the header button stays secondary.
+  const quiet = !primary && !!guide && !guide.hidden && guide.current?.id === 'key';
   const addr = app.wallet.address;
   const side = useContext(ShellCtx) === 'compact' ? 'top-end' : 'bottom-end';
   if (addr) {
@@ -19,13 +19,17 @@ export function WalletButton({ size = 'sm', primary }: { size?: 'sm' | 'default'
       <Hint at="wallet" side={side}>
         <span className="flex min-w-0 items-center gap-2 rounded-full bg-surface-soft py-1.5 pl-2 pr-3" title={addr}>
           <Blockie address={addr} size={20} />
-          <AddressText address={addr} lead={6} tail={4} truncate />
+          <AddressText address={addr} named={false} lead={6} tail={4} truncate />
         </span>
       </Hint>
     );
   }
   if (!app.platform.wallet() && app.platform.webAppUrl) {
-    return <a href={app.platform.webAppUrl} target="_blank" rel="noreferrer" className={buttonVariants({ size, variant: 'secondary' })}>Continue in web app</a>;
+    return (
+      <Hint at="wallet" side={side}>
+        <a href={app.platform.webAppUrl} target="_blank" rel="noreferrer" className={buttonVariants({ size, variant: 'secondary' })}>Continue in web app</a>
+      </Hint>
+    );
   }
   const connect = async () => {
     setBusy(true);
