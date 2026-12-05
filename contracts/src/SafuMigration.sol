@@ -6,7 +6,7 @@ import {Safu} from "./Safu.sol";
 import {SphincsOwnerFactory} from "./SphincsOwnerFactory.sol";
 
 /**
- * @notice The Safe functions the migration calls on itself; Safe 1.3.0, 1.4.1 and 1.5.0 share them.
+ * @notice The Safe functions the migration calls on itself; Safe 1.3.0, 1.4.1, 1.5.0 and Safu share them.
  */
 interface IMigratingSafe {
     function VERSION() external view returns (string memory);
@@ -24,8 +24,8 @@ interface IMigratingSafe {
 
 /**
  * @title SafuMigration
- * @notice DELEGATECALL-only. `migrate` switches a Safe 1.3.0 / 1.4.1 / 1.5.0 proxy (L1 or L2 singleton) in place to
- *         Safu, or edits the owners of a Safu. `deployOwners` is the `setup` hook of new Safu Safes.
+ * @notice DELEGATECALL-only. `migrate` switches a Safe 1.3.0 / 1.4.1 / 1.5.0 or Safu 2.0.0 proxy (L1 or L2 singleton) in place
+ *         to Safu, or edits the owners of a Safu. `deployOwners` is the `setup` hook of new Safu Safes.
  * @dev Only for the standard proxy that keeps the singleton in slot 0. Owner, module and handler changes are self-calls
  *      (`msg.sender == address(this)`), so they run the current singleton's checks and emit its events.
  */
@@ -61,7 +61,11 @@ contract SafuMigration is SafeStorage {
         bool isPQ = singleton == SAFU;
         if (!isPQ) {
             bytes32 version = keccak256(bytes(safe.VERSION()));
-            require(version == keccak256("1.3.0") || version == keccak256("1.4.1") || version == keccak256("1.5.0"), "Unsupported Safe version");
+            require(
+                version == keccak256("1.3.0") || version == keccak256("1.4.1") || version == keccak256("1.5.0")
+                    || version == keccak256("2.0.0"),
+                "Unsupported Safe version"
+            );
         }
         require(publicKeys.length != 0, "No owners");
 

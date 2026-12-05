@@ -1,6 +1,6 @@
 # safu
 
-Post-quantum Safe accounts: Safu 2.0.0, a Safe built on Safe v1.5.0, whose owners are
+Post-quantum Safe accounts: Safu 2.0.1, a Safe built on Safe v1.5.0, whose owners are
 [leanSPHINCS](https://github.com/ethereum/EthLib/tree/aa99d5fcfd84e51e337383c477c48f4fba290e00/EthLib/Cryptography/Sphincs)
 keys. Each key lives in its own owner contract, which the Safe asks to check signatures (ERC-1271). Existing ECDSA
 Safes migrate in place, keeping their address and assets. Works on today's Ethereum; no new EIPs.

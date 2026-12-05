@@ -1,13 +1,13 @@
-import { decodeSafeTx, deployments, isMessageSigned, safeTxFromJson, type QueuedTx } from '@safu/sdk';
+import { decodeSafeTx, deployments, isMessageSigned, messageHash, packPqSignatures, safeTxFromJson, safuVersion, type QueuedTx, type SafeMessage } from '@safu/sdk';
 import { ChevronDown, PenLine, Plus } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { Hex } from 'viem';
 import { useLocation } from 'wouter';
 import { messageText, savedMessages, type SavedMessage } from '../lib/messages.ts';
 import { useApp, useLoad, useSafe } from '../lib/state.tsx';
-import { cn, sameHex, shortAddr } from '../lib/utils.ts';
+import { cn, errMsg, sameHex, shortAddr } from '../lib/utils.ts';
 import { Button, Loading, Notice, Rows, useFlat } from '../ui/kit.tsx';
-import { AuditLog, Expanded, Explorer, QueueRow, signSteps, validSigs } from './tx.tsx';
+import { AuditLog, Expanded, Explorer, MessageNotice, QueueRow, signSteps, validSigs } from './tx.tsx';
 
 /** The message hash a Safe tx signs through SignMessageLib, else undefined. */
 function signedHash(q: QueuedTx): Hex | undefined {
@@ -88,7 +88,11 @@ export function Messages() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-body">The Safe signs a message with a transaction its owners approve; apps verify it on chain.</p>
+        <p className="text-sm text-body">
+          {info.offchainMessages
+            ? `On Safu ${safuVersion} the owners sign messages off chain: apps check the signature with the Safe (EIP-1271).`
+            : 'The Safe signs a message with a transaction its owners approve; apps verify it on chain.'}
+        </p>
         {info.isPQ && <Button size="sm" onClick={() => navigate(`/safe/${address}/new/message`)}><Plus />Sign message</Button>}
       </div>
       {!list.length ? (
@@ -100,6 +104,52 @@ export function Messages() {
             : <QueueRow key={q.safeTxHash} q={q} />))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The user's off-chain signature for the Safe over a message hash, packed for the Safe to check (threshold 1 for now). */
+export function useMessageSigner() {
+  const app = useApp();
+  const { info } = useSafe();
+  return async (hash: Hex): Promise<Hex> => {
+    if (!info?.offchainMessages) throw new Error('This Safe signs messages on chain');
+    if (info.threshold !== 1) throw new Error('Off-chain message signing needs a 1-of-n Safe for now');
+    const acc = app.account ?? (await app.connectKey());
+    if (!acc) throw new Error('Add or unlock your leanSPHINCS key first: Settings → leanSPHINCS key');
+    if (!info.owners.some((o) => sameHex(o.address, acc.owner))) throw new Error('Your key is not an owner of this Safe');
+    const signature = await app.platform.pq.signSafeMessage({ chainId: app.chainId, safe: info.address, owner: acc.owner, hash });
+    return packPqSignatures([{ owner: acc.owner, signature }]);
+  };
+}
+
+/** Shows the message; signs it only when the user presses Sign. */
+export function OffchainSign({ message, origin, onSigned, onCancel, cancel = 'Back' }: {
+  message: SafeMessage; origin?: string; onSigned: (signature: Hex) => void; onCancel: () => void; cancel?: string;
+}) {
+  const sign = useMessageSigner();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const hash = messageHash(message);
+  const go = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      onSigned(await sign(hash));
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-4">
+      <MessageNotice hash={hash} message={{ message, origin, at: 0 }} />
+      {error && <Notice tone="warn">{error}</Notice>}
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" onClick={onCancel} disabled={busy}>{cancel}</Button>
+        <Button onClick={go} disabled={busy}>{busy ? 'Signing…' : 'Sign'}</Button>
+      </div>
     </div>
   );
 }

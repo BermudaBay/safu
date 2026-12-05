@@ -1,5 +1,5 @@
 import {
-  applyRelayQuote, checkSigningPolicy, decodeDowngrade, decodeSafeTx, deployments, firstDeployment, isMultiSend, knownTokens, maxGasRefund, packEcdsaSignatures, packPqSignatures, prepareExecution,
+  applyRelayQuote, checkSigningPolicy, decodeDowngrade, decodeSafeTx, deployments, earlierDeployments, isMultiSend, knownTokens, maxGasRefund, packEcdsaSignatures, packPqSignatures, prepareExecution,
   relayQuote, SAFE_MIGRATION, safeTxFromJson, safeTxHash, safeTxTypedData, toSafeTx, type Call, type DecodedCall, type Downgrade, type QueuedTx, type SafeInfo, type SafeTx, type Token,
   type TxSignature,
 } from '@safu/sdk';
@@ -8,7 +8,7 @@ import { useContext, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { concat, isAddress, size, slice, zeroAddress, type Address, type Hex } from 'viem';
 import { nextNonce, useApp, useLoad, useSafe, verifiedRegistrations } from '../lib/state.tsx';
-import { savedMessages, messageText } from '../lib/messages.ts';
+import { savedMessages, messageText, type SavedMessage } from '../lib/messages.ts';
 import { amount, amountUp, cn, nameAndAddr, sameHex, shortAddr, visualAmount } from '../lib/utils.ts';
 import {
   AddressText, Blockie, Button, buttonVariants, Chip, ConfirmationsChip, CopyButton, Loading, Menu, menuItem, Notice, Rows, Segmented, ShellCtx, useFlat,
@@ -18,7 +18,7 @@ import { TokenIcon } from '../ui/token.tsx';
 
 export const known = (a: string) =>
   Object.entries(deployments).find(([, d]) => sameHex(d, a))?.[0]
-  ?? Object.entries(firstDeployment).find(([, d]) => sameHex(d, a))?.[0]
+  ?? earlierDeployments.flatMap((d) => [[d.singleton, `${d.name} ${d.version}`], [d.migration, `${d.name}Migration ${d.version}`]]).find(([d]) => sameHex(d, a))?.[1]
   ?? (sameHex(a, SAFE_MIGRATION.address) ? 'SafeMigration' : undefined);
 
 /** `v` units of `token`: with its symbol when listed, else raw units and its address. */
@@ -299,10 +299,10 @@ function refundShortfall(tx: SafeTx, balance: bigint, { symbol, decimals }: Nati
 }
 
 /** The message a SignMessageLib call signs: its text when it was proposed from this device, else only its hash. */
-export function MessageNotice({ hash }: { hash?: Hex }) {
+export function MessageNotice({ hash, message }: { hash?: Hex; message?: SavedMessage }) {
   const app = useApp();
   const saved = useLoad(() => savedMessages(app.platform.storage), [hash]);
-  const m = hash ? saved.data?.[hash.toLowerCase()] : undefined;
+  const m = message ?? (hash ? saved.data?.[hash.toLowerCase()] : undefined);
   return (
     <Notice tone="warn" title="Signs a message as the Safe">
       <span className="flex flex-col gap-2">

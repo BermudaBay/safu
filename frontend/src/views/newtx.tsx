@@ -1,5 +1,5 @@
 import { batch, contractCall, erc20Abi, erc20Transfer, ethTransfer, messageHash, parseTypedData, signMessageCall, type Call, type SafeMessage } from '@safu/sdk';
-import { Plus, Trash2 } from 'lucide-react';
+import { Check, Copy, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { formatUnits, getAddress, isHex, parseUnits, zeroAddress, type Address, type Hex } from 'viem';
 import { Link, useLocation } from 'wouter';
@@ -9,6 +9,7 @@ import { amount, errMsg, sameHex } from '../lib/utils.ts';
 import { Button, Card, Field, Input, Loading, Notice, Segmented, Select, Textarea } from '../ui/kit.tsx';
 import { AddressBookList } from './addressbook.tsx';
 import { useAssets, type Asset } from './assets.tsx';
+import { OffchainSign } from './messages.tsx';
 import { Review, validAddress } from './tx.tsx';
 
 type Kind = 'eth' | 'erc20' | 'call' | 'batch' | 'message';
@@ -51,6 +52,15 @@ function CallFields({ row, set, id }: { row: Row; set: (r: Row) => void; id: str
   );
 }
 
+function CopySignature({ value }: { value: Hex }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Button onClick={() => navigator.clipboard.writeText(value).then(() => setCopied(true), () => {})}>
+      {copied ? <Check /> : <Copy />}{copied ? 'Copied' : 'Copy signature'}
+    </Button>
+  );
+}
+
 /** `token` preselects the token of an ERC-20 transfer. */
 export function NewTx({ kind: initial, token: initialToken }: { kind?: string; token?: Address }) {
   const app = useApp();
@@ -60,6 +70,8 @@ export function NewTx({ kind: initial, token: initialToken }: { kind?: string; t
   const [kind, setKind] = useState<Kind>((['eth', 'erc20', 'call', 'batch', 'message'] as const).find((k) => k === initial) ?? 'eth');
   const [msg, setMsg] = useState('');
   const [call, setCall] = useState<Call | null>(null);
+  const [offchain, setOffchain] = useState<SafeMessage | null>(null);
+  const [signature, setSignature] = useState<Hex | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [to, setTo] = useState('');
@@ -77,6 +89,19 @@ export function NewTx({ kind: initial, token: initialToken }: { kind?: string; t
       </Notice>
     );
   }
+  if (signature) {
+    return (
+      <Card title="Message signed">
+        <p className="text-sm text-body">Give the app this signature: it checks it with the Safe (EIP-1271 isValidSignature).</p>
+        <p className="truncate rounded-md bg-surface-soft p-3 font-mono text-xs text-ink">{signature}</p>
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => navigate(`/safe/${address}/transactions/messages`)}>Done</Button>
+          <CopySignature value={signature} />
+        </div>
+      </Card>
+    );
+  }
+  if (offchain) return <Card><OffchainSign message={offchain} onSigned={setSignature} onCancel={() => setOffchain(null)} /></Card>;
   if (call) return <Card><Review call={call} onBack={() => setCall(null)} onDone={() => navigate(`/safe/${address}/transactions${kind === 'message' ? '/messages' : ''}`)} /></Card>;
 
   // A message is EIP-712 typed data when it parses as such, else text (personal_sign).
@@ -108,6 +133,7 @@ export function NewTx({ kind: initial, token: initialToken }: { kind?: string; t
         setCall(erc20Transfer(t, getAddress(to.trim()), parseUnits(value.trim() || '0', dec)));
       } else if (kind === 'message') {
         if (!message) throw new Error(typed.error ? `Typed data: ${typed.error}` : 'Enter a message');
+        if (info.offchainMessages) return setOffchain(message);
         const hash = messageHash(message);
         await saveMessage(app.platform.storage, hash, message);
         setCall(signMessageCall(hash));

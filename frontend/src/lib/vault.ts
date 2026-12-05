@@ -1,17 +1,18 @@
 // Browser key (no extension): the SealedSeed in localStorage; while unlocked the key lives only in the SDK worker.
 // Locks after 30 min idle and on page hide. The app's Review screen is the confirmation.
 import {
-  checkSigningPolicy, init, isMultiSend, keyProofDigest, open as unseal, ownerAddress, ownerDigest, PolicyError, safeTxHash, seal, seedToWords,
+  checkSigningPolicy, init, isMultiSend, keyProofDigest, open as unseal, ownerAddress, ownerDigest, PolicyError, safeMessageHash, safeTxHash, seal, seedToWords,
   verify, wordsToSeed, WorkerSigner, type RelayInfo, type SealedSeed,
 } from '@safu/sdk';
 import { isAddressEqual, type Hex, type PublicClient } from 'viem';
-import type { KeysApi, KeyState, PqAccount, SignSafeTxRequest } from '../platform.ts';
+import type { KeysApi, KeyState, PqAccount, SignSafeMessageRequest, SignSafeTxRequest } from '../platform.ts';
 
 type VaultRecord = SealedSeed & { proof: Hex };
 export type BrowserVault = KeysApi & {
   /** The public account, also while locked; null without a key. */
   account(): PqAccount | null;
   sign(req: SignSafeTxRequest): Promise<Hex>;
+  signMessage(req: SignSafeMessageRequest): Promise<Hex>;
 };
 type Env = {
   client(chainId: number): PublicClient;
@@ -75,6 +76,16 @@ export function browserVault(env: Env): BrowserVault {
     seen = Date.now();
     return s;
   };
+  /** Unlocks if needed, signs in the worker and verifies. */
+  const signDigest = async (publicKey: Hex, digest: Hex) => {
+    let s = live();
+    if (!s && (await env.prompt())) s = live();
+    if (!s) throw new Error('Key locked');
+    const signature = await s.sign(digest);
+    await selfCheck(publicKey, digest, signature);
+    seen = Date.now();
+    return signature;
+  };
   setInterval(live, 60_000);
   addEventListener('pagehide', lock);
 
@@ -137,14 +148,13 @@ export function browserVault(env: Env): BrowserVault {
       if (!isAddressEqual(req.owner, owner)) throw new Error(`${req.owner} is not the owner of this key (${owner})`);
       if (req.tx.operation === 0 && isMultiSend(req.tx.to)) throw new PolicyError('a batch must be a delegatecall to MultiSend');
       await checkSigningPolicy(env.client(req.chainId), req.safe, req.tx, req.tx.gasPrice > 0n ? await env.relay(req.chainId) : undefined);
-      const digest = ownerDigest(owner, safeTxHash(req));
-      let s = live();
-      if (!s && (await env.prompt())) s = live();
-      if (!s) throw new Error('Key locked');
-      const signature = await s.sign(digest);
-      await selfCheck(publicKey, digest, signature);
-      seen = Date.now();
-      return signature;
+      return signDigest(publicKey, ownerDigest(owner, safeTxHash(req)));
+    },
+    async signMessage(req) {
+      const { publicKey } = need();
+      const owner = ownerAddress(publicKey);
+      if (!isAddressEqual(req.owner, owner)) throw new Error(`${req.owner} is not the owner of this key (${owner})`);
+      return signDigest(publicKey, ownerDigest(owner, safeMessageHash(req)));
     },
   };
 }

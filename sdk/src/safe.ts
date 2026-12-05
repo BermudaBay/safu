@@ -4,16 +4,21 @@ import {
 } from 'viem';
 import { erc20Abi, migrationAbi, multiSendAbi, ownerFactoryAbi, safeAbi, signMessageLibAbi, sphincsOwnerAbi } from './abi.ts';
 import { ownerAddress } from './create.ts';
-import { deployments, firstDeployment } from './deployments.ts';
+import { deployments, earlierDeployments } from './deployments.ts';
 import { decodeDowngrade, SAFE_MIGRATION } from './downgrade.ts';
 import { feeTransfers, hasRelayFees, maxGasRefund, relayBaseGas, type Fee, type RelayInfo } from './relay.ts';
 import { checkOwners } from './txs.ts';
 
 export type Operation = 0 | 1;
 
-/** A PQ singleton: Safu, or SafePQ of the first deployment (VERSION 1.5.0), whose Safes move to Safu with migrate. */
+/** The earlier PQ deployment a singleton belongs to, whose Safes move to Safu with migrate, else undefined. */
+export function earlierDeployment(singleton: Address) {
+  return earlierDeployments.find((d) => isAddressEqual(singleton, d.singleton));
+}
+
+/** A PQ singleton: Safu, or one of an earlier deployment. */
 export function isPQSingleton(singleton: Address): boolean {
-  return [deployments.Safu, firstDeployment.SafePQ].some((s) => !isAddressEqual(s, zeroAddress) && isAddressEqual(singleton, s));
+  return (!isAddressEqual(deployments.Safu, zeroAddress) && isAddressEqual(singleton, deployments.Safu)) || !!earlierDeployment(singleton);
 }
 export type Call = { to: Address; value: bigint; data: Hex; operation: Operation };
 export type SafeTx = Call & {
@@ -313,8 +318,10 @@ export type SafeInfo = {
   version: string;
   singleton: Address;
   isPQ: boolean;
-  /** On SafePQ 1.5.0 (the first deployment): a PQ Safe that moves to Safu with migrate(its keys, its threshold). */
+  /** On an earlier PQ deployment: a PQ Safe that moves to Safu with migrate(its keys, its threshold). */
   outdated: boolean;
+  /** On Safu: messages are signed off chain by the owners (stored approvals count for nothing). */
+  offchainMessages: boolean;
   owners: { address: Address; publicKey?: Hex }[];
   threshold: number;
   nonce: bigint;
@@ -357,7 +364,7 @@ export async function getSafe(client: PublicClient, address: Address): Promise<S
     client.getBalance({ address }),
   ]);
   const isPQ = isPQSingleton(singleton);
-  const outdated = isAddressEqual(singleton, firstDeployment.SafePQ);
+  const outdated = !!earlierDeployment(singleton);
   const nonZero = (a: Address) => !isAddressEqual(a, zeroAddress);
   const [guards, moduleGuards, ownerKeys] = await Promise.all([
     isPQ ? client.readContract({ ...c, functionName: 'getGuards' }) : slot(GUARD_SLOT).then((g) => [g].filter(nonZero)),
@@ -365,7 +372,7 @@ export async function getSafe(client: PublicClient, address: Address): Promise<S
     Promise.all(owners.map((o) => ownerPublicKey(client, o))),
   ]);
   return {
-    address, version, singleton, isPQ, outdated,
+    address, version, singleton, isPQ, outdated, offchainMessages: isPQ && !outdated,
     owners: owners.map((o, i) => (ownerKeys[i] ? { address: o, publicKey: ownerKeys[i] } : { address: o })),
     threshold: Number(threshold), nonce, modules: [...modules], guards: [...guards], moduleGuards: [...moduleGuards],
     fallbackHandler, balance,

@@ -1,4 +1,4 @@
-import { encodeFunctionData, hashMessage, hashTypedData, parseAbi, type Address, type Hex, type PublicClient, type TypedDataDefinition } from 'viem';
+import { encodeAbiParameters, encodeFunctionData, hashMessage, hashTypedData, parseAbi, type Address, type Hex, type PublicClient, type TypedDataDefinition } from 'viem';
 import { signMessageLibAbi } from './abi.ts';
 import { deployments } from './deployments.ts';
 import type { Call } from './safe.ts';
@@ -12,6 +12,19 @@ const MAGIC = '0x1626ba7e';
 /** The hash a verifier passes to the Safe's isValidSignature: EIP-191 of the text, or EIP-712 of the typed data. */
 export function messageHash(m: SafeMessage): Hex {
   return m.kind === 'text' ? hashMessage(m.text) : hashTypedData(m.typedData);
+}
+
+/**
+ * The hash the Safe's owners sign for an off-chain message signature: SafeMessage(abi.encode(hash)) under the Safe's
+ * domain, as the CompatibilityFallbackHandler checks it in isValidSignature(hash, signatures).
+ */
+export function safeMessageHash({ chainId, safe, hash }: { chainId: number; safe: Address; hash: Hex }): Hex {
+  return hashTypedData({
+    domain: { chainId, verifyingContract: safe },
+    types: { SafeMessage: [{ name: 'message', type: 'bytes' }] },
+    primaryType: 'SafeMessage',
+    message: { message: encodeAbiParameters([{ type: 'bytes32' }], [hash]) },
+  });
 }
 
 /**

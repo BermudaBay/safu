@@ -292,6 +292,19 @@ contract SafuTest is Base {
         CompatibilityFallbackHandler(safe).isValidSignature(dataHash, one);
     }
 
+    function test_storedMessageApprovalsIgnored() public {
+        address safe = address(createSafe(list(0, 1), 1));
+        bytes32 dataHash = keccak256("message");
+        bytes32 messageHash = handler.getMessageHashForSafe(Safe(payable(safe)), abi.encode(dataHash));
+        bytes memory data = abi.encodeWithSignature("signMessage(bytes)", abi.encode(dataHash));
+        assertTrue(executePQ(safe, list(0), SIGN_MESSAGE_LIB, 0, data, DELEGATECALL));
+        assertEq(uint256(vm.load(safe, keccak256(abi.encode(messageHash, uint256(7))))), 1, "stored");
+        assertEq(Safe(payable(safe)).signedMessages(messageHash), 0);
+        vm.expectRevert(bytes("Hash not approved"));
+        CompatibilityFallbackHandler(safe).isValidSignature(dataHash, "");
+        assertEq(CompatibilityFallbackHandler(safe).isValidSignature(dataHash, pqSignatures(list(1), messageHash)), MAGIC);
+    }
+
     function test_multipleGuards() public {
         address safe = address(createSafe(list(0), 1));
         CountingGuard first = new CountingGuard();

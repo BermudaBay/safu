@@ -11,6 +11,7 @@ export type Eip1193 = {
 /** The PQ key's owner contract and its KeyProof signature. */
 export type PqAccount = { publicKey: Hex; owner: Address; proof: Hex };
 export type SignSafeTxRequest = { chainId: number; safe: Address; owner: Address; tx: SafeTx };
+export type SignSafeMessageRequest = { chainId: number; safe: Address; owner: Address; hash: Hex };
 export type WalletOption = { id: string; name: string; icon?: string };
 export type KeyState = { status: 'none' | 'locked' | 'unlocked'; publicKey?: Hex };
 
@@ -36,6 +37,8 @@ export type Platform = {
     account(interactive?: boolean): Promise<PqAccount | null>;
     /** The 7,740-byte signature; the signer recomputes the hash and applies the signing policy. */
     signSafeTx(req: SignSafeTxRequest): Promise<Hex>;
+    /** The signature over the Safe's message hash for `hash` (an off-chain ERC-1271 signature). */
+    signSafeMessage(req: SignSafeMessageRequest): Promise<Hex>;
   };
   /** The gas-paying wallet (also the ECDSA owner during migration). */
   wallet(): Eip1193 | null;
@@ -113,6 +116,10 @@ export function webPlatform(defaults: Platform['defaults'], extensionUrl?: strin
         if (!extActive()) return vault.sign({ tx, ...req });
         if (!w.safu) throw new Error('Haiti Safu extension not found');
         return (await w.safu.request({ method: 'pq_signSafeTx', params: [{ ...req, tx: safeTxToJson(tx) }] })) as Hex;
+      },
+      async signSafeMessage(req) {
+        if (!extActive()) return vault.signMessage(req);
+        throw new Error('The extension cannot sign messages yet: use the browser key');
       },
     },
     wallet: () => found.get(ls.get('wallet') as string)?.provider ?? found.values().next().value?.provider ?? w.ethereum ?? null,

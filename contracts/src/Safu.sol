@@ -9,8 +9,8 @@ import {SphincsOwnerFactory} from "./SphincsOwnerFactory.sol";
  * @title Safu
  * @notice A Safe whose signatures must all be ERC-1271 (v = 0) from owners registered by the {SphincsOwnerFactory}.
  *         Modules work as upstream: an enabled module acts without owner signatures.
- * @dev Signers and modules must be reachable in their linked lists, so entries planted outside the lists (by a setup
- *      initializer or a pre-migration delegatecall) have no authority.
+ * @dev Signers and modules must be reachable in their linked lists, and stored message approvals are ignored, so
+ *      entries planted by a setup initializer or a pre-migration delegatecall have no authority.
  */
 contract Safu is Safe {
     address public immutable SPHINCS_OWNER_FACTORY;
@@ -21,11 +21,18 @@ contract Safu is Safe {
     }
 
     /**
-     * @notice Safu's own version (built on Safe 1.5.0). Safes on SafePQ 1.5.0 (the first deployment) move here with
-     *         SafuMigration.migrate, as any Safe 1.5.0 does.
+     * @notice Safu's own version (built on Safe 1.5.0). Safes on earlier safu deployments move here with
+     *         SafuMigration.migrate.
      */
     function VERSION() public pure virtual override returns (string memory) {
-        return "2.0.0";
+        return "2.0.1";
+    }
+
+    /**
+     * @notice Always 0: a message is valid only with owner signatures (ERC-1271 through the fallback handler).
+     */
+    function signedMessages(bytes32) public pure override returns (uint256) {
+        return 0;
     }
 
     /**

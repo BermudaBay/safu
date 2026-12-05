@@ -15,8 +15,8 @@ export type Shell = 'web' | 'compact';
 /** `tokens`: the user's token addresses per chain id (metadata is always read on chain). */
 export type Settings = { backendUrl?: string; rpc: Record<string, string>; tokens?: Record<string, Address[]> };
 
-/** The chains the app offers. */
-export const CHAINS = chains.filter((c) => c.id === 1 || c.id === 100);
+/** The chains the app offers: Ethereum returns once Safu 2.0.1 is deployed there. */
+export const CHAINS = chains.filter((c) => c.id === 100);
 
 type AppState = {
   platform: Platform;
@@ -90,7 +90,7 @@ export function AppProvider({ platform, shell, children }: { platform: Platform;
   const [, navigate] = useLocation();
   const [ready, setReady] = useState(false);
   const [settings, setSettings] = useState<Settings>({ rpc: {} });
-  const [chainId, setChain] = useState(1);
+  const [chainId, setChain] = useState(CHAINS[0].id);
   const [savedSafes, setSavedSafes] = useState<Address[]>([]);
   const [book, setBook] = useState<AddressBook>({});
   /** Address book saves, one at a time. */

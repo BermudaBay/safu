@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { concat, decodeAbiParameters, keccak256, pad, stringToHex, zeroAddress, type Hex } from 'viem';
 import {
-  initSync, keyGen, keyProofDigest, keyWords, LocalSigner, open, ownerDigest, safeTxHash, seal, seedToWords, Signer, toSafeTx,
+  initSync, keyGen, keyProofDigest, keyWords, LocalSigner, open, ownerDigest, safeMessageHash, safeTxHash, seal, seedToWords, Signer, toSafeTx,
   verify, wordsToSeed,
 } from '../src/index.ts';
 
@@ -50,6 +50,9 @@ test('ownerDigest binds the signature to the owner', () => {
   assert.equal(verify(s.publicKey, ownerDigest(s.owner, safeTxHash({ chainId: 1, safe, tx })), signature), true);
   assert.equal(verify(s.publicKey, ownerDigest(safe, safeTxHash({ chainId: 1, safe, tx })), signature), false);
   assert.equal(verify(s.publicKey, keyProofDigest(s.publicKey), s.keyProof()), true);
+  const m = s.signSafeMessage({ chainId: 1, safe, hash: msg });
+  assert.equal(verify(s.publicKey, ownerDigest(s.owner, safeMessageHash({ chainId: 1, safe, hash: msg })), m.signature), true);
+  assert.equal(verify(s.publicKey, ownerDigest(s.owner, safeMessageHash({ chainId: 100, safe, hash: msg })), m.signature), false);
   s.dispose();
 });
 

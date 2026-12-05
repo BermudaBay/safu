@@ -274,7 +274,7 @@ abstract contract Base is Test {
         assertEq(singletonOf(safe), address(singleton), "singleton");
         assertOwners(safe, keys);
         assertEq(pq.getThreshold(), threshold, "threshold");
-        assertEq(pq.VERSION(), "2.0.0", "version");
+        assertEq(pq.VERSION(), "2.0.1", "version");
         assertEq(address(uint160(uint256(vm.load(safe, FALLBACK_HANDLER_STORAGE_SLOT)))), address(handler), "handler");
         if (legacyCleared) {
             (address[] memory modules, ) = pq.getModulesPaginated(address(1), 10);

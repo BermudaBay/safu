@@ -1,12 +1,13 @@
-import { balances, batch, knownTokens, messageHash, signMessageCall, type Call, type QueuedTx, type SafeMessage } from '@safu/sdk';
+import { balances, batch, knownTokens, messageHash, safeMessageHash, signMessageCall, type Call, type QueuedTx, type SafeMessage } from '@safu/sdk';
 import { ArrowLeft, ExternalLink } from 'lucide-react';
 import { useContext, useEffect, useRef, useState } from 'react';
-import { getAddress, isAddress, isHex, zeroAddress, type TypedDataDefinition } from 'viem';
+import { getAddress, isAddress, isHex, zeroAddress, type Hex, type TypedDataDefinition } from 'viem';
 import { saveMessage } from '../lib/messages.ts';
 import { useApp, useSafe } from '../lib/state.tsx';
 import { cn, errMsg } from '../lib/utils.ts';
 import { Button, Card, Field, Input, Notice, ShellCtx, Sheet } from '../ui/kit.tsx';
 import { useCustomTokens } from './assets.tsx';
+import { OffchainSign } from './messages.tsx';
 import { Review, validSigs } from './tx.tsx';
 
 /** A dapp that speaks the Safe Apps SDK; `chains`: where it runs. */
@@ -63,14 +64,16 @@ export function appCalls(params: unknown): Call[] {
   });
 }
 
-type Pending = { call: Call; message?: boolean; resolve: (q: QueuedTx) => void; reject: (e: Error) => void };
+type Pending =
+  | { call: Call; message?: boolean; resolve: (q: QueuedTx) => void; reject: (e: Error) => void }
+  | { sign: SafeMessage; resolve: (signature: Hex) => void; reject: (e: Error) => void };
 
 /** Plain JSON (BigInts as decimal strings): what postMessage may carry, made storable and hashable alike. */
 const plainJson = <T,>(v: T): T => JSON.parse(JSON.stringify(v, (_, x) => (typeof x === 'bigint' ? x.toString() : x)));
 
 /**
  * The app in an iframe and its Safe Apps SDK bridge: messages count only from that frame's window and origin,
- * and replies go to that origin. Every transaction opens the usual review; only Sign answers the app.
+ * and replies go to that origin. Every transaction and message opens a review; only Sign answers the app.
  */
 function AppFrame({ app, onClose }: { app: SafeApp; onClose: () => void }) {
   const ctx = useApp();
@@ -80,6 +83,7 @@ function AppFrame({ app, onClose }: { app: SafeApp; onClose: () => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const pendingRef = useRef<Pending | null>(null);
+  const signatures = useRef(new Map<string, Hex>());
   const live = useRef({ ctx, safe, custom });
   live.current = { ctx, safe, custom };
   const origin = new URL(app.url).origin;
@@ -156,11 +160,11 @@ function AppFrame({ app, onClose }: { app: SafeApp; onClose: () => void }) {
           return [];
         case 'signMessage':
         case 'signTypedMessage': {
-          // Signed on chain, as Safe{Wallet} does with on-chain signing: a SignMessageLib tx through the usual review;
-          // the app gets its safeTxHash and, once executed, isValidSignature(hash, 0x) holds.
+          // Safu: signed off chain, the app gets the signature. Earlier deployments: a SignMessageLib tx through the
+          // usual review; the app gets its safeTxHash and, once executed, isValidSignature(hash, 0x) holds.
           if (!info?.isPQ) throw new Error('This Safe needs leanSPHINCS owners first');
-          if (!ctx.served) throw new Error('No backend here');
-          if (pendingRef.current) throw new Error('Another transaction is waiting for review');
+          if (!info.offchainMessages && !ctx.served) throw new Error('No backend here');
+          if (pendingRef.current) throw new Error('Another request is waiting for review');
           let message: SafeMessage;
           if (method === 'signMessage') {
             if (typeof p.message !== 'string') throw new Error('Bad message');
@@ -170,6 +174,15 @@ function AppFrame({ app, onClose }: { app: SafeApp; onClose: () => void }) {
             message = { kind: 'typed', typedData: plainJson(p.typedData) as TypedDataDefinition };
           }
           const hash = messageHash(message);
+          if (info.offchainMessages) {
+            const signature = await new Promise<Hex>((resolve, reject) => {
+              pendingRef.current = { sign: message, resolve, reject };
+              setPending(pendingRef.current);
+            });
+            const safeHash = safeMessageHash({ chainId: ctx.chainId, safe: info.address, hash });
+            signatures.current.set(safeHash.toLowerCase(), signature);
+            return { messageHash: safeHash, signature };
+          }
           await saveMessage(ctx.platform.storage, hash, message, origin);
           const q = await new Promise<QueuedTx>((resolve, reject) => {
             pendingRef.current = { call: signMessageCall(hash), message: true, resolve, reject };
@@ -178,9 +191,10 @@ function AppFrame({ app, onClose }: { app: SafeApp; onClose: () => void }) {
           return { safeTxHash: q.safeTxHash };
         }
         case 'getOffChainSignature':
-          throw new Error('Messages are signed on chain here: once executed, isValidSignature(hash, 0x) holds');
+          if (!info?.offchainMessages) throw new Error('Messages are signed on chain here: once executed, isValidSignature(hash, 0x) holds');
+          return typeof params === 'string' ? signatures.current.get(params.toLowerCase()) ?? '' : '';
         case 'setSafeSettings':
-          return { offChainSigning: false };
+          return { offChainSigning: !!info?.offchainMessages };
         default:
           throw new Error(`Method ${method} not supported`);
       }
@@ -204,13 +218,17 @@ function AppFrame({ app, onClose }: { app: SafeApp; onClose: () => void }) {
     };
   }, [origin]);
 
-  /** Answers the app: the proposal, or a rejection. */
-  const settle = (q?: QueuedTx) => {
+  /** Answers the app: the proposal or the signature, else a rejection. */
+  const settle = (v?: QueuedTx | Hex) => {
     const p = pendingRef.current;
     pendingRef.current = null;
     setPending(null);
-    if (q) p?.resolve(q);
-    else p?.reject(new Error('Transaction was rejected'));
+    if (!p) return;
+    if ('sign' in p) {
+      if (typeof v === 'string') p.resolve(v);
+      else p.reject(new Error('Message was rejected'));
+    } else if (v && typeof v === 'object') p.resolve(v);
+    else p.reject(new Error('Transaction was rejected'));
   };
 
   return (
@@ -231,11 +249,15 @@ function AppFrame({ app, onClose }: { app: SafeApp; onClose: () => void }) {
         sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads"
         allow="clipboard-write"
       />
-      {pending && (
+      {pending && ('sign' in pending ? (
+        <Sheet title={`Message from ${app.name}`} onClose={() => settle()}>
+          <OffchainSign message={pending.sign} origin={origin} cancel="Reject" onSigned={(sig) => settle(sig)} onCancel={() => settle()} />
+        </Sheet>
+      ) : (
         <Sheet title={`${pending.message ? 'Message' : 'Transaction'} from ${app.name}`} onClose={() => settle()}>
           <Review call={pending.call} onBack={() => settle()} onDone={(q) => settle(q)} />
         </Sheet>
-      )}
+      ))}
     </div>
   );
 }

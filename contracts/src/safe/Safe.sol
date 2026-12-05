@@ -63,6 +63,13 @@ contract Safe is
     }
 
     /**
+     * @inheritdoc ISafe
+     */
+    function signedMessages(bytes32 messageHash) public view virtual override returns (uint256) {
+        return _signedMessages[messageHash];
+    }
+
+    /**
      * @dev The precomputed EIP-712 domain separator hash for Safe typed data hashing and signing.
      *      Precomputed value of: `keccak256("EIP712Domain(uint256 chainId,address verifyingContract)")`.
      */
@@ -86,10 +93,9 @@ contract Safe is
     bytes32 private _deprecatedDomainSeparator;
 
     /**
-     * @inheritdoc ISafe
      * @dev Mapping to keep track of all message hashes that have been approved by ALL REQUIRED owners.
      */
-    mapping(bytes32 => uint256) public override signedMessages;
+    mapping(bytes32 => uint256) internal _signedMessages;
 
     /**
      * @inheritdoc ISafe

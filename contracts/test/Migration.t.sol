@@ -26,7 +26,7 @@ contract MigrationTest is Base {
         assertOwners(address(safe), list(2, 0, 1));
         assertEq(safe.getThreshold(), 2);
         assertEq(singletonOf(address(safe)), address(singleton));
-        assertEq(safe.VERSION(), "2.0.0");
+        assertEq(safe.VERSION(), "2.0.1");
     }
 
     function test_createSafe_requiresTheOwnersKeys() public {
@@ -41,7 +41,7 @@ contract MigrationTest is Base {
         createProxy(address(singleton), owners, 1, address(migration), abi.encodeCall(SafuMigration.deployOwners, (missing)));
     }
 
-    /// A Safe on SafePQ 1.5.0 (the first deployment) moves to Safu 2.0.0 with the owner change it already has: same
+    /// A Safe on SafePQ 1.5.0 (the first deployment) moves to Safu with the owner change it already has: same
     /// keys and threshold, signed by its PQ owners. As for any non-current singleton, modules and guards are cleared.
     function test_migrate_fromSafePQ150() public {
         SafePQ150 previous = new SafePQ150(address(factory));
@@ -56,6 +56,19 @@ contract MigrationTest is Base {
         assertMigrated(safe, list(0, 1, 2), 2, true);
         assertEq(Safe(payable(safe)).nonce(), nonce + 1);
         assertTrue(executePQ(safe, list(0, 2), RECIPIENT, 1, "", CALL), "PQ owners still sign");
+    }
+
+    /// A Safe on Safu 2.0.0 moves to the current Safu the same way.
+    function test_migrate_fromSafu200() public {
+        Safu200 previous = new Safu200(address(factory));
+        address[] memory owners = new address[](2);
+        (owners[0], owners[1]) = (ownerOf(0), ownerOf(1));
+        address safe = createProxy(address(previous), owners, 2, address(migration), abi.encodeCall(SafuMigration.deployOwners, (publicKeys(list(0, 1)))));
+        assertEq(Safe(payable(safe)).VERSION(), "2.0.0");
+
+        assertTrue(executePQ(safe, list(0, 1), address(migration), 0, migrateData(list(0, 1), 2), DELEGATECALL));
+        assertMigrated(safe, list(0, 1), 2, true);
+        assertTrue(executePQ(safe, list(1, 0), RECIPIENT, 1, "", CALL), "PQ owners still sign");
     }
 
     /// An ECDSA Safe (the vendored core, VERSION 1.5.0, with two guards and a module) migrates in place.
@@ -130,5 +143,14 @@ contract SafePQ150 is Safu {
 
     function VERSION() public pure override returns (string memory) {
         return "1.5.0";
+    }
+}
+
+/// Safu 2.0.0 (0x0c7B3613fF8Db23e0dDf72f88c57D32F0aDb7446): reports 2.0.0.
+contract Safu200 is Safu {
+    constructor(address factory) Safu(factory) {}
+
+    function VERSION() public pure override returns (string memory) {
+        return "2.0.0";
     }
 }

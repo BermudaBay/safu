@@ -2,6 +2,7 @@ import { bytesToHex, hexToBytes, type Address, type Hex } from 'viem';
 import initWasm, { initSync as initWasmSync, keyGen as wasmKeyGen, LeanSphincsSigner, verify as wasmVerify } from './wasm/leansphincs_layered.js';
 import { WASM_BASE64 } from './wasm/wasm-inline.ts';
 import { ownerAddress } from './create.ts';
+import { safeMessageHash } from './message.ts';
 import { keyProofDigest } from './proof.ts';
 import { ownerDigest, safeTxHash, type SafeTx } from './safe.ts';
 
@@ -97,6 +98,10 @@ export class LocalSigner {
 
   signSafeTx({ chainId, safe, tx }: { chainId: number; safe: Address; tx: SafeTx }): { owner: Address; signature: Hex } {
     return { owner: this.owner, signature: this.#signer.sign(ownerDigest(this.owner, safeTxHash({ chainId, safe, tx }))) };
+  }
+
+  signSafeMessage({ chainId, safe, hash }: { chainId: number; safe: Address; hash: Hex }): { owner: Address; signature: Hex } {
+    return { owner: this.owner, signature: this.#signer.sign(ownerDigest(this.owner, safeMessageHash({ chainId, safe, hash }))) };
   }
 
   keyProof(): Hex {
