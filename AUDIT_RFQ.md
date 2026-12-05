@@ -1,6 +1,6 @@
 # Safu Post Quantum Safe Audit RFQ
 
-Bermuda requests quotes for an audit of safu's on-chain core: about 1,860 SLOC of Solidity (incl. inline assembly), of which about 420 nSLOC are new or changed, plus the leanSPHINCS specification it implements (about 1,100 lines of Lean). The code is open source, so firms can review it before quoting.
+Bermuda requests quotes for an audit of safu's on-chain core: about 1,765 SLOC of Solidity (incl. inline assembly), of which about 305 nSLOC are new or changed, plus the leanSPHINCS specification it implements (about 1,100 lines of Lean). The code is open source, so firms can review it before quoting.
 
 *This RFQ is preliminary and may change in the coming days. Budget estimates may change based on the best offers received.*
 
@@ -17,12 +17,12 @@ Contact: jan@bermudabay.xyz · Telegram @Encrypt_it
 | Repository | https://github.com/BermudaBay/safu |
 | Framework | Foundry (forge, solc 0.8.39; verifier pinned to solc 0.8.33 via-IR), forge-std v1.17.0 |
 | Languages | Solidity incl. inline assembly; specification in Lean |
-| Lines of code | ~1,860 SLOC of Solidity. About 420 nSLOC new or changed: 157 safu contracts, 144 changed in Safe v1.5.0, 119 changed in the 388 nSLOC leanSPHINCS verifier. The rest of Safe v1.5.0 as published. Specification: ~1,100 lines of Lean in 14 files |
+| Lines of code | ~1,765 SLOC of Solidity. About 305 nSLOC new or changed: 161 safu contracts, 144 changed in Safe v1.5.0. The 295 nSLOC leanSPHINCS verifier and the rest of Safe v1.5.0 as published. Specification: ~1,100 lines of Lean in 14 files |
 | Latest audit completion date | ASAP |
 
 ## Project description
 
-safu is a post-quantum Safe: Safu 2.0.3, built on Safe v1.5.0, whose owners sign with leanSPHINCS, a hash-based signature scheme. Existing ECDSA Safes migrate in place and keep their address and assets. It works on today's Ethereum, with no new EIPs.
+safu is a post-quantum Safe: Safu 2.0.4, built on Safe v1.5.0, whose owners sign with leanSPHINCS, a hash-based signature scheme. Existing ECDSA Safes migrate in place and keep their address and assets. It works on today's Ethereum, with no new EIPs.
 
 ### What safu does
 
@@ -55,15 +55,15 @@ The on-chain verifier decides what counts as a valid signature, so the audit cov
 
 ### Code in scope
 
-SLOC excludes blank lines and comments; Solidity figures are nSLOC as counted in the README. About 420 nSLOC of Solidity are new or changed; the rest of Safe v1.5.0 is used as published.
+SLOC excludes blank lines and comments; Solidity figures are nSLOC as counted in the README. About 305 nSLOC of Solidity are new or changed; the verifier and the rest of Safe v1.5.0 are used as published.
 
 | Component | Language | SLOC | Focus |
 | --- | --- | --- | --- |
 | leanSPHINCS parameter set (EthLib PR #152, not merged; pinned at commit aa99d5f) | Lean (specification) | ~1,100 (14 files) | Parameters, security level, the 2³⁰ signature limit, domain separation |
-| leanSPHINCS verifier (LeanSphincsLayeredAsm.sol) | Solidity / assembly | 388, of which 119 differ from upstream (nconsigny/SPHINCS- commit 4c76aaf) | Conformance to the spec, formal verification, solc 0.8.33 via-IR compiler risk. About 31% of the code differs from upstream (unrolled layerRoot loops, new chainBlock function, own interface), and the upstream Lean proofs do not cover the layered variant |
-| Safu contracts (Safu, SafuMigration, SafuOwner, SafuOwnerFactory) | Solidity | 157 | Signature checks, migration from ECDSA Safes, owner registration, linked-list integrity |
+| leanSPHINCS verifier (LeanSphincsLayeredAsm.sol) | Solidity / assembly | 295, byte-identical to upstream (nconsigny/SPHINCS- commit 4c76aaf) | Conformance to the spec, formal verification, solc 0.8.33 via-IR compiler risk. The upstream Lean proofs do not cover the layered variant |
+| Safu contracts (Safu, SafuMigration, SafuOwner, SafuOwnerFactory, ILeanSphincsLayered) | Solidity | 161 | Signature checks, migration from ECDSA Safes, owner registration, linked-list integrity |
 | Safe v1.5.0 base | Solidity | 1,308, of which 144 changed (+92 / −52) | 33 of 39 files byte-identical to upstream (audited). Review the 144 changed nSLOC: virtual VERSION, signedMessages and checkNSignatures, and the new GuardList for up to 8 transaction and module guards |
-| Total | | ~1,860 Solidity + ~1,100 Lean | |
+| Total | | ~1,765 Solidity + ~1,100 Lean | |
 
 ### Repository access
 
@@ -94,8 +94,8 @@ Please include these figures in your proposal.
 **Quote per component** (auditors, hours and quote in USD for each line)
 
 - leanSPHINCS specification review (~1,100 lines of Lean)
-- Verifier (388 nSLOC assembly), incl. formal verification
-- Safu contracts (157 nSLOC) and Safe v1.5.0 changes (144 nSLOC, incl. multi-guard)
+- Verifier (295 nSLOC assembly), incl. formal verification
+- Safu contracts (161 nSLOC) and Safe v1.5.0 changes (144 nSLOC, incl. multi-guard)
 - Fuzzing (optional)
 - Additional formal verification (optional)
 - Total

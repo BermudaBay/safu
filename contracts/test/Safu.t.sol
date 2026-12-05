@@ -52,8 +52,8 @@ contract SafuTest is Base {
     // ---------------------------------------------------------------- deployment
 
     function test_verifierIsCanonical() public view {
-        assertEq(VERIFIER.codehash, 0xa3bd4de40548d50e79e4e62c9301f3edb5a2d3dbc876b881d8bea96532b82406);
-        assertEq(VERIFIER.code.length, 12395);
+        assertEq(VERIFIER.codehash, 0x6c2b0c059f2c5ee26a170e4f8c3f96afdc2fc269867abe5b7ea5ebeb56ead67d);
+        assertEq(VERIFIER.code.length, 3229);
     }
 
     /// The SDK predicts owner and Safe addresses from the artifacts' creation code.

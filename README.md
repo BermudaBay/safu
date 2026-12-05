@@ -1,6 +1,6 @@
 # safu
 
-Post-quantum Safe accounts: Safu 2.0.3, a Safe built on Safe v1.5.0, whose owners are
+Post-quantum Safe accounts: Safu 2.0.4, a Safe built on Safe v1.5.0, whose owners are
 [leanSPHINCS](https://github.com/ethereum/EthLib/tree/aa99d5fcfd84e51e337383c477c48f4fba290e00/EthLib/Cryptography/Sphincs)
 keys. Each key lives in its own owner contract, which the Safe asks to check signatures (ERC-1271). Existing ECDSA
 Safes migrate in place, keeping their address and assets. Works on today's Ethereum; no new EIPs.
@@ -18,12 +18,13 @@ Mostly published code, joined by a thin layer of safu's own (nSLOC: comments and
   33 of 39 files byte-identical; 144 nSLOC changed (+92 / −52), only to make `VERSION`, `signedMessages` and
   `checkNSignatures` virtual and to allow up to 8 transaction and module guards (`common/GuardList.sol`).
 - **Nicolas Consigny's leanSPHINCS** ([nconsigny/SPHINCS-](https://github.com/nconsigny/SPHINCS-)): the verifier in
-  `contracts/src/verifier/` (388 nSLOC, of which 119 differ from upstream commit 4c76aaf: unrolled `layerRoot` loops, a
-  new `chainBlock` function and its own interface) and the signer in `sdk/wasm/leansphincs`.
-- **safu's own, 157 nSLOC:** `Safu.sol` (36) accepts only registered leanSPHINCS owners, `SafuMigration.sol` (82)
-  upgrades existing Safes, `SafuOwner.sol` and `SafuOwnerFactory.sol` (39) give each key its owner contract.
+  `contracts/src/verifier/` (295 nSLOC, byte-identical to upstream commit 4c76aaf) and the signer in
+  `sdk/wasm/leansphincs`.
+- **safu's own, 161 nSLOC:** `Safu.sol` (36) accepts only registered leanSPHINCS owners, `SafuMigration.sol` (82)
+  upgrades existing Safes, `SafuOwner.sol` and `SafuOwnerFactory.sol` (39) give each key its owner contract, and
+  `ILeanSphincsLayered.sol` (4) is the verifier's interface.
 
-About 420 nSLOC new or changed in all; the rest is used as published.
+About 305 nSLOC new or changed in all; the rest is used as published.
 
 ## Credit
 

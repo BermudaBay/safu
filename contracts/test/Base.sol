@@ -57,7 +57,7 @@ abstract contract Base is Test {
     address internal constant ARACHNID = 0x4e59b44847b379578588920cA78FbF26c0B4956C;
     bytes internal constant ARACHNID_CODE =
         hex"7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe03601600081602082378035828234f58015156039578182fd5b8082525050506014600cf3";
-    address internal constant VERIFIER = 0x4de6526D75064ecC8FbCDB26a06B3E4473edEd61;
+    address internal constant VERIFIER = 0x97440A65BAb301038c26c5A94a4762693145091a;
     // The official Safe v1.5.0 canonical deployments, which safu reuses.
     address internal constant SAFE_PROXY_FACTORY = 0x14F2982D601c9458F93bd70B218933A6f8165e7b;
     address internal constant COMPATIBILITY_FALLBACK_HANDLER = 0x3EfCBb83A4A7AfcB4F68D501E2c2203a38be77f4;
@@ -298,7 +298,7 @@ abstract contract Base is Test {
         assertEq(singletonOf(safe), address(singleton), "singleton");
         assertOwners(safe, keys);
         assertEq(pq.getThreshold(), threshold, "threshold");
-        assertEq(pq.VERSION(), "2.0.3", "version");
+        assertEq(pq.VERSION(), "2.0.4", "version");
         assertEq(address(uint160(uint256(vm.load(safe, FALLBACK_HANDLER_STORAGE_SLOT)))), address(handler), "handler");
         if (legacyCleared) {
             (address[] memory modules, ) = pq.getModulesPaginated(address(1), 10);

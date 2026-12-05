@@ -6,18 +6,24 @@ import { migrationAbi, proxyFactoryAbi, safeAbi } from './abi.ts';
 import { creationCode, deployments, earlierDeployments } from './deployments.ts';
 import { checkOwners } from './txs.ts';
 
-/** The owner factories: the current one, then the one Safes on earlier deployments keep until they migrate. */
-export const ownerFactories: readonly Address[] = [deployments.SafuOwnerFactory, ...earlierDeployments.map((d) => d.factory)].filter(
-  (f, i, all) => all.findIndex((g) => g.toLowerCase() === f.toLowerCase()) === i,
-);
+/** Each owner factory with the verifier its owners call: the current one, then the ones Safes on earlier deployments keep until they migrate. */
+const factoryVerifiers: readonly { factory: Address; verifier: Address }[] = [
+  { factory: deployments.SafuOwnerFactory, verifier: deployments.LeanSphincsLayeredAsm },
+  ...earlierDeployments.map((d) => ({ factory: d.factory, verifier: d.verifier })),
+].filter((f, i, all) => all.findIndex((g) => g.factory.toLowerCase() === f.factory.toLowerCase()) === i);
 
-/** The SafuOwner address of a public key under `factory` (CREATE2, salt 0), deployed or not. */
+/** The owner factories, the current one first. */
+export const ownerFactories: readonly Address[] = factoryVerifiers.map((f) => f.factory);
+
+/** The SafuOwner address of a public key under `factory` (CREATE2, salt 0, with that factory's verifier), deployed or not. */
 export function ownerAddress(publicKey: Hex, factory: Address = deployments.SafuOwnerFactory): Address {
+  const verifier = factoryVerifiers.find((f) => f.factory.toLowerCase() === factory.toLowerCase())?.verifier;
+  if (!verifier) throw new Error(`Unknown owner factory ${factory}`);
   return getContractAddress({
     opcode: 'CREATE2',
     from: factory,
     salt: zeroHash,
-    bytecode: concat([creationCode.SafuOwner, encodeAbiParameters([{ type: 'address' }, { type: 'bytes32' }], [deployments.LeanSphincsLayeredAsm, publicKey])]),
+    bytecode: concat([creationCode.SafuOwner, encodeAbiParameters([{ type: 'address' }, { type: 'bytes32' }], [verifier, publicKey])]),
   });
 }
 

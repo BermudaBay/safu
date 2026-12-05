@@ -1,6 +1,6 @@
 {
   "name": "@safu/frontend",
-  "version": "0.2.13",
+  "version": "0.2.14",
   "private": true,
   "license": "BUSL-1.1",
   "type": "module",

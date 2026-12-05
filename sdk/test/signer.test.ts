@@ -59,10 +59,11 @@ test('ownerDigest binds the signature to the owner', () => {
 test("a key signs as its owner under an earlier owner factory, and only as the key's owners", () => {
   const s = new LocalSigner(seed);
   const earlier = earlierDeployments[earlierDeployments.length - 1].factory;
-  assert.deepEqual(ownerFactories, [deployments.SafuOwnerFactory, earlier]);
+  const first = earlierDeployments[0].factory;
+  assert.deepEqual(ownerFactories, [deployments.SafuOwnerFactory, first, earlier]);
   const old = ownerAddress(s.publicKey, earlier);
   assert.notEqual(old, s.owner);
-  assert.deepEqual(keyOwners(s.publicKey), [s.owner, old]);
+  assert.deepEqual(keyOwners(s.publicKey), [s.owner, ownerAddress(s.publicKey, first), old]);
   const tx = toSafeTx({ to: zeroAddress, value: 1n, data: '0x', operation: 0 }, 0n);
   const safe = '0x2222222222222222222222222222222222222222';
   const { owner, signature } = s.signSafeTx({ chainId: 100, safe, tx, owner: old });

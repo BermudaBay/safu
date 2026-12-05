@@ -27,7 +27,7 @@ contract MigrationTest is Base {
         assertOwners(address(safe), list(2, 0, 1));
         assertEq(safe.getThreshold(), 2);
         assertEq(singletonOf(address(safe)), address(singleton));
-        assertEq(safe.VERSION(), "2.0.3");
+        assertEq(safe.VERSION(), "2.0.4");
     }
 
     function test_createSafe_requiresTheOwnersKeys() public {
@@ -80,6 +80,11 @@ contract MigrationTest is Base {
         migrateFromEarlierSafu("2.0.2");
     }
 
+    /// A Safe on Safu 2.0.3 moves to the current Safu the same way.
+    function test_migrate_fromSafu203() public {
+        migrateFromEarlierSafu("2.0.3");
+    }
+
     /// The earlier owners cannot sign on the current Safu, so they must not stay owners.
     function test_migrate_replacesEarlierOwners() public {
         SafuOwnerFactory earlier = new SafuOwnerFactory(VERIFIER);
@@ -107,7 +112,8 @@ contract MigrationTest is Base {
         bytes32 v = keccak256(bytes(version));
         if (v == keccak256("2.0.0")) return new Safu200(earlierFactory);
         if (v == keccak256("2.0.1")) return new Safu201(earlierFactory);
-        return new Safu202(earlierFactory);
+        if (v == keccak256("2.0.2")) return new Safu202(earlierFactory);
+        return new Safu203(earlierFactory);
     }
 
     /// An ECDSA Safe (the vendored core, VERSION 1.5.0, with two guards and a module) migrates in place.
@@ -209,5 +215,14 @@ contract Safu202 is Safu {
 
     function VERSION() public pure override returns (string memory) {
         return "2.0.2";
+    }
+}
+
+/// Safu 2.0.3 (0xd9Bf4D5C9c596a1e53D83C923ACaA4ba9e264243): reports 2.0.3.
+contract Safu203 is Safu {
+    constructor(address factory) Safu(factory) {}
+
+    function VERSION() public pure override returns (string memory) {
+        return "2.0.3";
     }
 }
