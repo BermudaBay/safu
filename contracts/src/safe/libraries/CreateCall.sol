@@ -3,15 +3,12 @@
 pragma solidity >=0.7.0 <0.9.0;
 
 /**
- * @title Create Call
- * @notice Allows Safes to use `CREATE*` opcodes and deploy contracts.
+ * @title Create Call - Allows to use the different create opcodes to deploy a contract.
  * @author Richard Meissner - @rmeissner
+ * @notice This contract provides functions for deploying a new contract using the create and create2 opcodes.
  */
 contract CreateCall {
-    /**
-     * @notice Emitted when a new contract is created.
-     * @param newContract The address of the created contract.
-     */
+    /// @notice Emitted when a new contract is created
     event ContractCreation(address indexed newContract);
 
     /**

@@ -2,21 +2,25 @@
 pragma solidity >=0.7.0 <0.9.0;
 
 import {ISafe} from "../interfaces/ISafe.sol";
-import {FALLBACK_HANDLER_STORAGE_SLOT} from "../libraries/SafeStorage.sol";
 
 /**
- * @title Handler Context
- * @notice Allows the fallback handler to extract additional context from the calldata.
+ * @title Handler Context - Allows the fallback handler to extract additional context from the calldata
  * @dev The fallback manager appends the following context to the calldata:
  *      1. Fallback manager caller address (non-padded)
- *      Based on <https://github.com/OpenZeppelin/openzeppelin-contracts/blob/f8cc8b844a9f92f63dc55aa581f7d643a1bc5ac1/contracts/metatx/ERC2771Context.sol>
+ * based on https://github.com/OpenZeppelin/openzeppelin-contracts/blob/f8cc8b844a9f92f63dc55aa581f7d643a1bc5ac1/contracts/metatx/ERC2771Context.sol
  * @author Richard Meissner - @rmeissner
  */
 abstract contract HandlerContext {
     /**
+     * @dev The storage slot used for storing the currently configured fallback handler address.
+     *      Precomputed value of: `keccak256("fallback_manager.handler.address")`.
+     */
+    bytes32 internal constant FALLBACK_HANDLER_STORAGE_SLOT = 0x6c9a6c4a39284e37ed1cf53d337577d14212a4870fb976a4366c693b939918d5;
+
+    /**
      * @notice A modifier that reverts if not called by a Safe as a fallback handler.
      * @dev Note that this modifier does a **best effort** attempt at not allowing calls that are
-     *      not as a fallback call, but it can still be tricked. It is suitable for use cases such as
+     *      not as a fallback call, but it still can be tricked. It is suitable for use cases such
      *      making a best effort attempt to disallow ERC-721 and ERC-1155 token transfers to the
      *      fallback handler contract.
      */
@@ -26,8 +30,8 @@ abstract contract HandlerContext {
     }
 
     /**
-     * @dev Implementation of the {onlySafeFallback} modifier that checks whether the current call is a fallback call from a
-     *      Safe, and that the contract is not called directly. Note that this is only a **best
+     * @dev Implementation of the {onlySafeFallback} modifier check that the current call is a Safe
+     *      fallback call, and the contract is not called directly. Note that this is only a **best
      *      effort** check and may generate false positives under certain conditions.
      */
     function _requireFallback() internal view {
@@ -38,8 +42,8 @@ abstract contract HandlerContext {
 
     /**
      * @notice Allows fetching the original caller address.
-     * @dev This is only reliable with a {FallbackManager} supporting this (e.g. Safe contract >=1.3.0).
-     *      When using this functionality, ensure that the linked _manager (aka msg.sender) supports this.
+     * @dev This is only reliable in combination with a FallbackManager that supports this (e.g. Safe contract >=1.3.0).
+     *      When using this functionality make sure that the linked _manager (aka msg.sender) supports this.
      *      This function does not rely on a trusted forwarder. Use the returned value only to
      *      check information against the calling manager.
      * @return sender Original caller address.
@@ -56,8 +60,8 @@ abstract contract HandlerContext {
     }
 
     /**
-     * @notice Returns the FallbackManager address.
-     * @return Fallback manager address.
+     * @notice Returns the FallbackManager address
+     * @return Fallback manager address
      */
     function _manager() internal view returns (address) {
         return msg.sender;

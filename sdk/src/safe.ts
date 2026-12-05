@@ -320,7 +320,7 @@ export type SafeInfo = {
   isPQ: boolean;
   /** On an earlier PQ deployment: a PQ Safe that moves to Safu with migrate(its keys, its threshold). */
   outdated: boolean;
-  /** On Safu: messages are signed off chain by the owners (stored approvals count for nothing). */
+  /** On Safu 2.0.1 and later: messages are signed off chain by the owners (stored approvals count for nothing). */
   offchainMessages: boolean;
   owners: { address: Address; publicKey?: Hex }[];
   threshold: number;
@@ -372,7 +372,7 @@ export async function getSafe(client: PublicClient, address: Address): Promise<S
     Promise.all(owners.map((o) => ownerPublicKey(client, o))),
   ]);
   return {
-    address, version, singleton, isPQ, outdated, offchainMessages: isPQ && !outdated,
+    address, version, singleton, isPQ, outdated, offchainMessages: isPQ && (earlierDeployment(singleton)?.offchainMessages ?? true),
     owners: owners.map((o, i) => (ownerKeys[i] ? { address: o, publicKey: ownerKeys[i] } : { address: o })),
     threshold: Number(threshold), nonce, modules: [...modules], guards: [...guards], moduleGuards: [...moduleGuards],
     fallbackHandler, balance,

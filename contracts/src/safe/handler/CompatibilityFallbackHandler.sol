@@ -3,14 +3,14 @@ pragma solidity >=0.7.0 <0.9.0;
 
 import {ISafe} from "./../interfaces/ISafe.sol";
 import {ISignatureValidator} from "./../interfaces/ISignatureValidator.sol";
-import {Enum} from "./../interfaces/Enum.sol";
+import {Enum} from "./../libraries/Enum.sol";
 import {TokenCallbackHandler} from "./TokenCallbackHandler.sol";
 
 /**
  * @title Compatibility Fallback Handler
  * @notice Provides compatibility between pre 1.3.0 and 1.3.0+ Safe smart account contracts.
- * @dev ⚠️⚠️⚠️ This contract is only intended to be used as a fallback handler for a {Safe}.
- *      Using it in other ways may cause undefined behaviour. ⚠️⚠️⚠️
+ * @dev ⚠️⚠️⚠️ This contract is only intended for being used as a fallback handler for a {Safe}.
+ *      Using it in other ways may cause undefined behavior. ⚠️⚠️⚠️
  * @author Richard Meissner - @rmeissner
  */
 contract CompatibilityFallbackHandler is TokenCallbackHandler, ISignatureValidator {
@@ -86,7 +86,7 @@ contract CompatibilityFallbackHandler is TokenCallbackHandler, ISignatureValidat
     }
 
     /**
-     * @dev Returns an array of the first 10 modules.
+     * @dev Returns array of first 10 modules.
      * @return Array of modules.
      */
     function getModules() external view returns (address[] memory) {
@@ -101,8 +101,8 @@ contract CompatibilityFallbackHandler is TokenCallbackHandler, ISignatureValidat
      * @dev Internally reverts execution to avoid side effects (making it effectively static).
      *      Catches the internal revert and returns encoded result as bytes.
      *      Inspired by <https://github.com/gnosis/util-contracts/blob/bb5fe5fb5df6d8400998094fb1b32a178a47c3a1/contracts/StorageAccessible.sol>.
-     *      ⚠️⚠️⚠️ This function assumes the caller is a Safe contract and is only intended to be used as a fallback handler for a {Safe}.
-     *      Using it in other ways may cause undefined behaviour. ⚠️⚠️⚠️
+     *      ⚠️⚠️⚠️ This function assumes the caller is a Safe contract is only intended for being used as a fallback handler for a {Safe}.
+     *      Using it in other ways may cause undefined behavior. ⚠️⚠️⚠️
      * @param targetContract Address of the contract containing the code to execute.
      * @param calldataPayload Calldata that should be sent to the target contract (encoded method name and arguments).
      */
@@ -136,7 +136,7 @@ contract CompatibilityFallbackHandler is TokenCallbackHandler, ISignatureValidat
                 0,
                 ptr,
                 calldatasize(),
-                // The `simulateAndRevert` call should always revert, and
+                // The `simulateAndRevert` call should always reverts, and
                 // instead encodes whether or not it was successful in the
                 // return data. The first 32-byte word of the return data
                 // contains the `success` value, and the second 32-byte word
@@ -172,7 +172,7 @@ contract CompatibilityFallbackHandler is TokenCallbackHandler, ISignatureValidat
             returndatacopy(response, 0x20, responseEncodedSize)
 
             if iszero(mload(0x00)) {
-                revert(add(response, 0x20), mload(response))
+                revert(add(response, 0x20), responseEncodedSize)
             }
         }
         /* solhint-enable no-inline-assembly */

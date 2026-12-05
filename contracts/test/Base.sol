@@ -2,12 +2,14 @@
 pragma solidity 0.8.39;
 
 import {Test, console} from "forge-std/Test.sol";
-import {Enum} from "../src/safe/interfaces/Enum.sol";
+import {Enum} from "../src/safe/libraries/Enum.sol";
 import {Safe} from "../src/safe/Safe.sol";
 import {SafeProxyFactory} from "../src/safe/proxies/SafeProxyFactory.sol";
 import {CompatibilityFallbackHandler} from "../src/safe/handler/CompatibilityFallbackHandler.sol";
 import {MultiSendCallOnly} from "../src/safe/libraries/MultiSendCallOnly.sol";
-import {GUARD_STORAGE_SLOT, MODULE_GUARD_STORAGE_SLOT, FALLBACK_HANDLER_STORAGE_SLOT} from "../src/safe/libraries/SafeStorage.sol";
+bytes32 constant FALLBACK_HANDLER_STORAGE_SLOT = 0x6c9a6c4a39284e37ed1cf53d337577d14212a4870fb976a4366c693b939918d5;
+bytes32 constant GUARD_STORAGE_SLOT = 0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8;
+bytes32 constant MODULE_GUARD_STORAGE_SLOT = 0xb104e0b93118902c651344349b610029d694cfdec91c589c91ebafbcd0289947;
 import {Safu} from "../src/Safu.sol";
 import {SafuMigration} from "../src/SafuMigration.sol";
 import {SphincsOwnerFactory} from "../src/SphincsOwnerFactory.sol";
@@ -274,7 +276,7 @@ abstract contract Base is Test {
         assertEq(singletonOf(safe), address(singleton), "singleton");
         assertOwners(safe, keys);
         assertEq(pq.getThreshold(), threshold, "threshold");
-        assertEq(pq.VERSION(), "2.0.1", "version");
+        assertEq(pq.VERSION(), "2.0.2", "version");
         assertEq(address(uint160(uint256(vm.load(safe, FALLBACK_HANDLER_STORAGE_SLOT)))), address(handler), "handler");
         if (legacyCleared) {
             (address[] memory modules, ) = pq.getModulesPaginated(address(1), 10);

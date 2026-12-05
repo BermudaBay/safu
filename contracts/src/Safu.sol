@@ -2,7 +2,7 @@
 pragma solidity 0.8.39;
 
 import {Safe} from "./safe/Safe.sol";
-import {Enum} from "./safe/interfaces/Enum.sol";
+import {Enum} from "./safe/libraries/Enum.sol";
 import {SphincsOwnerFactory} from "./SphincsOwnerFactory.sol";
 
 /**
@@ -25,7 +25,7 @@ contract Safu is Safe {
      *         SafuMigration.migrate.
      */
     function VERSION() public pure virtual override returns (string memory) {
-        return "2.0.1";
+        return "2.0.2";
     }
 
     /**

@@ -11,6 +11,8 @@ contract UpgradeTest is Base {
     address internal constant MIGRATION_150 = 0x1d05671880b35a9dc84a6fC7a3eD068A3Ef7108A;
     address internal constant SAFU_200 = 0x0c7B3613fF8Db23e0dDf72f88c57D32F0aDb7446;
     address internal constant MIGRATION_200 = 0x82728012066881F43D3a2baD1F7CCB65b5D9C12D;
+    address internal constant SAFU_201 = 0xb1a7D2b99Bf3dfBAa15c2E754006DCb378920F95;
+    address internal constant MIGRATION_201 = 0xD7854177F817d6D069B283a0Ff710703a99eE34F;
 
     function setUp() public {
         vm.skip(SAFE_PQ_150.code.length == 0 || SAFU_200.code.length == 0, "earlier deployments not on this chain");
@@ -25,6 +27,11 @@ contract UpgradeTest is Base {
         upgrade(SAFU_200, MIGRATION_200, "2.0.0");
     }
 
+    function test_upgradeFromDeployedSafu201() public {
+        vm.skip(SAFU_201.code.length == 0, "Safu 2.0.1 not on this chain");
+        upgrade(SAFU_201, MIGRATION_201, "2.0.1");
+    }
+
     /// A Safe created on a deployed earlier singleton moves to the current Safu by migrate with its own keys and threshold.
     function upgrade(address previous, address previousMigration, string memory version) internal {
         assertEq(Safe(payable(previous)).VERSION(), version);
@@ -37,7 +44,7 @@ contract UpgradeTest is Base {
         bytes memory data = abi.encodeCall(SafuMigration.migrate, (publicKeys(list(0, 1)), 2));
         assertTrue(executePQ(safe, list(0, 1), address(migration), 0, data, DELEGATECALL));
         assertMigrated(safe, list(0, 1), 2, true);
-        assertEq(Safe(payable(safe)).VERSION(), "2.0.1");
+        assertEq(Safe(payable(safe)).VERSION(), "2.0.2");
         assertTrue(executePQ(safe, list(1, 0), RECIPIENT, 1, "", CALL), "PQ owners still sign");
     }
 }

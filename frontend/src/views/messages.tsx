@@ -1,4 +1,4 @@
-import { decodeSafeTx, deployments, isMessageSigned, messageHash, packPqSignatures, safeTxFromJson, safuVersion, type QueuedTx, type SafeMessage } from '@safu/sdk';
+import { decodeSafeTx, deployments, isMessageSigned, messageHash, packPqSignatures, safeTxFromJson, type QueuedTx, type SafeMessage } from '@safu/sdk';
 import { ChevronDown, PenLine, Plus } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { Hex } from 'viem';
@@ -90,7 +90,7 @@ export function Messages() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-body">
           {info.offchainMessages
-            ? `On Safu ${safuVersion} the owners sign messages off chain: apps check the signature with the Safe (EIP-1271).`
+            ? 'The owners sign messages off chain: apps check the signature with the Safe (EIP-1271).'
             : 'The Safe signs a message with a transaction its owners approve; apps verify it on chain.'}
         </p>
         {info.isPQ && <Button size="sm" onClick={() => navigate(`/safe/${address}/new/message`)}><Plus />Sign message</Button>}

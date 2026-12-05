@@ -15,8 +15,10 @@ export type Shell = 'web' | 'compact';
 /** `tokens`: the user's token addresses per chain id (metadata is always read on chain). */
 export type Settings = { backendUrl?: string; rpc: Record<string, string>; tokens?: Record<string, Address[]> };
 
-/** The chains the app offers: Ethereum returns once Safu 2.0.1 is deployed there. */
+/** The chains the app offers. */
 export const CHAINS = chains.filter((c) => c.id === 100);
+/** Listed in the chain selector, disabled: Ethereum until Safu 2.0.2 is deployed there. */
+export const SOON = chains.filter((c) => c.id === 1);
 
 type AppState = {
   platform: Platform;

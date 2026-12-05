@@ -2,7 +2,7 @@ import { ArrowLeftRight, Blocks, BookUser, Check, ChevronDown, Coins, House, Plu
 import { createContext, useContext, useLayoutEffect, useRef } from 'react';
 import { getAddress, type Address } from 'viem';
 import { Link, useLocation } from 'wouter';
-import { CHAINS, useApp, useSafe, useSafeOptional } from '../lib/state.tsx';
+import { CHAINS, SOON, useApp, useSafe, useSafeOptional } from '../lib/state.tsx';
 import { amount, cn, sameHex, usd } from '../lib/utils.ts';
 import { Hint, type Target } from '../ui/guide.tsx';
 import { AddressText, Blockie, Button, Chip, Menu, menuItem, ShellCtx, ThemeToggle, Wordmark } from '../ui/kit.tsx';
@@ -94,12 +94,22 @@ export function ChainSelect({ className }: { className?: string }) {
       buttonClassName="flex h-8 w-full min-w-0 items-center gap-1.5 rounded-full bg-surface-soft pl-3 pr-2.5 text-xs font-semibold text-ink outline-none transition-colors hover:bg-surface-pressed focus-visible:ring-2 focus-visible:ring-ink"
       trigger={<><span className="truncate">{app.chain.name}</span><ChevronDown aria-hidden className="ml-auto size-3.5 shrink-0 text-mute" /></>}
     >
-      {(close) => CHAINS.map((c) => (
-        <button key={c.id} type="button" className={menuItem} onClick={() => { close(); app.setChainId(c.id); }}>
-          {c.name}
-          {c.id === app.chainId && <Check className="ml-auto size-4" />}
-        </button>
-      ))}
+      {(close) => (
+        <>
+          {CHAINS.map((c) => (
+            <button key={c.id} type="button" className={menuItem} onClick={() => { close(); app.setChainId(c.id); }}>
+              {c.name}
+              {c.id === app.chainId && <Check className="ml-auto size-4" />}
+            </button>
+          ))}
+          {SOON.map((c) => (
+            <button key={c.id} type="button" disabled className={cn(menuItem, 'cursor-not-allowed text-mute hover:bg-transparent')}>
+              {c.name}
+              <span className="ml-auto text-xs">Soon</span>
+            </button>
+          ))}
+        </>
+      )}
     </Menu>
   );
 }

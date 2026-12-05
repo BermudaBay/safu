@@ -5,8 +5,7 @@ import {GuardList} from "./../common/GuardList.sol";
 import {SelfAuthorized} from "./../common/SelfAuthorized.sol";
 import {IERC165} from "./../interfaces/IERC165.sol";
 import {IModuleManager} from "./../interfaces/IModuleManager.sol";
-import {Enum} from "./../interfaces/Enum.sol";
-import {MODULE_GUARD_STORAGE_SLOT} from "./../libraries/SafeStorage.sol";
+import {Enum} from "./../libraries/Enum.sol";
 import {Executor} from "./Executor.sol";
 
 /**
@@ -19,9 +18,9 @@ interface IModuleGuard is IERC165 {
      * @param to The address to which the transaction is intended.
      * @param value The value of the transaction in Wei.
      * @param data The transaction data.
-     * @param operation Operation type (0 for `CALL`, 1 for `DELEGATECALL`) of the module transaction.
+     * @param operation The type of operation of the module transaction.
      * @param module The module involved in the transaction.
-     * @return moduleTxHash A guard-specific module transaction hash. This value is passed to the matching {checkAfterModuleExecution} call.
+     * @return moduleTxHash The hash of the module transaction.
      */
     function checkModuleTransaction(
         address to,
@@ -34,19 +33,13 @@ interface IModuleGuard is IERC165 {
     /**
      * @notice Checks after execution of module transaction.
      * @dev The function needs to implement a check after the execution of the module transaction.
-     * @param txHash The guard-specific module transaction hash returned from the matching {checkModuleTransaction} call.
+     * @param txHash The hash of the module transaction.
      * @param success The status of the module transaction execution.
      */
     function checkAfterModuleExecution(bytes32 txHash, bool success) external;
 }
 
-/**
- * @title Base Module Guard
- */
 abstract contract BaseModuleGuard is IModuleGuard {
-    /**
-     * @inheritdoc IERC165
-     */
     function supportsInterface(bytes4 interfaceId) external view virtual override returns (bool) {
         return
             interfaceId == type(IModuleGuard).interfaceId || // 0x58401ed8
@@ -55,33 +48,28 @@ abstract contract BaseModuleGuard is IModuleGuard {
 }
 
 /**
- * @title Module Manager
- * @notice A contract managing Safe modules.
- * @dev Modules are extensions with unlimited access to a Safe that can be added to a Safe by its owners.
- *      ⚠️⚠️⚠️ WARNING: Modules are a security risk since they can execute arbitrary transactions,
- *      so only trusted and audited modules should be added to a Safe. A malicious module can
- *      completely take over a Safe. ⚠️⚠️⚠️
+ * @title Module Manager - A contract managing Safe modules
+ * @notice Modules are extensions with unlimited access to a Safe that can be added to a Safe by its owners.
+ *         ⚠️ WARNING: Modules are a security risk since they can execute arbitrary transactions,
+ *         so only trusted and audited modules should be added to a Safe. A malicious module can
+ *         completely takeover a Safe.
  * @author Stefan George - @Georgi87
  * @author Richard Meissner - @rmeissner
  */
 abstract contract ModuleManager is SelfAuthorized, GuardList, Executor, IModuleManager {
-    /**
-     * @dev The sentinel module value in the {modules} linked list.
-     *      `SENTINEL_MODULES` is used to traverse {modules}, such that:
-     *      1. `modules[SENTINEL_MODULES]` contains the first module
-     *      2. `modules[last_module]` points back to `SENTINEL_MODULES`
-     */
+    // SENTINEL_MODULES is used to traverse `modules`, so that:
+    //      1. `modules[SENTINEL_MODULES]` contains the first module
+    //      2. `modules[last_module]` points back to SENTINEL_MODULES
     address internal constant SENTINEL_MODULES = address(0x1);
 
-    /**
-     * @dev The linked list of modules, where `modules[module]` points to the next in the list.
-     *      A mapping is used to allow for `O(1)` inclusion checks.
-     */
+    // keccak256("module_manager.module_guard.address")
+    bytes32 internal constant MODULE_GUARD_STORAGE_SLOT = 0xb104e0b93118902c651344349b610029d694cfdec91c589c91ebafbcd0289947;
+
     mapping(address => address) internal modules;
 
     /**
      * @notice Setup function sets the initial storage of the contract.
-     *         Optionally executes a delegate call to another contract to set up the modules.
+     *         Optionally executes a delegate call to another contract to setup the modules.
      * @param to Optional destination address of the call to execute.
      * @param data Optional data of call to execute.
      */
@@ -154,7 +142,7 @@ abstract contract ModuleManager is SelfAuthorized, GuardList, Executor, IModuleM
      * @inheritdoc IModuleManager
      */
     function disableModule(address prevModule, address module) public override authorized {
-        // Validate module address and check that it corresponds to a module index.
+        // Validate module address and check that it corresponds to module index.
         if (module == address(0) || module == SENTINEL_MODULES) revertWithError("GS101");
         if (modules[prevModule] != module) revertWithError("GS103");
         modules[prevModule] = modules[module];
@@ -190,15 +178,14 @@ abstract contract ModuleManager is SelfAuthorized, GuardList, Executor, IModuleM
         /* solhint-disable no-inline-assembly */
         /// @solidity memory-safe-assembly
         assembly {
-            // Load free memory location.
+            // Load free memory location
             returnData := mload(0x40)
             // We allocate memory for the return data by setting the free memory location to
-            // current free memory location plus the return data size with an additional 32
-            // bytes for storing the length of the return data.
+            // current free memory location + data size + 32 bytes for data size value
             mstore(0x40, add(returnData, add(returndatasize(), 0x20)))
-            // Store the size.
+            // Store the size
             mstore(returnData, returndatasize())
-            // Store the data.
+            // Store the data
             returndatacopy(add(returnData, 0x20), 0, returndatasize())
         }
         /* solhint-enable no-inline-assembly */
@@ -218,10 +205,10 @@ abstract contract ModuleManager is SelfAuthorized, GuardList, Executor, IModuleM
     function getModulesPaginated(address start, uint256 pageSize) external view override returns (address[] memory array, address next) {
         if (start != SENTINEL_MODULES && !isModuleEnabled(start)) revertWithError("GS105");
         if (pageSize == 0) revertWithError("GS106");
-        // Init array with max page size.
+        // Init array with max page size
         array = new address[](pageSize);
 
-        // Populate return array.
+        // Populate return array
         uint256 moduleCount = 0;
         next = modules[start];
         while (next != address(0) && next != SENTINEL_MODULES && moduleCount < pageSize) {
@@ -230,16 +217,18 @@ abstract contract ModuleManager is SelfAuthorized, GuardList, Executor, IModuleM
             ++moduleCount;
         }
 
-        // Because of the argument validation, we can assume that the loop will always iterate over the valid module list values
-        // and the `next` variable will either be an enabled module or a sentinel address (signalling the end).
-        //
-        // If we haven't reached the end inside the loop, we need to set the next pointer to the last element of the modules array
-        // because the `next` variable (which is a module by itself) acting as a pointer to the start of the next page is neither
-        // included to the current page, nor will it be included in the next one if you pass it as a start.
+        /**
+          Because of the argument validation, we can assume that the loop will always iterate over the valid module list values
+          and the `next` variable will either be an enabled module or a sentinel address (signalling the end). 
+          
+          If we haven't reached the end inside the loop, we need to set the next pointer to the last element of the modules array
+          because the `next` variable (which is a module by itself) acting as a pointer to the start of the next page is neither 
+          included to the current page, nor will it be included in the next one if you pass it as a start.
+        */
         if (next != SENTINEL_MODULES) {
             next = array[moduleCount - 1];
         }
-        // Set the correct size of the returned array.
+        // Set the correct size of the returned array
         /* solhint-disable no-inline-assembly */
         /// @solidity memory-safe-assembly
         assembly {
@@ -249,10 +238,10 @@ abstract contract ModuleManager is SelfAuthorized, GuardList, Executor, IModuleM
     }
 
     /**
-     * @notice Returns true if `account` appears to be a contract.
+     * @notice Returns true if `account` is a contract.
      * @dev This function will return false if invoked during the constructor of a contract,
      *      as the code is not created until after the constructor finishes.
-     * @param account The address being queried.
+     * @param account The address being queried
      */
     function isContract(address account) internal view returns (bool) {
         uint256 size;
@@ -283,7 +272,7 @@ abstract contract ModuleManager is SelfAuthorized, GuardList, Executor, IModuleM
     /**
      * @notice A hook that gets called before execution of {execTransactionFromModule*} methods.
      * @param to Destination address of module transaction.
-     * @param value Native token value of module transaction.
+     * @param value Ether value of module transaction.
      * @param data Data payload of module transaction.
      * @param operation Operation type of module transaction.
      */

@@ -26,7 +26,7 @@ contract MigrationTest is Base {
         assertOwners(address(safe), list(2, 0, 1));
         assertEq(safe.getThreshold(), 2);
         assertEq(singletonOf(address(safe)), address(singleton));
-        assertEq(safe.VERSION(), "2.0.1");
+        assertEq(safe.VERSION(), "2.0.2");
     }
 
     function test_createSafe_requiresTheOwnersKeys() public {
@@ -60,11 +60,19 @@ contract MigrationTest is Base {
 
     /// A Safe on Safu 2.0.0 moves to the current Safu the same way.
     function test_migrate_fromSafu200() public {
-        Safu200 previous = new Safu200(address(factory));
+        migrateFromEarlierSafu(new Safu200(address(factory)), "2.0.0");
+    }
+
+    /// A Safe on Safu 2.0.1 moves to the current Safu the same way.
+    function test_migrate_fromSafu201() public {
+        migrateFromEarlierSafu(new Safu201(address(factory)), "2.0.1");
+    }
+
+    function migrateFromEarlierSafu(Safu previous, string memory version) internal {
         address[] memory owners = new address[](2);
         (owners[0], owners[1]) = (ownerOf(0), ownerOf(1));
         address safe = createProxy(address(previous), owners, 2, address(migration), abi.encodeCall(SafuMigration.deployOwners, (publicKeys(list(0, 1)))));
-        assertEq(Safe(payable(safe)).VERSION(), "2.0.0");
+        assertEq(Safe(payable(safe)).VERSION(), version);
 
         assertTrue(executePQ(safe, list(0, 1), address(migration), 0, migrateData(list(0, 1), 2), DELEGATECALL));
         assertMigrated(safe, list(0, 1), 2, true);
@@ -152,5 +160,14 @@ contract Safu200 is Safu {
 
     function VERSION() public pure override returns (string memory) {
         return "2.0.0";
+    }
+}
+
+/// Safu 2.0.1 (0xb1a7D2b99Bf3dfBAa15c2E754006DCb378920F95): reports 2.0.1.
+contract Safu201 is Safu {
+    constructor(address factory) Safu(factory) {}
+
+    function VERSION() public pure override returns (string memory) {
+        return "2.0.1";
     }
 }

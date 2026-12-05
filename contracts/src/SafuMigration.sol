@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-only
 pragma solidity 0.8.39;
 
-import {SafeStorage, GUARD_STORAGE_SLOT, MODULE_GUARD_STORAGE_SLOT} from "./safe/libraries/SafeStorage.sol";
+import {SafeStorage} from "./safe/libraries/SafeStorage.sol";
 import {Safu} from "./Safu.sol";
 import {SphincsOwnerFactory} from "./SphincsOwnerFactory.sol";
 
@@ -24,13 +24,16 @@ interface IMigratingSafe {
 
 /**
  * @title SafuMigration
- * @notice DELEGATECALL-only. `migrate` switches a Safe 1.3.0 / 1.4.1 / 1.5.0 or Safu 2.0.0 proxy (L1 or L2 singleton) in place
+ * @notice DELEGATECALL-only. `migrate` switches a Safe 1.3.0 / 1.4.1 / 1.5.0 or Safu 2.0.0 / 2.0.1 proxy (L1 or L2 singleton) in place
  *         to Safu, or edits the owners of a Safu. `deployOwners` is the `setup` hook of new Safu Safes.
  * @dev Only for the standard proxy that keeps the singleton in slot 0. Owner, module and handler changes are self-calls
  *      (`msg.sender == address(this)`), so they run the current singleton's checks and emit its events.
  */
 contract SafuMigration is SafeStorage {
     address internal constant SENTINEL = address(0x1);
+    // keccak256("guard_manager.guard.address") and keccak256("module_manager.module_guard.address"), as in Safe.
+    bytes32 internal constant GUARD_STORAGE_SLOT = 0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8;
+    bytes32 internal constant MODULE_GUARD_STORAGE_SLOT = 0xb104e0b93118902c651344349b610029d694cfdec91c589c91ebafbcd0289947;
 
     address public immutable SELF;
     address public immutable SAFU;
@@ -63,7 +66,7 @@ contract SafuMigration is SafeStorage {
             bytes32 version = keccak256(bytes(safe.VERSION()));
             require(
                 version == keccak256("1.3.0") || version == keccak256("1.4.1") || version == keccak256("1.5.0")
-                    || version == keccak256("2.0.0"),
+                    || version == keccak256("2.0.0") || version == keccak256("2.0.1"),
                 "Unsupported Safe version"
             );
         }

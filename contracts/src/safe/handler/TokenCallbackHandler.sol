@@ -17,14 +17,16 @@ import {HandlerContext} from "./HandlerContext.sol";
  */
 contract TokenCallbackHandler is HandlerContext, ERC1155TokenReceiver, ERC777TokensRecipient, ERC721TokenReceiver, IERC165 {
     /**
-     * @inheritdoc ERC1155TokenReceiver
+     * @notice Handles ERC-1155 Token callback.
+     * @return Standardized onERC1155Received return value.
      */
     function onERC1155Received(address, address, uint256, uint256, bytes calldata) external view override onlyFallback returns (bytes4) {
         return 0xf23a6e61;
     }
 
     /**
-     * @inheritdoc ERC1155TokenReceiver
+     * @notice Handles ERC-1155 Token batch callback.
+     * @return Standardized onERC1155BatchReceived return value.
      */
     function onERC1155BatchReceived(
         address,
@@ -37,25 +39,28 @@ contract TokenCallbackHandler is HandlerContext, ERC1155TokenReceiver, ERC777Tok
     }
 
     /**
-     * @inheritdoc ERC721TokenReceiver
+     * @notice Handles ERC-721 Token callback.
+     * @return Standardized onERC721Received return value.
      */
     function onERC721Received(address, address, uint256, bytes calldata) external view override onlyFallback returns (bytes4) {
         return 0x150b7a02;
     }
 
     /**
-     * @inheritdoc ERC777TokensRecipient
+     * @notice Handles ERC-777 Token callback.
      * @dev Account that wishes to receive the tokens also needs to register the implementer (this contract) via the ERC-1820 interface registry.
-     *      From the standard: "This is done by calling the setInterfaceImplementer function on the ERC-1820 registry with the recipient address as
-     *      the address, the keccak256 hash of ERC777TokensRecipient (0xb281fc8c12954d22544db45de3159a39272895b169a852b314f9cc762e44c53b) as the
-     *      interface hash, and the address of the contract implementing the ERC777TokensRecipient as the implementer."
+     *      From the standard: "This is done by calling the setInterfaceImplementer function on the ERC-1820 registry with the holder address as
+     *      the address, the keccak256 hash of ERC777TokensSender (0x29ddb589b1fb5fc7cf394961c1adf5f8c6454761adf795e67fe149f658abe895) as the
+     *      interface hash, and the address of the contract implementing the ERC777TokensSender as the implementer."
      */
     function tokensReceived(address, address, address, uint256, bytes calldata, bytes calldata) external pure override {
         // We implement this for completeness, doesn't really have any value
     }
 
     /**
-     * @inheritdoc IERC165
+     * @notice Implements ERC-165 interface support for ERC1155TokenReceiver, ERC721TokenReceiver and IERC165.
+     * @param interfaceId Id of the interface.
+     * @return if the interface is supported.
      */
     function supportsInterface(bytes4 interfaceId) external view virtual override returns (bool) {
         return

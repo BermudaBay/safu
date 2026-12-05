@@ -7,10 +7,6 @@ pragma solidity >=0.7.0 <0.9.0;
  * @author @safe-global/safe-protocol
  */
 interface IGuardManager {
-    /**
-     * @notice Transaction guards changed.
-     * @param guards The new transaction guards, in the order they run their pre-execution checks.
-     */
     event ChangedGuards(address[] guards);
 
     /**

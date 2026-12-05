@@ -4,8 +4,7 @@ pragma solidity >=0.7.0 <0.9.0;
 import {INativeCurrencyPaymentFallback} from "./../interfaces/INativeCurrencyPaymentFallback.sol";
 
 /**
- * @title Native Currency Payment Fallback
- * @notice A contract that has a fallback to accept native token payments.
+ * @title NativeCurrencyPaymentFallback - A contract that has a fallback to accept native currency payments.
  * @author Richard Meissner - @rmeissner
  */
 abstract contract NativeCurrencyPaymentFallback is INativeCurrencyPaymentFallback {
