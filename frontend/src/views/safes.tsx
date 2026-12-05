@@ -2,10 +2,10 @@ import { buildCreateSafe, deploymentStatus, getSafe, isPQSingleton, keyOwners, s
 import { Plus, Rocket, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { getAddress, isAddress, slice, type Address } from 'viem';
+import { getAddress, isAddress, slice, type Address, type Hex } from 'viem';
 import { Link, useLocation } from 'wouter';
 import { useApp, useLoad } from '../lib/state.tsx';
-import { cn, errMsg, sameHex } from '../lib/utils.ts';
+import { amount, amountUp, cn, errMsg, sameHex } from '../lib/utils.ts';
 import { GuidePanel, Hint, type StepId } from '../ui/guide.tsx';
 import { AddressText, Blockie, Button, Card, Chip, Field, Grid, Input, Notice } from '../ui/kit.tsx';
 import { Keys } from './keys.tsx';
@@ -38,10 +38,9 @@ export function DeployNotice() {
     setBusy(true);
     try {
       const { payloads } = await import('@safu/sdk/payloads');
-      const { address, wc } = await app.walletClient();
       for (const p of payloads) {
         if (p.official || !missing.has(p.name)) continue;
-        const hash = await wc.sendTransaction({ account: address, chain: wc.chain, to: p.to, data: p.data });
+        const hash = await walletSend(app, p.to, p.data);
         await app.confirm(hash);
         toast(`${p.name} deployed`);
       }
@@ -187,8 +186,7 @@ export function Create() {
     try {
       const publicKeys = await checkKeys(keys, app.unproven);
       const { to, data, safe } = buildCreateSafe({ publicKeys, threshold: Math.min(threshold, publicKeys.length) });
-      const { address, wc } = await app.walletClient();
-      const hash = await wc.sendTransaction({ account: address, chain: wc.chain, to, data });
+      const hash = await walletSend(app, to, data);
       await app.confirm(hash);
       const code = await app.client.getCode({ address: safe });
       if (!code || code === '0x') throw new Error('Safe not found after creation');
@@ -217,4 +215,21 @@ export function Create() {
       </Grid>
     </div>
   );
+}
+
+/**
+ * Sends from the wallet with gas estimated on the app's RPC first: a revert or too little for gas reads as itself, not as
+ * the wallet's generic error, and the wallet need not estimate on its own node.
+ */
+async function walletSend(app: ReturnType<typeof useApp>, to: Address, data: Hex): Promise<Hex> {
+  const { address, wc } = await app.walletClient();
+  const [gas, price, balance] = await Promise.all([
+    app.client.estimateGas({ account: address, to, data }),
+    app.client.estimateFeesPerGas().then((f) => f.maxFeePerGas, () => app.client.getGasPrice()),
+    app.client.getBalance({ address }),
+  ]);
+  const limit = (gas * 6n) / 5n;
+  const { symbol } = app.chain.nativeCurrency;
+  if (balance < limit * price) throw new Error(`Your wallet needs about ${amountUp(limit * price)} ${symbol} for gas and holds ${amount(balance)} ${symbol}`);
+  return wc.sendTransaction({ account: address, chain: wc.chain, to, data, gas: limit });
 }

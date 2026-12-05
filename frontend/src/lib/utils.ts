@@ -1,6 +1,8 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { BaseError, formatUnits, getAddress, isAddress, type Hex } from 'viem';
+import {
+  BaseError, formatUnits, getAddress, InternalRpcError, InvalidInputRpcError, isAddress, TransactionRejectedRpcError, UnknownRpcError, type Hex,
+} from 'viem';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -57,11 +59,27 @@ export function visualAmount(v: bigint, decimals = 18): string {
 }
 
 export function errMsg(e: unknown): string {
-  if (e instanceof BaseError) return e.shortMessage;
+  if (e instanceof BaseError) {
+    const generic = e.walk((x) => x instanceof InternalRpcError || x instanceof InvalidInputRpcError || x instanceof TransactionRejectedRpcError || x instanceof UnknownRpcError);
+    // Only while nothing more specific (a revert, too little for gas) has replaced the generic message.
+    const reason = generic instanceof BaseError && generic.shortMessage === e.shortMessage ? rpcReason(generic.cause) : undefined;
+    return reason ? `${e.shortMessage} ${reason}` : e.shortMessage;
+  }
   if (e instanceof Error) return e.message;
   // Wallets reject with plain { code, message } objects (EIP-1193).
   if (e && typeof e === 'object' && typeof (e as { message?: unknown }).message === 'string') return (e as { message: string }).message;
   return String(e);
+}
+
+/** A wallet's or node's own words under a generic RPC error ("Internal JSON-RPC error"); MetaMask nests them in data. */
+function rpcReason(cause: unknown): string | undefined {
+  type Nested = { message?: unknown; details?: unknown; data?: { message?: unknown; cause?: { message?: unknown }; originalError?: { message?: unknown } } };
+  const c = cause as Nested | undefined;
+  for (const m of [c?.data?.message, c?.data?.originalError?.message, c?.data?.cause?.message, cause instanceof BaseError ? c?.details : c?.message]) {
+    const s = typeof m === 'string' ? m.trim() : '';
+    if (s && !/^internal (json-rpc )?error\.?$/i.test(s)) return s.length > 240 ? `${s.slice(0, 240)}…` : s;
+  }
+  return undefined;
 }
 
 /** The chain id an RPC URL answers with. */
