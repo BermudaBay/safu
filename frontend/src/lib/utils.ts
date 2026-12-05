@@ -23,6 +23,13 @@ export const sameHex = (a?: string, b?: string) => !!a && !!b && a.toLowerCase()
 
 export const isKey = (k: string): k is Hex => /^0x[0-9a-fA-F]{64}$/.test(k);
 
+/** A USD value (8 decimals, as PRICE_DECIMALS) as Safe{Wallet} shows it: $1,234.56, or < $0.01 for dust. */
+export function usd(v: bigint, decimals = 8): string {
+  const n = Number(v) / 10 ** decimals;
+  if (n > 0 && n < 0.01) return '< $0.01';
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n);
+}
+
 export function amount(v: bigint, decimals = 18, max = 6): string {
   const [i, f = ''] = formatUnits(v, decimals).split('.');
   const frac = f.slice(0, max).replace(/0+$/, '');

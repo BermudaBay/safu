@@ -8,9 +8,9 @@ import { useLocation } from 'wouter';
 import { useApp, useLoad, useSafeOptional, verifiedRegistrations } from '../lib/state.tsx';
 import { cn, sameHex } from '../lib/utils.ts';
 import type { Route } from '../shells/parts.tsx';
-import { Button, Card, Segmented, ShellCtx } from './kit.tsx';
+import { Button, Card, Segmented } from './kit.tsx';
 
-export type Target = 'key-connect' | 'wallet' | 'create-submit' | 'nav-migrate' | 'register' | 'propose' | 'nav-queue' | 'sign' | 'execute';
+export type Target = 'key-connect' | 'wallet' | 'create-submit' | 'register' | 'propose' | 'nav-queue' | 'sign' | 'execute';
 export type StepId = 'key' | 'wallet' | 'open' | 'create' | 'register' | 'propose' | 'sign' | 'execute';
 type Track = 'migrate' | 'create';
 type Step = { id: StepId; label: string; done: boolean; hint: string; go?: string };
@@ -21,8 +21,6 @@ type Guide = {
   current?: Step & { target?: Target };
   /** safeTxHash of the queued migration, if any. */
   migration?: Hex;
-  /** This page shows the guide card. */
-  card: boolean;
   hidden: boolean;
   setHidden(h: boolean): void;
   reload(): void;
@@ -55,10 +53,9 @@ export function GuideProvider({ route, children }: { route: Route; children: Rea
   // Pages showing the guide card: it carries the key, wallet, open and create actions and points to the rest.
   const card = v === 'safes' || v === 'dashboard' || v === 'migrate';
   const at = (pages: Route['view'][], inPage: Target, nav?: Target) => (pages.includes(v) ? inPage : card ? undefined : nav);
-  // The upgrade has one way in, the Safe card's Upgrade to PQAI. On the web it is always in view, so the steps point
-  // there from every page, the guide card's too, rather than offering a Go of their own.
-  const web = useContext(ShellCtx) === 'web';
-  const toMigrate = (inPage: Target) => (v === 'migrate' ? inPage : web || !card ? 'nav-migrate' : undefined);
+  // The upgrade is entered from the guide card's Continue (Home) or Settings → Setup; its steps point at controls only
+  // on its own page.
+  const toMigrate = (inPage: Target) => (v === 'migrate' ? inPage : undefined);
   const wallet = app.wallet.address;
   const owner = !!wallet && !!info && info.owners.some((o) => sameHex(o.address, wallet));
   const track: Track = route.safe ? 'migrate' : trackPick;
@@ -104,7 +101,7 @@ export function GuideProvider({ route, children }: { route: Route; children: Rea
   const next = plan.find((s) => !s.done);
   const active = !(route.safe && info?.isPQ);
   const value: Guide = {
-    track, setTrack, card, hidden, setHidden, reload: regs.reload, migration: mig?.safeTxHash,
+    track, setTrack, hidden, setHidden, reload: regs.reload, migration: mig?.safeTxHash,
     steps: plan,
     current: active ? next : undefined,
   };
@@ -215,12 +212,8 @@ export function GuidePanel({ chooser, actions = {} }: { chooser?: boolean; actio
   if (!g || !g.current) return null;
   const current = g.current;
   const step = g.steps.find((s) => s.id === picked && actions[s.id]) ?? current;
-  // The upgrade goes on in the Safe card's button, which the guide rings.
-  const sidebar = step === current && current.target === 'nav-migrate'
-    ? <p className="text-sm text-body">Continue with <span className="font-semibold text-ink">Upgrade to PQAI</span> in the sidebar.</p>
-    : undefined;
   // No Go when the step's control is on this page (it carries the hint).
-  const action = actions[step.id] ?? sidebar ?? (step.go && step.go !== location && !(step === current && current.target) && (
+  const action = actions[step.id] ?? (step.go && step.go !== location && !(step === current && current.target) && (
     <Button variant="secondary" className="self-start" onClick={() => navigate(step.go!)}>Continue<ArrowRight /></Button>
   ));
   const toggle = (
@@ -228,7 +221,8 @@ export function GuidePanel({ chooser, actions = {} }: { chooser?: boolean; actio
       {g.hidden ? 'Show steps' : 'Hide steps'}
     </button>
   );
-  if (g.hidden && !chooser && !actions[current.id]) return <div className="flex justify-end">{toggle}</div>;
+  // Hidden steps keep the way on (an action here, or Continue to the step's page), so the upgrade stays reachable from Home.
+  if (g.hidden && !chooser && !action) return <div className="flex justify-end">{toggle}</div>;
   return (
     <Card
       className="@container/strip gap-6"

@@ -10,18 +10,19 @@ import { useCustomTokens } from './assets.tsx';
 import { Review, validSigs } from './tx.tsx';
 
 /** A dapp that speaks the Safe Apps SDK; `chains`: where it runs. */
-export type SafeApp = { name: string; url: string; description: string; chains: number[] };
+/** `icon`: the app's own logo, bundled under /apps/ (same origin: no request to the app's site until it is opened). */
+export type SafeApp = { name: string; url: string; description: string; chains: number[]; icon?: string };
 
 export const APPS: SafeApp[] = [
-  { name: 'Transaction Builder', url: 'https://apps-portal.safe.global/tx-builder', description: 'Compose batches of contract calls from an ABI.', chains: [1, 100] },
-  { name: 'CSV Airdrop', url: 'https://apps-portal.safe.global/csv', description: 'Send many token transfers from one CSV file.', chains: [1, 100] },
-  { name: 'CoW Swap', url: 'https://swap.cow.fi/', description: 'Swap tokens with MEV protection.', chains: [1, 100] },
-  { name: 'Uniswap', url: 'https://app.uniswap.org/', description: 'Swap tokens and provide liquidity.', chains: [1] },
-  { name: 'Aave', url: 'https://app.aave.com/', description: 'Lend and borrow assets.', chains: [1, 100] },
-  { name: 'Spark', url: 'https://app.spark.fi/', description: 'Savings and lending.', chains: [1, 100] },
-  { name: 'Lido', url: 'https://stake.lido.fi/', description: 'Stake ETH.', chains: [1] },
-  { name: 'ENS', url: 'https://app.ens.domains/', description: 'Register and manage .eth names.', chains: [1] },
-  { name: 'Snapshot', url: 'https://snapshot.box/', description: 'Vote in DAO proposals.', chains: [1, 100] },
+  { name: 'Transaction Builder', url: 'https://apps-portal.safe.global/tx-builder', description: 'Compose batches of contract calls from an ABI.', chains: [1, 100], icon: '/apps/tx-builder.png' },
+  { name: 'CSV Airdrop', url: 'https://apps-portal.safe.global/csv', description: 'Send many token transfers from one CSV file.', chains: [1, 100], icon: '/apps/csv-airdrop.svg' },
+  { name: 'CoW Swap', url: 'https://swap.cow.fi/', description: 'Swap tokens with MEV protection.', chains: [1, 100], icon: '/apps/cow-swap.png' },
+  { name: 'Uniswap', url: 'https://app.uniswap.org/', description: 'Swap tokens and provide liquidity.', chains: [1], icon: '/apps/uniswap.png' },
+  { name: 'Aave', url: 'https://app.aave.com/', description: 'Lend and borrow assets.', chains: [1, 100], icon: '/apps/aave.svg' },
+  { name: 'Spark', url: 'https://app.spark.fi/', description: 'Savings and lending.', chains: [1, 100], icon: '/apps/spark.png' },
+  { name: 'Lido', url: 'https://stake.lido.fi/', description: 'Stake ETH.', chains: [1], icon: '/apps/lido.svg' },
+  { name: 'ENS', url: 'https://app.ens.domains/', description: 'Register and manage .eth names.', chains: [1], icon: '/apps/ens.svg' },
+  { name: 'Snapshot', url: 'https://snapshot.box/', description: 'Vote in DAO proposals.', chains: [1, 100], icon: '/apps/snapshot.svg' },
 ];
 
 /** The version our replies carry: the Safe Apps SDK drops replies below major version 1. */
@@ -242,7 +243,6 @@ function AppFrame({ app, onClose }: { app: SafeApp; onClose: () => void }) {
 /** Curated Safe Apps on this chain, any app by URL, and the open app. */
 export function Apps() {
   const app = useApp();
-  const { info } = useSafe();
   const [open, setOpen] = useState<SafeApp | null>(null);
   const [url, setUrl] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -258,7 +258,6 @@ export function Apps() {
   };
   return (
     <div className="flex flex-col gap-4">
-      {info && !info.isPQ && <Notice tone="warn" title="ECDSA owners">Apps can read this Safe, but proposing needs leanSPHINCS owners. Upgrade it first.</Notice>}
       {!app.served && <Notice>No backend here: apps can read this Safe but cannot propose.</Notice>}
       <Notice title="Third-party apps">
         Apps run on their own sites. Each transaction an app asks for opens here, decoded, and becomes a proposal only when you sign it.
@@ -267,7 +266,11 @@ export function Apps() {
       <div className="grid gap-3 @2xl/main:grid-cols-2 @5xl/main:grid-cols-3">
         {APPS.filter((a) => a.chains.includes(app.chainId)).map((a) => (
           <button key={a.url} type="button" onClick={() => setOpen(a)} className="card flex items-start gap-3 p-4 text-left transition-colors hover:bg-surface-soft">
-            <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-surface-pressed text-sm font-bold">{a.name[0]}</span>
+            {a.icon ? (
+              <img src={a.icon} alt="" className="size-10 shrink-0 rounded-lg bg-white object-contain p-1" />
+            ) : (
+              <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-surface-pressed text-sm font-bold">{a.name[0]}</span>
+            )}
             <span className="min-w-0">
               <span className="block font-semibold">{a.name}</span>
               <span className="block text-sm text-body">{a.description}</span>

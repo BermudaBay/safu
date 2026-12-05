@@ -1,6 +1,6 @@
 import {
-  apiClient, chainFor, chains, getSafe, loadBook, publicClient, registrationTypedData, rpcUnavailable, verifyKeyProof, withContacts,
-  type AddressBook, type Api, type ChainEntry, type Contact, type ChainInfo, type QueuedTx, type Registration, type RelayInfo, type SafeInfo,
+  apiClient, balances, chainFor, chains, getSafe, knownTokens, loadBook, publicClient, registrationTypedData, rpcUnavailable, verifyKeyProof, withContacts,
+  type AddressBook, type Api, type ChainEntry, type Contact, type ChainInfo, type QueuedTx, type Registration, type RelayInfo, type SafeInfo, type TokenBalance,
 } from '@safu/sdk';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
@@ -279,21 +279,30 @@ export function AppProvider({ platform, shell, children }: { platform: Platform;
   return <Ctx.Provider value={value}><NamesCtx.Provider value={nameOf}>{children}</NamesCtx.Provider></Ctx.Provider>;
 }
 
-/** Loads on mount, on dependency change and on app refresh; an unavailable RPC opens the RPC prompt. */
-export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
+export type Load<T> = { data?: T; error?: unknown; loading: boolean; reload(): void; refresh(): void };
+
+/**
+ * Loads on mount, on dependency change and on app refresh; an unavailable RPC opens the RPC prompt. `refresh` loads
+ * again in the background: no loading state, and on failure what is shown stays (and no prompt).
+ */
+export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]): Load<T> {
   const { epoch, fail } = useApp();
   const [n, setN] = useState(0);
+  const quiet = useRef(false);
   const key = deps.map(String).join('|');
   const [state, setState] = useState<{ key: string; data?: T; error?: unknown; loading: boolean }>({ key, loading: true });
   const fnRef = useRef(fn);
   fnRef.current = fn;
   useEffect(() => {
     let live = true;
-    setState((s) => (s.key === key ? { ...s, loading: true } : { key, loading: true }));
+    const background = quiet.current;
+    quiet.current = false;
+    if (!background) setState((s) => (s.key === key ? { ...s, loading: true } : { key, loading: true }));
     fnRef.current().then(
       (data) => live && setState({ key, data, loading: false }),
       (error) => {
         if (!live) return;
+        if (background) return setState((s) => (s.key === key ? s : { key, error, loading: false }));
         setState({ key, error, loading: false });
         if (rpcUnavailable(error)) fail(error);
       },
@@ -303,8 +312,18 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
     };
   }, [key, n, epoch, fail]);
   const fresh = state.key === key;
-  return { data: fresh ? state.data : undefined, error: fresh ? state.error : undefined, loading: !fresh || state.loading, reload: () => setN((x) => x + 1) };
+  return {
+    data: fresh ? state.data : undefined, error: fresh ? state.error : undefined, loading: !fresh || state.loading,
+    reload: () => setN((x) => x + 1),
+    refresh: () => { quiet.current = true; setN((x) => x + 1); },
+  };
 }
+
+/** The native coin (no address) or a token, with the Safe's balance; `custom` when the user added it. */
+export type Asset = Omit<TokenBalance, 'address'> & { address?: Address; custom?: boolean };
+
+/** How often the open Safe (details, queue, balances) is read again while the page is visible. */
+const POLL_MS = 20_000;
 
 type SafeState = {
   address: Address;
@@ -312,6 +331,8 @@ type SafeState = {
   error?: unknown;
   /** null when no backend serves this chain. */
   txs?: QueuedTx[] | null;
+  /** Native coin first, then the curated and the user's tokens, with balances: one load shared by every view. */
+  assets: Load<Asset[]>;
   reload(): void;
 };
 
@@ -325,18 +346,48 @@ export function useSafe(): SafeState {
 
 /** The open Safe (none off Safe routes); always mounted so the shell is not remounted between routes. */
 export function SafeProvider({ address, children }: { address?: Address; children: ReactNode }) {
-  const { client, api, chainId, served, backendChains, rpcUrl, backendUrl } = useApp();
+  const { client, api, chainId, chain, served, backendChains, rpcUrl, backendUrl, settings } = useApp();
   const info = useLoad(() => (address ? getSafe(client, address) : Promise.resolve(undefined)), [address, chainId, rpcUrl]);
   const txs = useLoad(
     () => (address && served ? api.txs(chainId, address) : Promise.resolve(null)),
     [address, chainId, served, backendUrl, backendChains === undefined],
   );
+  const custom = settings.tokens?.[chainId] ?? [];
+  const assets = useLoad(async (): Promise<Asset[]> => {
+    if (!address) return [];
+    const { native, tokens } = await balances(client, address, knownTokens(chainId), custom);
+    const { name, symbol, decimals } = chain.nativeCurrency;
+    return [{ name, symbol, decimals, balance: native }, ...tokens.map((t) => ({ ...t, custom: custom.some((c) => sameHex(c, t.address)) }))];
+  }, [address, chainId, rpcUrl, custom.join()]);
+  // Funds sent to the Safe, other owners' signatures and executed txs show up without a reload: balances (one eth_call)
+  // and the queue are read again in the background every POLL_MS while the page is visible, the Safe's details (several
+  // calls) every third time; all of them when the page becomes visible again.
+  const loads = useRef({ info, txs, assets });
+  loads.current = { info, txs, assets };
+  useEffect(() => {
+    if (!address) return;
+    let n = 0;
+    const tick = (all: boolean) => {
+      if (document.visibilityState !== 'visible') return;
+      loads.current.assets.refresh();
+      loads.current.txs.refresh();
+      if (all || ++n % 3 === 0) loads.current.info.refresh();
+    };
+    const timer = setInterval(() => tick(false), POLL_MS);
+    const back = () => tick(true);
+    document.addEventListener('visibilitychange', back);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', back);
+    };
+  }, [address]);
   const value: SafeState | null = address
     ? {
-        address, info: info.data, error: info.error, txs: txs.data,
+        address, info: info.data, error: info.error, txs: txs.data, assets,
         reload() {
           info.reload();
           txs.reload();
+          assets.reload();
         },
       }
     : null;

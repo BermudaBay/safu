@@ -139,6 +139,43 @@ export function applyRelayQuote(tx: SafeTx, q: RelayQuote): SafeTx {
   };
 }
 
+/** How many trailing calls are exactly the fees `terms` charge the calls before them (the k hasRelayFees finds), else 0. */
+function feeTail(safe: Address, calls: Call[], terms: FeeTerms, receiver: Address): number {
+  for (let k = 0; k < calls.length; k++) {
+    const need = feesFor(safe, calls.slice(0, calls.length - k), terms);
+    if (need.length !== k) continue;
+    const tail = calls.slice(calls.length - k);
+    if (need.every((f, i) => {
+      const got = asFee(tail[i], receiver);
+      return !!got && isAddressEqual(got.asset, f.asset) && got.amount === f.amount;
+    })) return k;
+  }
+  return 0;
+}
+
+/**
+ * A relayed tx with what applyRelayQuote added taken off: no gas terms or refund, and, given the relayer's `terms`,
+ * exactly the fee transfers they charge (a single call wrapped for them is unwrapped). The owners' own calls are never
+ * dropped: without terms, or if the tail does not match them, the fee transfers stay. Same nonce, so it replaces the
+ * relayed one once its owners sign it; any wallet then executes it and pays its own gas. A tx without gas terms is
+ * returned as is.
+ */
+export function withoutRelay(tx: SafeTx, safe: Address, terms?: FeeTerms): SafeTx {
+  if (tx.gasPrice === 0n && tx.safeTxGas === 0n && tx.baseGas === 0n) return tx;
+  let call: Call = tx;
+  const calls = batchCalls(tx);
+  const n = calls && terms && tx.gasPrice !== 0n ? feeTail(safe, calls, terms, tx.refundReceiver) : 0;
+  if (calls && n) {
+    const rest = calls.slice(0, calls.length - n);
+    const single = rest.length === 1 && rest[0].operation === 0 && isAddressEqual(tx.to, deployments.MultiSendCallOnly);
+    call = single ? rest[0] : { ...tx, data: encodeMultiSend(rest) };
+  }
+  return {
+    to: call.to, value: call.value, data: call.data, operation: call.operation, safeTxGas: 0n, baseGas: 0n, gasPrice: 0n,
+    gasToken: zeroAddress, refundReceiver: zeroAddress, nonce: tx.nonce,
+  };
+}
+
 export function quoteToJson(q: RelayQuote): RelayQuoteJson {
   return {
     safeTxGas: String(q.safeTxGas), baseGas: String(q.baseGas), gasPrice: String(q.gasPrice), refundReceiver: q.refundReceiver,

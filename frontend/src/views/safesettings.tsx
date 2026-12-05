@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { zeroAddress } from 'viem';
-import { Link, useLocation } from 'wouter';
+import { ShieldCheck } from 'lucide-react';
+import { useLocation } from 'wouter';
 import { useSafe } from '../lib/state.tsx';
-import { AddressText, Card, Chip, Loading, Notice, Rows, Tabs } from '../ui/kit.tsx';
+import { AddressText, Button, Card, Chip, Loading, Notice, Rows, Tabs } from '../ui/kit.tsx';
 import { Downgrade, DowngradeCard } from './downgrade.tsx';
 import { Keys } from './keys.tsx';
 import { Owners } from './owners.tsx';
@@ -47,6 +48,7 @@ function SafeDetails() {
  */
 function Setup() {
   const { info, address } = useSafe();
+  const [, navigate] = useLocation();
   const [down, setDown] = useState(false);
   if (!info) return <Loading />;
   if (info.isPQ && down) return <Downgrade onCancel={() => setDown(false)} />;
@@ -55,10 +57,8 @@ function Setup() {
       {info.isPQ ? <Owners /> : (
         <Card title="Owners" aside={<Chip>{info.threshold} of {info.owners.length}</Chip>}>
           <span className="flex flex-col gap-1">{info.owners.map((o) => <AddressText key={o.address} address={o.address} className="break-all" />)}</span>
-          <Notice tone="warn" title="ECDSA owners">
-            Owners and threshold change here once the Safe has leanSPHINCS owners.{' '}
-            <Link href={`/safe/${address}/migrate`} className="font-semibold underline underline-offset-4">Upgrade</Link> first.
-          </Notice>
+          <Notice tone="warn" title="ECDSA owners">Owners and threshold change here once the Safe has leanSPHINCS owners.</Notice>
+          <Button className="self-start" onClick={() => navigate(`/safe/${address}/migrate`)}><ShieldCheck />Upgrade to PQAI</Button>
         </Card>
       )}
       <SafeDetails />

@@ -2,8 +2,9 @@ import { Wallet } from 'lucide-react';
 import { useContext, useState } from 'react';
 import { isMobileDevice, walletAppLinks } from '../lib/mobile.ts';
 import { useApp } from '../lib/state.tsx';
+import { cn } from '../lib/utils.ts';
 import { Hint, useGuide } from './guide.tsx';
-import { AddressText, Blockie, Button, buttonVariants, Sheet, ShellCtx } from './kit.tsx';
+import { AddressText, Blockie, Button, buttonVariants, Sheet, ShellCtx, useCopyAddress } from './kit.tsx';
 
 /** The connected wallet, or Connect wallet (with a picker when several wallets announce themselves). */
 export function WalletButton({ size = 'sm', primary }: { size?: 'sm' | 'default'; primary?: boolean }) {
@@ -15,12 +16,13 @@ export function WalletButton({ size = 'sm', primary }: { size?: 'sm' | 'default'
   const quiet = !primary && !!guide && !guide.hidden && guide.current?.id === 'key';
   const addr = app.wallet.address;
   const side = useContext(ShellCtx) === 'compact' ? 'top-end' : 'bottom-end';
+  const { className: copyCls, ...copy } = useCopyAddress(addr ?? '');
   if (addr) {
     return (
       <Hint at="wallet" side={side}>
-        <span className="flex min-w-0 items-center gap-2 rounded-full bg-surface-soft py-1.5 pl-2 pr-3" title={addr}>
+        <span {...copy} className={cn('flex min-w-0 items-center gap-2 rounded-full bg-surface-soft py-1.5 pl-2 pr-3 hover:bg-surface-pressed', copyCls)} title={`${addr} (click to copy)`}>
           <Blockie address={addr} size={20} />
-          <AddressText address={addr} named={false} lead={6} tail={4} truncate />
+          <AddressText address={addr} named={false} copy={false} lead={6} tail={4} truncate />
         </span>
       </Hint>
     );

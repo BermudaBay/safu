@@ -8,7 +8,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import {
   applyRelayQuote, batch, checkSigningPolicy, contractCall, decodeMultiSend, decodeSafeTx, deployments, editOwners, encodeMultiSend, erc20Abi,
   erc20Transfer, ethTransfer, hasRelayFees, migrationAbi, multiSendAbi, packEcdsaSignatures, packPqSignatures, PolicyError, registrationTypedData, relayBaseGas,
-  relayFees, safeAbi, safeTxHash, safeTxTypedData, toSafeTx, verifyRegistration, type Call, type RelayInfo,
+  relayFees, safeAbi, safeTxHash, safeTxTypedData, toSafeTx, verifyRegistration, withoutRelay, type Call, type RelayInfo,
   type SafeTx,
 } from '../src/index.ts';
 
@@ -167,6 +167,19 @@ test('relay fees, relayed form and its policy', async () => {
   await no({ ...relayed, gasPrice: 100n }, /gasPrice above/);
   await no({ ...relayed, baseGas: 10n ** 8n }, /baseGas above/);
   assert.ok(relayBaseGas(relayed, 2, true) * 6n / 5n >= 700_000n);
+
+  // Back to the gas-free form, same nonce: a wrapped single call unwrapped, a batch without its fee tail, a delegatecall as is.
+  assert.deepEqual(withoutRelay(relayed, SAFE, terms), toSafeTx(send, 4n));
+  assert.deepEqual(withoutRelay(relayedBatch, SAFE, terms), toSafeTx(twoCalls, 4n));
+  assert.deepEqual(withoutRelay(relayedEdit, SAFE, terms), toSafeTx(edit, 4n));
+  assert.equal(withoutRelay(toSafeTx(send, 4n), SAFE, terms).to, EOA);
+  await checkSigningPolicy(client, SAFE, withoutRelay(relayed, SAFE, terms));
+  // The owners' own last transfer to the receiver stays; without terms every fee transfer stays (only the gas terms go).
+  const payRelayer = batch([erc20Transfer(TOKEN, EOA, 20_000n), ethTransfer(A, 10n ** 18n)]);
+  assert.deepEqual(withoutRelay(applyRelayQuote(toSafeTx(payRelayer, 4n), quote(payRelayer)), SAFE, terms), toSafeTx(payRelayer, 4n));
+  const kept = withoutRelay(relayedBatch, SAFE);
+  assert.equal(kept.data, relayedBatch.data);
+  assert.equal(kept.gasPrice + kept.safeTxGas + kept.baseGas, 0n);
 });
 
 test('verifyRegistration', async () => {

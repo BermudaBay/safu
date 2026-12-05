@@ -1,4 +1,5 @@
 import { Component, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Toaster } from 'sonner';
 import { Router, useLocation } from 'wouter';
 import { useHashLocation } from 'wouter/use-hash-location';
@@ -6,7 +7,7 @@ import { AppProvider, SafeProvider, useApp, type Shell } from './lib/state.tsx';
 import { errMsg } from './lib/utils.ts';
 import type { Platform } from './platform.ts';
 import { CompactShell } from './shells/compact.tsx';
-import { parseRoute } from './shells/parts.tsx';
+import { parseRoute, ViewContent, ViewHost } from './shells/parts.tsx';
 import { WebShell } from './shells/web.tsx';
 import { GuideProvider } from './ui/guide.tsx';
 import { ShellCtx } from './ui/kit.tsx';
@@ -32,10 +33,18 @@ function Main() {
   const app = useApp();
   const [location] = useLocation();
   const route = parseRoute(location);
+  // The page lives here, not in a shell (see ViewSlot): the two shells are different trees, so a resize across the
+  // breakpoint would otherwise remount it and drop its state, such as a new key's words.
+  const [host] = useState(() => Object.assign(document.createElement('div'), { className: 'contents' }));
   const shell = app.shell === 'compact' ? <CompactShell route={route} /> : <WebShell route={route} />;
   return (
     <>
-      <SafeProvider address={route.safe}><GuideProvider route={route}>{shell}</GuideProvider></SafeProvider>
+      <SafeProvider address={route.safe}>
+        <GuideProvider route={route}>
+          <ViewHost.Provider value={host}>{shell}</ViewHost.Provider>
+          {createPortal(<ViewContent route={route} />, host)}
+        </GuideProvider>
+      </SafeProvider>
       {app.rpcPrompt !== null && <RpcPrompt chainId={app.rpcPrompt} />}
       {app.unlockPrompt && <UnlockPrompt />}
       <Toaster

@@ -5,7 +5,7 @@ import { useApp } from '../lib/state.tsx';
 import { cn } from '../lib/utils.ts';
 import { Button, Sheet, Wordmark } from '../ui/kit.tsx';
 import { WalletButton } from '../ui/wallet.tsx';
-import { Brand, ChainSelect, Colophon, Nav, SafeCard, SafeMenu, TITLES, ViewContent, type Route } from './parts.tsx';
+import { Brand, ChainSelect, Colophon, Nav, SidebarSafe, SafeMenu, TITLES, ViewContent, ViewSlot, type Route } from './parts.tsx';
 
 /** The web sidebar as a drawer between header and footer: the same Safe card, the same items, the same order. */
 function Drawer({ route, onClose }: { route: Route; onClose: () => void }) {
@@ -20,7 +20,7 @@ function Drawer({ route, onClose }: { route: Route; onClose: () => void }) {
     <div className="absolute inset-0 z-40 flex">
       <div id="menu" className="flex w-80 max-w-[85%] flex-col overflow-y-auto border-r border-border bg-surface">
         <div className="border-b border-border px-5 py-4"><Brand /></div>
-        {route.safe && <SafeCard />}
+        <SidebarSafe safe={route.safe} />
         <div className="flex-1"><Nav route={route} /></div>
         <Colophon theme />
       </div>
@@ -46,7 +46,7 @@ export function CompactShell({ route }: { route: Route }) {
         <Button variant="ghost" size="icon-sm" aria-label={menu ? 'Close menu' : 'Menu'} aria-expanded={menu} aria-controls="menu" onClick={() => setMenu(!menu)}>
           {menu ? <X /> : <MenuIcon />}
         </Button>
-        {/* With a Safe open, the switcher names it; without one, the Overview lists them. */}
+        {/* With a Safe open, the switcher names it; without one, Home lists them. */}
         {route.safe ? <SafeMenu compact current={route.safe} /> : <Wordmark iconOnly />}
         <ChainSelect className="ml-auto shrink-0" />
         {ext && app.account && (
@@ -59,7 +59,7 @@ export function CompactShell({ route }: { route: Route }) {
         <main className="h-full overflow-y-auto">
           <div className="flex flex-col gap-4 p-4">
             <h1 className="text-xl font-bold tracking-tight">{TITLES[page.view]}</h1>
-            <ViewContent route={page} />
+            {sheet ? <ViewContent route={page} /> : <ViewSlot route={route} />}
           </div>
         </main>
         {menu && <Drawer route={route} onClose={() => setMenu(false)} />}
@@ -70,7 +70,7 @@ export function CompactShell({ route }: { route: Route }) {
       </footer>
       {sheet && (
         <Sheet title={TITLES[route.view]} onClose={() => navigate(home)}>
-          <div className="flex flex-col gap-4"><ViewContent route={route} /></div>
+          <div className="flex flex-col gap-4"><ViewSlot route={route} /></div>
         </Sheet>
       )}
     </div>

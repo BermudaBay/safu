@@ -8,6 +8,7 @@ export * from './history.ts';
 export * from './keys.ts';
 export * from './message.ts';
 export * from './migrate.ts';
+export * from './prices.ts';
 export * from './proof.ts';
 export * from './relay.ts';
 export * from './rpc.ts';

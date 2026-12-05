@@ -10,8 +10,11 @@ import { concat, isAddress, size, slice, zeroAddress, type Address, type Hex } f
 import { nextNonce, useApp, useLoad, useSafe, verifiedRegistrations } from '../lib/state.tsx';
 import { savedMessages, messageText } from '../lib/messages.ts';
 import { amount, amountUp, cn, nameAndAddr, sameHex, shortAddr, visualAmount } from '../lib/utils.ts';
-import { AddressText, Blockie, Button, Chip, ConfirmationsChip, CopyButton, Loading, Notice, Rows, Segmented, ShellCtx, useFlat } from '../ui/kit.tsx';
+import {
+  AddressText, Blockie, Button, buttonVariants, Chip, ConfirmationsChip, CopyButton, Loading, Menu, menuItem, Notice, Rows, Segmented, ShellCtx, useFlat,
+} from '../ui/kit.tsx';
 import { Hint, useGuide } from '../ui/guide.tsx';
+import { TokenIcon } from '../ui/token.tsx';
 
 export const known = (a: string) =>
   Object.entries(deployments).find(([, d]) => sameHex(d, a))?.[0] ?? (sameHex(a, SAFE_MIGRATION.address) ? 'SafeMigration' : undefined);
@@ -109,9 +112,7 @@ function AssetAmount({ token, v, tokens, plain }: { token?: Address; v: bigint; 
     : t ? `${sign}${visualAmount(abs, t.decimals)} ${t.symbol}` : `${sign}${tokenAmount(tokens, token, abs)}`;
   return (
     <span className="inline-flex min-w-0 items-center gap-2" title={text}>
-      {token ? <Blockie address={token} size={20} /> : (
-        <span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-full bg-surface-pressed text-[0.625rem] font-bold text-ink">{chain.nativeCurrency.symbol.slice(0, 1)}</span>
-      )}
+      <TokenIcon address={token} symbol={token ? (t?.symbol ?? '?') : chain.nativeCurrency.symbol} size={20} />
       <span className={cn('truncate text-sm tabular-nums', !plain && 'font-semibold')}>{text}</span>
     </span>
   );
@@ -154,7 +155,6 @@ export function Party({ address }: { address: string }) {
     <span className="flex min-w-0 items-center gap-2">
       <Blockie address={address} size={24} />
       <AddressText address={address} className="min-w-0 break-all" />
-      <CopyButton value={address} />
       <Explorer path={`address/${address}`} />
     </span>
   );
@@ -468,7 +468,7 @@ export function validSigs(q: QueuedTx, info: SafeInfo) {
 
 export function QueueRow({ q }: { q: QueuedTx }) {
   const app = useApp();
-  const { info, reload } = useSafe();
+  const { info, reload, assets } = useSafe();
   const compact = useContext(ShellCtx) === 'compact';
   const flat = useFlat();
   const guide = useGuide();
@@ -501,12 +501,19 @@ export function QueueRow({ q }: { q: QueuedTx }) {
   const ready = sigs.length >= info.threshold;
   const relayed = tx.gasPrice > 0n;
   const canRelay = relayed && !!app.relay && sameHex(app.relay.receiver, tx.refundReceiver);
-  const short = refundShortfall(tx, info.balance, app.chain.nativeCurrency);
+  // The freshest native balance: balances are read again every POLL_MS, the Safe's details less often.
+  const short = refundShortfall(tx, assets.data?.find((a) => !a.address)?.balance ?? info.balance, app.chain.nativeCurrency);
   // Checked live before relaying or executing: whoever sends it, the Safe pays the refund, and info may be stale.
-  const checkRefund = async () => {
-    const why = refundShortfall(tx, await app.client.getBalance({ address: info.address }), app.chain.nativeCurrency);
+  const checkRefund = async (t: SafeTx = tx) => {
+    const why = refundShortfall(t, await app.client.getBalance({ address: info.address }), app.chain.nativeCurrency);
     if (why) throw new Error(`${why} Send some ${app.chain.nativeCurrency.symbol} to the Safe first.`);
   };
+  // Execute: the relayer when it can, else the connected wallet; the menu of a relayed tx offers both. Either sends the
+  // tx as signed, so nobody signs again: a relayed tx still refunds its relayer from the Safe, which needs the balance.
+  const viaRelay = canRelay && !short;
+  const viaWallet = !short;
+  const relayerNote = !app.relay ? 'Relayer unavailable' : !canRelay ? 'Signed for another relayer' : short ? 'Safe balance too low' : 'Gas paid back by the Safe';
+  const walletNote = short ? 'Safe balance too low' : 'Your wallet pays gas; the Safe still refunds the relayer';
 
   const run = (kind: 'sign' | 'exec', fn: () => Promise<void>) => async () => {
     setBusy(kind);
@@ -533,26 +540,54 @@ export function QueueRow({ q }: { q: QueuedTx }) {
     toast.success('Executed');
     app.refresh();
   });
-  const onExec = run('exec', async () => {
-    await checkRefund();
-    const picked = sigs.slice(0, info.threshold).map(({ owner, signature }) => ({ owner, signature }));
+  const execFromWallet = async (t: SafeTx, s: TxSignature[]) => {
+    await checkRefund(t);
+    const picked = s.slice(0, info.threshold).map(({ owner, signature }) => ({ owner, signature }));
     const signatures = info.isPQ ? packPqSignatures(picked) : packEcdsaSignatures(picked);
     const { address, wc } = await app.walletClient();
-    const req = await prepareExecution(app.client, { safe: info.address, tx, signatures, from: address });
+    const req = await prepareExecution(app.client, { safe: info.address, tx: t, signatures, from: address });
     const hash = await wc.sendTransaction({ account: address, chain: wc.chain, to: req.to, data: req.data, gas: req.gas });
     toast('Sent');
     await app.confirm(hash);
     toast.success('Executed');
     app.refresh();
-  });
+  };
+  const onWallet = run('exec', () => execFromWallet(tx, sigs));
+  const primary = viaRelay ? onRelay : viaWallet ? onWallet : undefined;
 
   // The guide's tip points here until the row is opened (it would cover the details).
   const mig = !open && !!guide?.migration && sameHex(guide.migration, q.safeTxHash);
   const action = superseded ? (
     <Chip tone="warn">superseded</Chip>
   ) : ready && tx.nonce === info.nonce ? (
+    // One split button, as in Safe{Wallet}: Execute, and the arrow inside it opens the choice (relayed txs only).
     <Hint at={mig ? 'execute' : undefined} side="bottom-end">
-      <Button size="sm" busy={busy === 'exec'} onClick={canRelay ? onRelay : onExec}><ArrowRight />Execute</Button>
+      <div className="flex shrink-0 items-stretch">
+        <Button size="sm" className={cn(relayed && 'rounded-r-none pr-2.5')} busy={busy === 'exec'} disabled={!primary} title={primary ? undefined : 'Safe balance too low'} onClick={primary}>
+          <ArrowRight />Execute
+        </Button>
+        {relayed && (
+          <Menu
+            label="Execute with"
+            align="end"
+            trigger={<ChevronDown />}
+            buttonClassName={cn(buttonVariants({ size: 'sm' }), 'w-7 rounded-l-none border-l border-primary-foreground/25 px-0')}
+          >
+            {(close) => (
+              <>
+                <button type="button" className={cn(menuItem, 'flex-col items-start gap-0 disabled:pointer-events-none disabled:opacity-50')} disabled={!viaRelay || !!busy} onClick={() => { close(); onRelay(); }}>
+                  <span className="font-semibold">Relayer</span>
+                  <span className="text-xs text-mute">{relayerNote}</span>
+                </button>
+                <button type="button" className={cn(menuItem, 'flex-col items-start gap-0 disabled:pointer-events-none disabled:opacity-50')} disabled={!viaWallet || !!busy} onClick={() => { close(); onWallet(); }}>
+                  <span className="font-semibold">Connected wallet</span>
+                  <span className="text-xs text-mute">{walletNote}</span>
+                </button>
+              </>
+            )}
+          </Menu>
+        )}
+      </div>
     </Hint>
   ) : ready ? (
     <Chip>after #{String(info.nonce)}</Chip>
@@ -592,12 +627,8 @@ export function QueueRow({ q }: { q: QueuedTx }) {
               {keys && <KeysCheck keys={keys} attested={attested.data} />}
               {down && <DowngradeCheck down={down} />}
               {relayed && ready && tx.nonce === info.nonce && short && (
-                <Notice tone="warn" title="Safe balance too low">{short} Send some {app.chain.nativeCurrency.symbol} to the Safe, then execute.</Notice>
-              )}
-              {relayed && ready && tx.nonce === info.nonce && !short && (
-                <Notice tone="warn">
-                  Relayed tx: from your own wallet you pay the gas and the Safe still refunds {shortAddr(tx.refundReceiver)}.
-                  {canRelay && <Button size="sm" variant="secondary" className="mt-2" busy={busy === 'exec'} onClick={onExec}>Execute from my wallet</Button>}
+                <Notice tone="warn" title="Safe balance too low">
+                  {short} Send some {app.chain.nativeCurrency.symbol} to the Safe first, then execute with the relayer or your wallet.
                 </Notice>
               )}
               <DetailsBox method={decoded.function} open>

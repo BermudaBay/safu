@@ -1,16 +1,16 @@
-import { balances, knownTokens, type Token, type TokenBalance } from '@safu/sdk';
+import { balances, knownTokens, usdPrices, usdValue, type Token } from '@safu/sdk';
 import { ArrowUpRight, Plus, RefreshCw, X } from 'lucide-react';
 import { useContext, useState } from 'react';
 import { getAddress, type Address } from 'viem';
 import { useLocation } from 'wouter';
-import { useApp, useLoad, useSafe } from '../lib/state.tsx';
+import { useApp, useLoad, useSafe, type Asset, type Load } from '../lib/state.tsx';
 import { amount, cn, errMsg, sameHex, visualAmount } from '../lib/utils.ts';
-import { AddressText, Blockie, Button, Card, CopyButton, Field, Input, Loading, Notice, ShellCtx, useFlat } from '../ui/kit.tsx';
+import { AddressText, Button, Card, Field, Input, Loading, Notice, ShellCtx, useFlat } from '../ui/kit.tsx';
+import { TokenIcon } from '../ui/token.tsx';
 import { validAddress } from './tx.tsx';
 
-/** The native coin (no address) or a token, with the Safe's balance; `custom` when the user added it. */
-export type Asset = Omit<TokenBalance, 'address'> & { address?: Address; custom?: boolean };
-type Assets = ReturnType<typeof useAssets>;
+export type { Asset };
+export type Assets = Load<Asset[]>;
 
 /** The user's token addresses on this chain. */
 export function useCustomTokens(): Address[] {
@@ -18,16 +18,34 @@ export function useCustomTokens(): Address[] {
   return app.settings.tokens?.[app.chainId] ?? [];
 }
 
-/** Native coin first, then the curated and the user's tokens, with balances (one eth_call). */
-export function useAssets() {
+/** The open Safe's assets: native coin first, then the curated and the user's tokens (SafeProvider loads and polls). */
+export function useAssets(): Assets {
+  return useSafe().assets;
+}
+
+/**
+ * The Safe's market value in USD (8 decimals): every held asset at Aave's on-chain oracle price (sdk usdPrices), one more
+ * eth_call after the balances. `unpriced`: held assets the oracle cannot price, left out of the total.
+ */
+export function useSafeValue(assets: Assets): { total?: bigint; unpriced: string[]; failed: boolean } {
   const app = useApp();
-  const { address } = useSafe();
-  const custom = useCustomTokens();
-  return useLoad(async (): Promise<Asset[]> => {
-    const { native, tokens } = await balances(app.client, address, knownTokens(app.chainId), custom);
-    const { name, symbol, decimals } = app.chain.nativeCurrency;
-    return [{ name, symbol, decimals, balance: native }, ...tokens.map((t) => ({ ...t, custom: custom.some((c) => sameHex(c, t.address)) }))];
-  }, [address, app.chainId, app.rpcUrl, custom.join()]);
+  const held = (assets.data ?? []).filter((a) => a.balance > 0n);
+  const key = held.map((a) => a.address ?? 'native').join();
+  const prices = useLoad(async () => (assets.data ? usdPrices(app.client, app.chainId, held.flatMap((a) => (a.address ? [a.address] : []))) : null), [app.chainId, app.rpcUrl, key, !!assets.data]);
+  if (!assets.data || !prices.data) return { unpriced: [], failed: !!assets.error || !!prices.error };
+  let total = 0n;
+  const unpriced: string[] = [];
+  for (const a of held) {
+    const p = prices.data.get(a.address?.toLowerCase() ?? 'native');
+    if (p) total += usdValue(a.balance, a.decimals, p);
+    else unpriced.push(a.symbol);
+  }
+  return { total, unpriced, failed: false };
+}
+
+/** Where a value comes from, for its tooltip. */
+export function valueNote(v: { unpriced: string[] }): string {
+  return `Market value at Aave's on-chain oracle prices${v.unpriced.length ? `; not counted: ${v.unpriced.join(', ')}` : ''}`;
 }
 
 /** Token metadata for amounts: the curated list, plus the user's tokens once their metadata is read. */
@@ -38,12 +56,7 @@ export function useTokens(): Token[] {
 }
 
 function AssetIcon({ asset, size = 32 }: { asset: Asset; size?: number }) {
-  if (asset.address) return <Blockie address={asset.address} size={size} />;
-  return (
-    <span aria-hidden className="flex shrink-0 items-center justify-center rounded-full bg-ink text-xs font-bold text-on-ink" style={{ width: size, height: size }}>
-      {asset.symbol.slice(0, 1)}
-    </span>
-  );
+  return <TokenIcon address={asset.address} symbol={asset.symbol} size={size} />;
 }
 
 /** Where to send funds: the Safe's address on this chain. */
@@ -55,7 +68,6 @@ function Receive() {
       <p className="text-sm font-semibold">No assets</p>
       <span className="flex max-w-full items-center gap-1">
         <AddressText address={address} className="min-w-0" />
-        <CopyButton value={address} label="Copy Safe address" />
       </span>
       <p className="text-xs text-mute">Only send on {chain.name}</p>
     </div>

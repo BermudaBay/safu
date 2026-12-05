@@ -115,7 +115,7 @@ test('downgrade: bad owner sets are refused', () => {
 test('downgrade: only the exact shape decodes', () => {
   const tx = buildDowngradeTx({ chainId: 100, safe: SAFE, current: [PQ1], owners: [E1], threshold: 1 });
   const calls = batchOf(tx);
-  const re = (cs: Call[], to = deployments.MultiSend) => ({ ...tx, to, data: encodeMultiSend(cs) });
+  const re = (cs: Call[], to: Address = deployments.MultiSend) => ({ ...tx, to, data: encodeMultiSend(cs) });
   assert.equal(decodeDowngrade(re([...calls, ethTransfer(E2, 1n)]), SAFE), null);
   assert.deepEqual(decodeDowngrade(re([...calls, ethTransfer(RELAYER, 5n)]), SAFE, RELAYER)?.fees, [ethTransfer(RELAYER, 5n)]);
   assert.equal(decodeDowngrade(re([calls[1], calls[0], ...calls.slice(2)]), SAFE), null);

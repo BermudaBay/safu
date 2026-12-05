@@ -2,6 +2,7 @@ import { blo } from 'blo';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { Check, ChevronDown, Copy, Loader2, Moon, ShieldAlert, Sun, Users, X } from 'lucide-react';
 import { createContext, isValidElement, cloneElement, useContext, useEffect, useRef, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react';
+import { toast } from 'sonner';
 import { checksummed, cn } from '../lib/utils.ts';
 
 export const ShellCtx = createContext<'web' | 'compact'>('web');
@@ -159,16 +160,51 @@ export function Select({ className, children, ...props }: ComponentProps<'select
   );
 }
 
-/** An address (its saved name first, unless `named` is false); the address itself is always shown. */
-export function AddressText({ address, lead = 6, tail = 6, truncate = false, named = true, className }: {
-  address: string; lead?: number; tail?: number; truncate?: boolean; named?: boolean; className?: string;
+const interactive = 'button, a[href], [role="button"], label, summary';
+
+/**
+ * Click (or Enter) copies the address, as Safe{Wallet}'s addresses do, with the grab cursor. Inside a button or link the
+ * click stays theirs (pass copy={false} there, so no nested button is announced either).
+ */
+export function useCopyAddress(address: string) {
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(checksummed(address));
+      toast.success('Copied to clipboard', { duration: 1500 });
+    } catch {
+      toast.error('Could not copy');
+    }
+  };
+  return {
+    role: 'button',
+    tabIndex: 0,
+    className: 'cursor-grab rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ink active:cursor-grabbing',
+    onClick: (e: React.MouseEvent<HTMLElement>) => {
+      if (e.currentTarget.parentElement?.closest(interactive)) return;
+      e.stopPropagation();
+      void copy();
+    },
+    onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      e.stopPropagation();
+      void copy();
+    },
+  };
+}
+
+/** An address (its saved name first, unless `named` is false); the address itself is always shown, and a click copies it. */
+export function AddressText({ address, lead = 6, tail = 6, truncate = false, named = true, copy = true, className }: {
+  address: string; lead?: number; tail?: number; truncate?: boolean; named?: boolean; copy?: boolean; className?: string;
 }) {
   const nameOf = useContext(NamesCtx);
+  const { className: copyCls, ...copyProps } = useCopyAddress(address);
   if (!address) return null;
   const shown = checksummed(address);
   const name = named ? nameOf(shown) : undefined;
+  const title = name ? `${name}: ${shown}` : shown;
   return (
-    <span className={cn('text-address', className)} title={name ? `${name}: ${shown}` : shown}>
+    <span {...(copy ? copyProps : {})} className={cn('text-address', copy && copyCls, className)} title={copy ? `${title} (click to copy)` : title}>
       {name && <bdi className="mr-1.5 inline-block max-w-[12rem] truncate align-bottom font-sans font-semibold text-ink">{name}</bdi>}
       <span className="font-semibold text-ink">{shown.slice(0, lead)}</span>
       <span className="text-mute">{truncate ? '…' : shown.slice(lead, shown.length - tail)}</span>

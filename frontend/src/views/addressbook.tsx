@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { getAddress, type Address } from 'viem';
 import { useApp } from '../lib/state.tsx';
 import { errMsg, sameHex } from '../lib/utils.ts';
-import { AddressText, Blockie, Button, Card, CopyButton, Field, Input, ShellCtx } from '../ui/kit.tsx';
+import { AddressText, Blockie, Button, Card, Field, Input, ShellCtx } from '../ui/kit.tsx';
 import { validAddress } from './tx.tsx';
 
 const MAX_FILE = 1_000_000;
@@ -140,7 +140,6 @@ export function AddressBook() {
                 <span className="block truncate text-sm font-semibold">{e.name}</span>
                 <AddressText address={e.address} named={false} truncate={compact} lead={compact ? 8 : 6} className={compact ? 'block text-xs' : 'block break-all text-xs'} />
               </span>
-              <CopyButton value={e.address} label={`Copy the address of ${e.name}`} />
               <Button variant="ghost" size="icon-sm" aria-label={`Rename ${e.name}`} title="Rename" onClick={() => setForm(e.address)}><Pencil /></Button>
               <Button variant="ghost" size="icon-sm" aria-label={`Remove ${e.name}`} title="Remove" onClick={() => void remove(e)}><Trash2 /></Button>
             </div>

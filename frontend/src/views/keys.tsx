@@ -4,13 +4,13 @@ import { useEffect, useRef, useState } from 'react';
 import { useApp, useLoad } from '../lib/state.tsx';
 import { errMsg } from '../lib/utils.ts';
 import type { ExtensionLink } from '../platform.ts';
-import { Button, Card, Chip, CopyButton, Field, Grid, Input, Loading, Notice, Rows, Segmented, Sheet, Textarea } from '../ui/kit.tsx';
+import { AddressText, Button, Card, Chip, CopyButton, Field, Grid, Input, Loading, Notice, Rows, Segmented, Sheet, Textarea } from '../ui/kit.tsx';
 import { Hint } from '../ui/guide.tsx';
 
 function Words({ words }: { words: string }) {
   return (
     <div className="flex flex-col gap-2">
-      <Notice tone="warn" title="Write these down">Not a wallet seed phrase.</Notice>
+      <Notice tone="warn" title="Write these down">A leanSPHINCS mnemonic, not an ECDSA wallet seed phrase: the only backup of this key. Keep it offline.</Notice>
       <ol className="grid grid-cols-3 gap-1.5 text-sm sm:grid-cols-5">
         {words.split(' ').map((w, i) => (
           <li key={i} className="rounded-md bg-surface-soft px-2 py-1.5"><span className="mr-1.5 text-xs text-mute tabular-nums">{i + 1}</span>{w}</li>
@@ -49,28 +49,36 @@ function Password({ onSave, busy }: { onSave: (pw: string) => void; busy: boolea
   );
 }
 
+/**
+ * A new key's words and which of them the check asks for, kept in memory (never stored) until the key is saved: the words
+ * someone wrote down must be the ones saved, even if the form remounts (a resize across the breakpoint, leaving and coming back).
+ */
+let draft: { words: string; quiz: number[] } | null = null;
+
+function newDraft() {
+  const seed = randomSeed();
+  const words = seedToWords(seed);
+  seed.fill(0);
+  const idx = new Set<number>();
+  while (idx.size < 3) idx.add(crypto.getRandomValues(new Uint32Array(1))[0] % 25);
+  return { words, quiz: [...idx].sort((a, b) => a - b) };
+}
+
 function Onboard({ done }: { done: () => void }) {
   const { platform } = useApp();
   const [busy, run] = useRun();
   const [mode, setMode] = useState<'create' | 'restore'>('create');
   const [step, setStep] = useState<'words' | 'check' | 'password'>('words');
-  const [words, setWords] = useState(() => {
-    const seed = randomSeed();
-    const w = seedToWords(seed);
-    seed.fill(0);
-    return w;
-  });
-  const [quiz] = useState(() => {
-    const idx = new Set<number>();
-    while (idx.size < 3) idx.add(crypto.getRandomValues(new Uint32Array(1))[0] % 25);
-    return [...idx].sort((a, b) => a - b);
-  });
+  const [{ words: created, quiz }] = useState(() => (draft ??= newDraft()));
+  const [restored, setRestored] = useState<string | null>(null);
+  const words = mode === 'restore' && restored ? restored : created;
   const [answers, setAnswers] = useState(['', '', '']);
   const [restore, setRestore] = useState('');
   const [error, setError] = useState<string | null>(null);
   const list = words.split(' ');
   const save = (pw: string) => run(async () => {
     await platform.keys!.save(words, pw);
+    draft = null;
     done();
   });
 
@@ -84,7 +92,7 @@ function Onboard({ done }: { done: () => void }) {
           <Hint at="key-connect"><Button className="w-full" onClick={() => {
             try {
               wordsToSeed(restore).fill(0);
-              setWords(restore.trim().toLowerCase().split(/\s+/).join(' '));
+              setRestored(restore.trim().toLowerCase().split(/\s+/).join(' '));
               setStep('password');
             } catch (e) {
               setError(errMsg(e));
@@ -101,7 +109,7 @@ function Onboard({ done }: { done: () => void }) {
           <p className="text-sm text-body">Enter these words from your backup.</p>
           {quiz.map((i, j) => (
             <Field key={i} label={`Word ${i + 1}`} htmlFor={`w${i}`}>
-              <Input id={`w${i}`} value={answers[j]} onChange={(e) => setAnswers(answers.map((a, k) => (k === j ? e.target.value : a)))} />
+              <Input id={`w${i}`} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={answers[j]} onChange={(e) => setAnswers(answers.map((a, k) => (k === j ? e.target.value : a)))} />
             </Field>
           ))}
           {error && <p role="alert" className="text-sm text-danger-ink">{error}</p>}
@@ -146,7 +154,7 @@ function KeyCard() {
   return (
     <Rows rows={[
       ['Public key', <span className="flex items-start gap-1"><span className="text-address min-w-0">{publicKey}</span><CopyButton value={publicKey} label="Copy public key" /></span>],
-      ['Owner', <span className="flex items-start gap-1"><span className="text-address min-w-0">{owner}</span><CopyButton value={owner} label="Copy owner address" /></span>],
+      ['Owner', <AddressText address={owner} named={false} className="min-w-0 break-all" />],
       ['KeyProof', proven.data ? <Chip tone="ok">published</Chip> : <Chip>not published</Chip>],
     ]} />
   );

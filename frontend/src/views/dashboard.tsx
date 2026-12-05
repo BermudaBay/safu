@@ -1,11 +1,12 @@
 import { decodeSafeTx, knownTokens, safeTxFromJson } from '@safu/sdk';
 import { ArrowDownLeft, ArrowUpRight, ChevronRight } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { BaseError, ContractFunctionZeroDataError } from 'viem';
 import { Link, useLocation } from 'wouter';
 import { useApp, useSafe } from '../lib/state.tsx';
-import { errMsg, shortAddr } from '../lib/utils.ts';
-import { AddressText, Blockie, Button, Card, Chip, CopyButton, Loading, Notice } from '../ui/kit.tsx';
-import { AssetList, useAssets } from './assets.tsx';
+import { errMsg, shortAddr, usd } from '../lib/utils.ts';
+import { AddressText, Blockie, Button, Card, Chip, Loading, Notice } from '../ui/kit.tsx';
+import { AssetList, useAssets, useSafeValue, valueNote } from './assets.tsx';
 import { Guide } from './safes.tsx';
 import { Explorer, pendingTxs, summary, TxInfo, TxType, validSigs, type TxTitle } from './tx.tsx';
 
@@ -32,7 +33,13 @@ export function SafeNotices() {
 export function SafeError() {
   const { error } = useSafe();
   const { chain } = useApp();
-  return <Notice tone="warn" title={`Not a Safe on ${chain.name}`}>{errMsg(error)}</Notice>;
+  // No contract at the address on this chain (the Safe lives on another one): say so, not the RPC's words.
+  const none = error instanceof BaseError && !!error.walk((e) => e instanceof ContractFunctionZeroDataError);
+  return (
+    <Notice tone="warn" title={`Not a Safe on ${chain.name}`}>
+      {none ? `No Safe is deployed at this address on ${chain.name}. Pick the chain it was created on in the header, and send funds to it only there.` : errMsg(error)}
+    </Notice>
+  );
 }
 
 const ViewAll = ({ href }: { href: string }) => <Link href={href} className="text-sm font-semibold hover:underline">View all</Link>;
@@ -52,24 +59,23 @@ function Overview({ assets }: { assets: ReturnType<typeof useAssets> }) {
   const { info, address, txs } = useSafe();
   const [, navigate] = useLocation();
   const [receive, setReceive] = useState(false);
+  const value = useSafeValue(assets);
   if (!info) return null;
-  const held = assets.data?.filter((a) => a.balance > 0n || a.custom).length;
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
           <Blockie address={address} size={44} />
           <div className="min-w-0">
-            <p className="truncate text-base font-semibold">{app.nameOf(address) ?? 'Safe Account'}</p>
+            {app.nameOf(address) && <p className="truncate text-base font-semibold">{app.nameOf(address)}</p>}
             <span className="flex min-w-0 items-center gap-0.5">
               <AddressText address={address} named={false} truncate className="min-w-0 text-sm text-body" />
-              <CopyButton value={address} label="Copy Safe address" />
               <Explorer path={`address/${address}`} />
             </span>
           </div>
         </div>
         <div className="flex gap-2">
-          {/* A legacy Safe upgrades from the Safe card's Upgrade to PQAI, its one way in. */}
+          {/* A legacy Safe upgrades from the guide card's Continue or Settings → Setup. */}
           {info.isPQ && <Button onClick={() => navigate(`/safe/${address}/new`)}><ArrowUpRight />Send</Button>}
           <Button variant="secondary" aria-expanded={receive} onClick={() => setReceive(!receive)}><ArrowDownLeft />Receive</Button>
         </div>
@@ -78,14 +84,13 @@ function Overview({ assets }: { assets: ReturnType<typeof useAssets> }) {
         <div className="flex flex-col gap-1 rounded-lg bg-surface-soft p-4">
           <p className="text-sm font-semibold">Receive on {app.chain.name}</p>
           <span className="flex min-w-0 items-center gap-1">
-            <span className="text-address min-w-0 break-all text-sm">{address}</span>
-            <CopyButton value={address} label="Copy Safe address" />
+            <AddressText address={address} named={false} className="min-w-0 break-all text-sm" />
           </span>
           <p className="text-xs text-mute">Only send assets on {app.chain.name} to this address.</p>
         </div>
       )}
       <div className="grid grid-cols-2 gap-4 border-t border-border pt-4 sm:grid-cols-4">
-        <Stat label="Tokens">{held ?? '…'}</Stat>
+        <Stat label="Value"><span title={valueNote(value)}>{value.total !== undefined ? usd(value.total) : value.failed ? '–' : '…'}</span></Stat>
         <Stat label="Pending">{txs === undefined ? '…' : pendingTxs(txs, info).length}</Stat>
         <Stat label="Threshold">{info.threshold} of {info.owners.length}</Stat>
         <Stat label="Owner keys">

@@ -79,7 +79,7 @@ function SafeRow({ address, local, pad }: { address: Address; local: boolean; pa
     <div className="flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-surface-soft">
       <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => navigate(`/safe/${address}`)}>
         <Blockie address={address} size={30} />
-        <AddressText address={address} truncate className="min-w-0" />
+        <AddressText address={address} copy={false} truncate className="min-w-0" />
       </button>
       {s.data && <Chip>{s.data.t}/{s.data.n}</Chip>}
       {s.data && (s.data.pq ? <Chip tone="brand">leanSPHINCS</Chip> : <Chip tone="warn">ECDSA</Chip>)}

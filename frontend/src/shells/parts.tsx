@@ -1,14 +1,14 @@
-import { ArrowLeftRight, Blocks, BookUser, Check, ChevronDown, Coins, House, LayoutGrid, Plus, Settings as SettingsIcon, ShieldCheck, type LucideIcon } from 'lucide-react';
-import { useContext } from 'react';
+import { ArrowLeftRight, Blocks, BookUser, Check, ChevronDown, Coins, House, Plus, Settings as SettingsIcon, type LucideIcon } from 'lucide-react';
+import { createContext, useContext, useLayoutEffect, useRef } from 'react';
 import { getAddress, type Address } from 'viem';
 import { Link, useLocation } from 'wouter';
 import { CHAINS, useApp, useSafe, useSafeOptional } from '../lib/state.tsx';
-import { amount, cn, sameHex } from '../lib/utils.ts';
-import { Hint, useGuide, type Target } from '../ui/guide.tsx';
-import { AddressText, Blockie, Button, Chip, CopyButton, Menu, menuItem, ShellCtx, ThemeToggle, Wordmark } from '../ui/kit.tsx';
+import { amount, cn, sameHex, usd } from '../lib/utils.ts';
+import { Hint, type Target } from '../ui/guide.tsx';
+import { AddressText, Blockie, Button, Chip, Menu, menuItem, ShellCtx, ThemeToggle, Wordmark } from '../ui/kit.tsx';
 import { AddressBook } from '../views/addressbook.tsx';
 import { Apps } from '../views/apps.tsx';
-import { Assets } from '../views/assets.tsx';
+import { Assets, useAssets, useSafeValue, valueNote } from '../views/assets.tsx';
 import { Create, Safes } from '../views/safes.tsx';
 import { Dashboard, SafeError } from '../views/dashboard.tsx';
 import { Migrate } from '../views/migrate.tsx';
@@ -24,7 +24,7 @@ export type View = 'safes' | 'create' | 'settings' | 'address-book' | 'dashboard
 export type Route = { view: View; safe?: Address; kind?: string; token?: Address };
 
 export const TITLES: Record<View, string> = {
-  safes: 'Overview', create: 'Create Safe', settings: 'Settings', 'address-book': 'Address book', dashboard: 'Home', assets: 'Assets', transactions: 'Transactions', apps: 'Apps',
+  safes: 'Home', create: 'Create Safe', settings: 'Settings', 'address-book': 'Address book', dashboard: 'Home', assets: 'Assets', transactions: 'Transactions', apps: 'Apps',
   new: 'New transaction', owners: 'Owners', migrate: 'Upgrade',
 };
 
@@ -39,6 +39,27 @@ export function parseRoute(path: string): Route {
   if (!m) return { view: 'safes' };
   const view = m[2] === 'queue' ? 'transactions' : (m[2] as View | undefined) ?? 'dashboard';
   return { view, safe: getAddress(m[1]), kind: m[3], token: m[4] ? getAddress(m[4]) : undefined };
+}
+
+/** The page's DOM node, rendered once by app.tsx above the shells; null where a shell is used on its own. */
+export const ViewHost = createContext<HTMLElement | null>(null);
+
+/**
+ * Where a shell shows the route's page. The page itself is rendered once above both shells and its node moved in here,
+ * so crossing the narrow breakpoint swaps the shell without remounting the page: a form, or a new key's words, survive a resize.
+ */
+export function ViewSlot({ route }: { route: Route }) {
+  const host = useContext(ViewHost);
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const slot = ref.current;
+    if (!host || !slot) return;
+    slot.appendChild(host);
+    return () => {
+      if (host.parentNode === slot) slot.removeChild(host);
+    };
+  }, [host]);
+  return host ? <div ref={ref} className="contents" /> : <ViewContent route={route} />;
 }
 
 export function ViewContent({ route }: { route: Route }) {
@@ -95,7 +116,7 @@ export function SafeMenu({ current, compact }: { current?: Address; compact?: bo
       trigger={compact ? (
         <>
           <Blockie address={current} size={20} />
-          {current ? <AddressText address={current} named={false} lead={6} tail={4} truncate className="text-xs" /> : <span>Safes</span>}
+          {current ? <AddressText address={current} named={false} copy={false} lead={6} tail={4} truncate className="text-xs" /> : <span>Safes</span>}
           <ChevronDown className="size-3.5 shrink-0 text-mute" />
         </>
       ) : <ChevronDown className="size-4" />}
@@ -108,7 +129,7 @@ export function SafeMenu({ current, compact }: { current?: Address; compact?: bo
             {app.savedSafes.map((a) => (
               <button key={a} type="button" className={menuItem} onClick={() => go(`/safe/${a}`)}>
                 <Blockie address={a} size={22} />
-                <AddressText address={a} truncate className="min-w-0 flex-1" />
+                <AddressText address={a} copy={false} truncate className="min-w-0 flex-1" />
                 {sameHex(a, current) && <Check className="size-4 text-ink" />}
               </button>
             ))}
@@ -135,8 +156,8 @@ export function Nav({ route }: { route: Route }) {
   const pending = pendingTxs(safe?.txs, safe?.info).length;
   const web = useContext(ShellCtx) === 'web';
   const items: Item[] = [
-    s ? { href: `/safe/${s}`, label: 'Home', icon: House, active: route.view === 'dashboard' }
-      : { href: '/', label: 'Overview', icon: LayoutGrid, active: route.view === 'safes' || route.view === 'create' },
+    // One Home, in one place: the open Safe's, else the start page that picks or creates one.
+    { href: s ? `/safe/${s}` : '/', label: 'Home', icon: House, active: route.view === 'dashboard' || route.view === 'safes' || route.view === 'create' },
     { href: to('/assets'), label: 'Assets', icon: Coins, active: !!s && route.view === 'assets' },
     { href: to('/transactions'), label: 'Transactions', icon: ArrowLeftRight, active: !!s && route.view === 'transactions', badge: s ? pending : 0, hint: 'nav-queue' },
     ...(app.platform.kind === 'extension' ? [] : [{ href: to('/apps'), label: 'Apps', icon: Blocks, active: !!s && route.view === 'apps' }]),
@@ -164,14 +185,41 @@ export function Nav({ route }: { route: Route }) {
   );
 }
 
+/**
+ * The sidebar's top card, on every page: the open Safe, or an empty card of the same size, so the menu below never moves.
+ * Its parts keep their size too: three identity lines, one chips row, one button (disabled where it cannot be used).
+ */
+export function SidebarSafe({ safe }: { safe?: Address }) {
+  return safe ? <SafeCard /> : <NoSafeCard />;
+}
+
+const cardIdentity = 'flex h-[3.75rem] min-w-0 flex-1 flex-col justify-center';
+
+function NoSafeCard() {
+  return (
+    <div className="flex flex-col gap-3 border-b border-border p-4">
+      <div className="flex items-center gap-3">
+        <span aria-hidden className="size-10 shrink-0 rounded-full border-2 border-dashed border-border" />
+        <div className={cardIdentity}>
+          <p className="truncate text-sm font-semibold">No Safe open</p>
+          <p className="truncate text-sm text-mute">Pick one on Home</p>
+        </div>
+        <SafeMenu />
+      </div>
+      <div className="h-6" />
+      <Button className="w-full" disabled title="Open a Safe first"><Plus />New transaction</Button>
+    </div>
+  );
+}
+
 /** The open Safe: identity, balance, status and the main action. */
-export function SafeCard() {
+function SafeCard() {
   const app = useApp();
   const { address, info } = useSafe();
   const [location, navigate] = useLocation();
   const { symbol, decimals } = app.chain.nativeCurrency;
-  const web = useContext(ShellCtx) === 'web';
-  const g = useGuide();
+  const value = useSafeValue(useAssets());
+  const name = app.nameOf(address);
   return (
     <div className="flex flex-col gap-3 border-b border-border p-4">
       <div className="flex items-center gap-3">
@@ -183,30 +231,31 @@ export function SafeCard() {
             </span>
           )}
         </span>
-        <div className="min-w-0 flex-1">
-          {app.nameOf(address) && <bdi className="block truncate text-sm font-semibold">{app.nameOf(address)}</bdi>}
+        <div className={cardIdentity}>
+          {/* Its name when the address book has one; no placeholder above the address. */}
+          {name && <bdi className="block truncate text-sm font-semibold">{name}</bdi>}
           <AddressText address={address} named={false} lead={6} tail={4} truncate className="block truncate whitespace-nowrap" />
-          <p className="truncate text-sm font-semibold tabular-nums">{info ? `${amount(info.balance, decimals, 4)} ${symbol}` : '…'}</p>
+          {/* The Safe's total at market value, as Safe{Wallet}'s sidebar; its native coin alone when prices cannot be read. */}
+          <p className="truncate text-sm font-semibold tabular-nums" title={value.total !== undefined ? valueNote(value) : undefined}>
+            {value.total !== undefined ? usd(value.total) : value.failed && info ? `${amount(info.balance, decimals, 4)} ${symbol}` : '…'}
+          </p>
         </div>
         <SafeMenu current={address} />
       </div>
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex h-6 items-center gap-1.5 overflow-hidden">
         {info && (info.isPQ ? <Chip tone="brand">leanSPHINCS owners</Chip> : <Chip tone="warn">ECDSA owners</Chip>)}
         {info && <Chip>v{info.version}</Chip>}
-        <CopyButton value={address} label="Copy Safe address" className="ml-auto" />
       </div>
-      {info && (info.isPQ ? (
-        <Button className="w-full" variant={location.startsWith(`/safe/${address}/new`) ? 'subtle' : 'primary'} onClick={() => navigate(`/safe/${address}/new`)}>
-          <Plus />New transaction
-        </Button>
-      ) : (
-        // The upgrade's one way in (no nav item, no Overview button). Where the guide card names the step, just the ring.
-        <Hint at={web ? 'nav-migrate' : undefined} side="right" tip={!g?.card}>
-          <Button className="w-full" variant={location === `/safe/${address}/migrate` ? 'subtle' : 'primary'} onClick={() => navigate(`/safe/${address}/migrate`)}>
-            <ShieldCheck />Upgrade to PQAI
-          </Button>
-        </Hint>
-      ))}
+      {/* Always there, so the card keeps its size: a legacy Safe cannot propose until it is upgraded (Home or Settings → Setup). */}
+      <Button
+        className="w-full"
+        variant={location.startsWith(`/safe/${address}/new`) ? 'subtle' : 'primary'}
+        disabled={!info?.isPQ}
+        title={info && !info.isPQ ? 'Upgrade to PQAI first: Settings → Setup' : undefined}
+        onClick={() => navigate(`/safe/${address}/new`)}
+      >
+        <Plus />New transaction
+      </Button>
     </div>
   );
 }
@@ -226,7 +275,7 @@ export function Colophon({ theme }: { theme?: boolean }) {
   const app = useApp();
   return (
     <div className="flex items-center gap-2 px-6 py-4 text-xs text-mute tabular-nums">
-      Safu v0.2.0
+      Safu v0.2.1
       <span aria-hidden>·</span>
       <a href="https://github.com/BermudaBay/safu" target="_blank" rel="noreferrer" className="hover:text-ink hover:underline">GitHub</a>
       {theme && <ThemeToggle className="ml-auto size-8" theme={app.theme.theme} toggle={app.theme.toggle} />}
