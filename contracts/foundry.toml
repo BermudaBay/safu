@@ -9,7 +9,7 @@ evm_version = "prague"
 bytecode_hash = "none"
 cbor_metadata = false
 ffi = true
-fs_permissions = [{ access = "read", path = "./deployments.json" }]
+fs_permissions = [{ access = "read", path = "./deployments.json" }, { access = "read", path = "./test/fixtures" }]
 ignored_warnings_from = ["src/safe"]
 remappings = ["forge-std/=lib/forge-std/src/"]
 gas_limit = 30000000

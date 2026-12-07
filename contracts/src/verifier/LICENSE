@@ -25,7 +25,7 @@ SOFTWARE.
 Third-party components are NOT covered by the above and retain their own
 licensing and authorship:
 
-  - lib/forge-std, lib/openzeppelin-contracts, lib/account-abstraction
-      vendored dependencies; see each directory's own LICENSE file.
-  - test/fixtures/leansphincs-layered-ethlib.json
-      EthLib's test vectors (CC0-1.0).
+  - contracts/lib/forge-std
+      vendored dependency; see its own LICENSE files.
+  - contracts/test/fixtures/leansphincs
+      leanVM's and EthLib's leanSPHINCS test vectors; see its README.md.

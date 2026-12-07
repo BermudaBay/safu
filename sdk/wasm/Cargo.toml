@@ -1,0 +1,9 @@
+[workspace]
+members = ["signer", "vendor/leanvm/keccak256", "vendor/leanvm/lean_sphincs"]
+exclude = ["leansphincs"]
+resolver = "3"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

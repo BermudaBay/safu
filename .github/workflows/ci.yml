@@ -15,9 +15,15 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
         with:
           version: v1.10.1
-      - name: Build the leanSPHINCS signer (forge tests call it over FFI)
+      - name: Build the legacy leanSPHINCS signer (forge tests call it over FFI)
+        working-directory: sdk/wasm/leansphincs
+        run: CARGO_TARGET_DIR="$GITHUB_WORKSPACE/contracts/cache/cargo" cargo build --release --locked
+      - name: Build the leanVM leanSPHINCS signer (forge tests call it over FFI)
         working-directory: sdk/wasm
-        run: CARGO_TARGET_DIR="$GITHUB_WORKSPACE/contracts/cache/cargo" cargo build --release --locked --manifest-path leansphincs/Cargo.toml
+        run: CARGO_TARGET_DIR="$GITHUB_WORKSPACE/contracts/cache/cargo" cargo build --release --locked -p lean-sphincs-signer --bin lean-sphincs-signer
+      - name: Vendored leanSPHINCS conformance tests and the signer's tests
+        working-directory: sdk/wasm
+        run: CARGO_TARGET_DIR="$GITHUB_WORKSPACE/contracts/cache/cargo" cargo test --release --locked
       - working-directory: contracts
         run: forge build --sizes
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -61,4 +67,4 @@ jobs:
         with:
           node-version: 24.23.0
       - name: Committed inline signer matches a reproducible build
-        run: sdk/scripts/build-wasm.sh --docker && git diff --exit-code sdk/src/wasm
+        run: scripts/build-wasm.sh --docker && git diff --exit-code sdk/src/wasm

@@ -1,0 +1,22 @@
+[package]
+name = "lean-sphincs-signer"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+license = "MIT"
+description = "leanSPHINCS keys, signatures and verification over byte slices: wasm bindings and a CLI"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "lean-sphincs-signer"
+path = "src/main.rs"
+
+[dependencies]
+lean_sphincs = { path = "../vendor/leanvm/lean_sphincs" }
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.130"
