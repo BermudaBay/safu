@@ -1,6 +1,7 @@
 import {
-  AbiDecodingDataSizeTooSmallError, BaseError, concat, ContractFunctionRevertedError, ContractFunctionZeroDataError, decodeFunctionData, encodeAbiParameters, encodeFunctionData, encodePacked, getAddress, hashTypedData, hexToBigInt,
-  hexToNumber, isAddressEqual, keccak256, pad, size, slice, toHex, zeroAddress, type Address, type Hex, type PublicClient,
+  AbiDecodingDataSizeTooSmallError, BaseError, concat, ContractFunctionRevertedError, ContractFunctionZeroDataError, decodeAbiParameters, decodeFunctionData,
+  decodeFunctionResult, encodeAbiParameters, encodeFunctionData, encodePacked, getAddress, hashTypedData, hexToBigInt,
+  hexToNumber, isAddressEqual, keccak256, pad, parseAbi, size, slice, toHex, zeroAddress, type Address, type Hex, type PublicClient,
 } from 'viem';
 import { erc20Abi, migrationAbi, multiSendAbi, ownerFactoryAbi, safeAbi, signMessageLibAbi, safuOwnerAbi } from './abi.ts';
 import { keyOwners, ownerAddress } from './create.ts';
@@ -123,6 +124,24 @@ export function encodeExecTransaction(tx: SafeTx, signatures: Hex): Hex {
 }
 
 /** Simulates execTransaction from the submitting wallet and returns the request with a 25% gas margin. */
+const simulateHandlerAbi = parseAbi(['function simulate(address targetContract, bytes calldataPayload) returns (bytes response)']);
+const simulateAccessorAbi = parseAbi(['function simulate(address to, uint256 value, bytes data, uint8 operation) returns (uint256, bool, bytes)']);
+
+/**
+ * The inner call as the Safe would run it now (SimulateTxAccessor through the fallback handler's `simulate`): its gas
+ * and whether it succeeds. Throws when the Safe cannot simulate (no compatible fallback handler).
+ */
+export async function simulateCall(client: PublicClient, safe: Address, call: Call): Promise<{ gas: bigint; success: boolean }> {
+  const payload = encodeFunctionData({ abi: simulateAccessorAbi, functionName: 'simulate', args: [call.to, call.value, call.data, call.operation] });
+  const { data } = await client.call({
+    to: safe,
+    data: encodeFunctionData({ abi: simulateHandlerAbi, functionName: 'simulate', args: [deployments.SimulateTxAccessor, payload] }),
+  });
+  const response = decodeFunctionResult({ abi: simulateHandlerAbi, functionName: 'simulate', data: data ?? '0x' });
+  const [gas, success] = decodeAbiParameters([{ type: 'uint256' }, { type: 'bool' }, { type: 'bytes' }], response);
+  return { gas, success };
+}
+
 export async function prepareExecution(
   client: PublicClient,
   { safe, tx, signatures, from }: { safe: Address; tx: SafeTx; signatures: Hex; from: Address },

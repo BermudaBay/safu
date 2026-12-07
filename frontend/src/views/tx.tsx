@@ -1,12 +1,12 @@
 import {
-  applyRelayQuote, checkSigningPolicy, decodeDowngrade, decodeSafeTx, deployments, earlierDeployments, isMultiSend, keyOwnerOf, knownTokens, maxGasRefund, packEcdsaSignatures, packPqSignatures, prepareExecution,
-  relayQuote, SAFE_MIGRATION, safeTxFromJson, safeTxHash, safeTxTypedData, safuVersion, toSafeTx, type Call, type DecodedCall, type Downgrade, type QueuedTx, type SafeInfo, type SafeTx, type Token,
+  applyRelayQuote, checkSigningPolicy, decodeDowngrade, decodeSafeTx, deleteProposalHash, deleteProposalTypedData, deployments, earlierDeployments, isMultiSend, keyOwnerOf, knownTokens, maxGasRefund, packEcdsaSignatures, packPqSignatures, prepareExecution,
+  relayQuote, SAFE_MIGRATION, safeTxFromJson, safeTxHash, safeTxTypedData, safuVersion, simulateCall, toSafeTx, type Call, type DecodedCall, type Downgrade, type QueuedTx, type SafeInfo, type SafeTx, type Token,
   type TxSignature,
 } from '@safu/sdk';
-import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Clock, Code, ExternalLink, Hash, Layers, PenLine, Plus, Puzzle, Settings2, UserCog, X, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUpRight, Ban, Check, ChevronDown, Clock, Code, ExternalLink, Hash, Layers, PenLine, Plus, Puzzle, Settings2, Trash2, UserCog, X, type LucideIcon } from 'lucide-react';
 import { useContext, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { concat, isAddress, size, slice, zeroAddress, type Address, type Hex } from 'viem';
+import { concat, isAddress, size, slice, zeroAddress, type Address, type Hex, type PublicClient } from 'viem';
 import { nextNonce, useApp, useLoad, useSafe, verifiedRegistrations } from '../lib/state.tsx';
 import { savedMessages, messageText, type SavedMessage } from '../lib/messages.ts';
 import { amount, amountUp, cn, nameAndAddr, sameHex, shortAddr, visualAmount } from '../lib/utils.ts';
@@ -70,6 +70,10 @@ const SETTINGS: Record<string, string> = {
   setFallbackHandler: 'Set fallback handler', changeMasterCopy: 'Change implementation',
 };
 
+/** An empty call from the Safe to itself: proposed at a taken nonce, it rejects the transaction there (as in Safe{Wallet}). */
+const isRejection = (c: { to: Address; value: bigint; data: Hex; operation: number }, safe: Address) =>
+  c.operation === 0 && sameHex(c.to, safe) && c.value === 0n && size(c.data) === 0;
+
 /** The title of a decoded Safe tx (queue amounts come from the call; history replaces them with what moved). */
 export function summary(
   c: DecodedCall, info: SafeInfo, tokens: readonly Token[] = [], nameOf: (a: string) => string | undefined = () => undefined,
@@ -86,6 +90,7 @@ export function summary(
     const names = down.added.length <= 2 ? down.added.map(who).join(', ') : `${who(down.added[0])} +${down.added.length - 1}`;
     return { type: 'Back to ECDSA owners', icon: UserCog, info: `${down.threshold} of ${down.added.length} ECDSA owners: ${names}`, amounts: [] };
   }
+  if (isRejection(c, info.address)) return { type: 'Rejection', icon: Ban, info: 'Replaces the other transaction at this nonce', amounts: [] };
   if (c.function === 'multiSend' && c.calls) return { type: 'Batch', icon: Layers, info: `${c.calls.length} action${c.calls.length === 1 ? '' : 's'}`, amounts: [] };
   if (c.operation === 0 && c.function && sameHex(c.to, info.address)) {
     const a = c.args?.find((x) => typeof x === 'string' && isAddress(x)) as string | undefined;
@@ -305,6 +310,13 @@ function gasRows(tx: SafeTx, { symbol, decimals }: Native): [string, ReactNode][
   return rows;
 }
 
+/** Throws when the Safe's own simulation says the call fails now; a Safe that cannot simulate is not held up. */
+async function callWorks(client: PublicClient, safe: Address, call: Call): Promise<void> {
+  const sim = await simulateCall(client, safe, call).catch(() => undefined);
+  if (!sim || sim.success) return;
+  throw new Error(call.value > (await client.getBalance({ address: safe })) ? 'The Safe holds less than it sends.' : 'The call fails when the Safe runs it now.');
+}
+
 /** Why a relayed tx cannot run yet: the Safe refunds the relayer's gas from its own balance (as the relayer checks). */
 function refundShortfall(tx: SafeTx, balance: bigint, { symbol, decimals }: Native): string | undefined {
   const need = maxGasRefund(tx);
@@ -485,13 +497,15 @@ export function validSigs(q: QueuedTx, info: SafeInfo) {
 
 export function QueueRow({ q }: { q: QueuedTx }) {
   const app = useApp();
-  const { info, reload, assets } = useSafe();
+  const { info, reload, assets, txs } = useSafe();
   const compact = useContext(ShellCtx) === 'compact';
   const flat = useFlat();
   const guide = useGuide();
   const sign = useSigner();
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState<'sign' | 'exec' | null>(null);
+  const [busy, setBusy] = useState<'sign' | 'exec' | 'delete' | null>(null);
+  const [rejecting, setRejecting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const parsed = (() => {
     try {
       const tx = safeTxFromJson(q.tx);
@@ -532,7 +546,14 @@ export function QueueRow({ q }: { q: QueuedTx }) {
   const relayerNote = !app.relay ? 'Relayer unavailable' : !canRelay ? 'Signed for another relayer' : short ? 'Safe balance too low' : 'Gas paid back by the Safe';
   const walletNote = short ? 'Safe balance too low' : 'Your wallet pays gas; the Safe still refunds the relayer';
 
-  const run = (kind: 'sign' | 'exec', fn: () => Promise<void>) => async () => {
+  // Reject: an empty tx at this nonce, signed and executed like any other. Delete: off chain, the proposer only.
+  const isOwner = !!me && info.owners.some((o) => sameHex(o.address, me));
+  const rejectionQueued = (txs ?? []).some((t) => !t.executed && t.tx.nonce === q.tx.nonce && t.safeTxHash !== q.safeTxHash
+    && t.tx.operation === 0 && sameHex(t.tx.to, info.address) && t.tx.value === '0' && t.tx.data === '0x');
+  const canReject = !superseded && isOwner && !isRejection(tx, info.address) && !rejectionQueued;
+  const canDelete = !superseded && !!me && !!q.proposer && sameHex(q.proposer, me);
+
+  const run = (kind: 'sign' | 'exec' | 'delete', fn: () => Promise<void>) => async () => {
     setBusy(kind);
     try {
       await fn();
@@ -559,6 +580,8 @@ export function QueueRow({ q }: { q: QueuedTx }) {
   });
   const execFromWallet = async (t: SafeTx, s: TxSignature[]) => {
     await checkRefund(t);
+    // With safeTxGas 0 a failing call reverts the whole execution (GS013): say why instead of a bare revert.
+    if (t.safeTxGas === 0n) await callWorks(app.client, info.address, t).catch((e: Error) => { throw new Error(`${e.message} Reject it to free the queue.`); });
     const picked = s.slice(0, info.threshold).map(({ owner, signature }) => ({ owner, signature }));
     const signatures = info.isPQ ? packPqSignatures(picked) : packEcdsaSignatures(picked);
     const { address, wc } = await app.walletClient();
@@ -570,6 +593,24 @@ export function QueueRow({ q }: { q: QueuedTx }) {
     app.refresh();
   };
   const onWallet = run('exec', () => execFromWallet(tx, sigs));
+  const onDelete = run('delete', async () => {
+    const { chainId, platform } = app;
+    const safe = info.address;
+    const proposer = q.proposer!;
+    const digest = deleteProposalHash({ chainId, safe, safeTxHash: q.safeTxHash });
+    let sig: TxSignature;
+    if (info.isPQ) {
+      const acc = app.account ?? (await app.connectKey());
+      if (!acc) throw new Error('Add or unlock your leanSPHINCS key first: Settings → leanSPHINCS key');
+      sig = { owner: proposer, signature: await platform.pq.signSafeMessage({ chainId, safe, owner: proposer, hash: digest }), kind: 'pq' };
+    } else {
+      const { address, wc } = await app.walletClient();
+      if (!sameHex(address, proposer)) throw new Error('Connect the wallet that proposed this transaction');
+      sig = { owner: address, signature: fixV(await wc.signTypedData({ account: address, ...deleteProposalTypedData({ chainId, safe, safeTxHash: q.safeTxHash }) })), kind: 'ecdsa' };
+    }
+    await app.api.deleteTx(chainId, q.safeTxHash, sig);
+    toast.success('Deleted from the queue');
+  });
   const primary = viaRelay ? onRelay : viaWallet ? onWallet : undefined;
 
   // The guide's tip points here until the row is opened (it would cover the details).
@@ -637,7 +678,14 @@ export function QueueRow({ q }: { q: QueuedTx }) {
       </div>
       {open && (
         <Expanded
-          main={(
+          main={rejecting ? (
+            <Review
+              call={{ to: info.address, value: 0n, data: '0x', operation: 0 }}
+              nonce={tx.nonce}
+              onBack={() => setRejecting(false)}
+              onDone={() => { setRejecting(false); reload(); }}
+            />
+          ) : (
             <>
               <TxWarnings call={decoded} />
               <CallFacts call={decoded} title={title} tokens={tokens} />
@@ -652,6 +700,16 @@ export function QueueRow({ q }: { q: QueuedTx }) {
                 <CallTree call={decoded} />
                 <Rows rows={[['Nonce', String(tx.nonce)], ...gasRows(tx, app.chain.nativeCurrency), ['SafeTxHash', <span className="text-address break-all">{q.safeTxHash}</span>]]} />
               </DetailsBox>
+              {(canReject || canDelete) && (
+                <div className="flex flex-wrap justify-end gap-2">
+                  {canDelete && (
+                    <Button size="sm" variant="secondary" busy={busy === 'delete'} onClick={confirmDelete ? onDelete : () => setConfirmDelete(true)}>
+                      <Trash2 />{confirmDelete ? 'Delete from queue?' : 'Delete'}
+                    </Button>
+                  )}
+                  {canReject && <Button size="sm" variant="secondary" onClick={() => setRejecting(true)}><Ban />Reject</Button>}
+                </div>
+              )}
             </>
           )}
           audit={(
@@ -689,20 +747,26 @@ export function QueueList({ limit }: { limit?: number }) {
 }
 
 /** Decoded review of a call as the next Safe tx (optionally in the relayed form), then one Sign prompt (it proposes too). */
-export function Review({ call, onBack, onDone, check }: { call: Call; onBack: () => void; onDone: (q: QueuedTx) => void; check?: () => Promise<void> }) {
+export function Review({ call, onBack, onDone, check, nonce: fixed }: {
+  call: Call; onBack: () => void; onDone: (q: QueuedTx) => void; check?: () => Promise<void>;
+  /** A taken nonce, for a rejection; else the next free one. */
+  nonce?: bigint;
+}) {
   const app = useApp();
   const { info, txs, reload } = useSafe();
   const sign = useSigner();
   const [busy, setBusy] = useState(false);
   const [gas, setGas] = useState<'wallet' | 'relay'>('wallet');
   const relay = gas === 'relay' ? app.relay : undefined;
-  const nonce = info ? nextNonce(info, txs) : 0n;
+  const nonce = fixed ?? (info ? nextNonce(info, txs) : 0n);
   const prep = useLoad(async () => {
     if (!info) return undefined;
     await check?.();
     let tx = toSafeTx(call, nonce);
     if (relay) tx = applyRelayQuote(tx, await relayQuote(app.api, app.chainId, info.address, tx));
     await checkSigningPolicy(app.client, info.address, tx, relay);
+    // The relayer's quote already ran the call; gas from a wallet gets the same check, so nothing unfundable is queued.
+    if (!relay) await callWorks(app.client, info.address, call);
     const short = relay ? refundShortfall(tx, await app.client.getBalance({ address: info.address }), app.chain.nativeCurrency) : undefined;
     return { tx, hash: safeTxHash({ chainId: app.chainId, safe: info.address, tx }), short };
   }, [info?.address, app.chainId, nonce, call.to, call.data, call.value, relay?.receiver]);

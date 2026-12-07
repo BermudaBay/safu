@@ -15,7 +15,7 @@ export const WEB_HEADERS = {
 };
 
 /** The web app's own routes (frontend/src/shells/parts.tsx parseRoute), answered with index.html. */
-const APP_ROUTE = /^\/(?:create|keys|settings|address-book|safe\/0x[0-9a-fA-F]{40}(?:\/[\w-]+){0,3})\/?$/;
+const APP_ROUTE = /^\/(?:create|keys|settings(?:\/(?:key|app))?|address-book|safe\/0x[0-9a-fA-F]{40}(?:\/[\w-]+){0,3})\/?$/;
 
 /** Serves the built web app from the absolute `root`: GET/HEAD of known file types, no dotfiles, nothing outside `root`. */
 export async function serveStatic(root: string, req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {

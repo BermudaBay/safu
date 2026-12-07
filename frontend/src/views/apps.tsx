@@ -43,7 +43,12 @@ const MAX_TXS = 50;
 
 /** An app URL we frame: https, or http on localhost for development; no credentials. */
 export function appUrl(raw: string): URL {
-  const u = new URL(raw.trim());
+  let u: URL;
+  try {
+    u = new URL(raw.trim());
+  } catch {
+    throw new Error('Enter an http(s) URL');
+  }
   const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1';
   if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) throw new Error('Apps must use https');
   if (u.username || u.password) throw new Error('No credentials in app URLs');

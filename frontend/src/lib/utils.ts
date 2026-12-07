@@ -1,7 +1,8 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import {
-  BaseError, formatUnits, getAddress, InternalRpcError, InvalidInputRpcError, isAddress, TransactionRejectedRpcError, UnknownRpcError, type Hex,
+  BaseError, formatUnits, getAddress, HttpRequestError, InternalRpcError, InvalidInputRpcError, isAddress, parseUnits, TimeoutError, TransactionRejectedRpcError,
+  UnknownRpcError, type Hex,
 } from 'viem';
 
 export function cn(...inputs: ClassValue[]) {
@@ -58,7 +59,25 @@ export function visualAmount(v: bigint, decimals = 18): string {
   return s.length <= 9 ? s : compactAmount.format(n);
 }
 
+const OFFLINE = 'No connection to the network. Try again.';
+
+/** A typed amount in units of `decimals`; a comma or other text gets a short hint instead of viem's message. */
+export function parseAmount(value: string, decimals: number): bigint {
+  const v = value.trim() || '0';
+  if (v.includes(',')) throw new Error(`Use a dot for decimals: ${v.replace(/,/g, '.')}`);
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(v)) throw new Error('Enter an amount like 0.001');
+  return parseUnits(v, decimals);
+}
+
 export function errMsg(e: unknown): string {
+  // EIP-1193 4100: the wallet has not allowed this site the account or the chain (MetaMask grants chains per site).
+  const code = (x: unknown) => (x as { code?: unknown } | null)?.code;
+  if (code(e) === 4100 || (e instanceof BaseError && e.walk((x) => code(x) === 4100))) {
+    return 'Your wallet has not allowed this site on this network. Disconnect safu in the wallet\'s connected sites, then connect again.';
+  }
+  // Requests that never reached a node or the backend (offline, timeout): one short message.
+  if (e instanceof BaseError && e.walk((x) => x instanceof TimeoutError || (x instanceof HttpRequestError && x.status === undefined))) return OFFLINE;
+  if (e instanceof TypeError && /failed to fetch|networkerror|load failed/i.test(e.message)) return OFFLINE;
   if (e instanceof BaseError) {
     const generic = e.walk((x) => x instanceof InternalRpcError || x instanceof InvalidInputRpcError || x instanceof TransactionRejectedRpcError || x instanceof UnknownRpcError);
     // Only while nothing more specific (a revert, too little for gas) has replaced the generic message.

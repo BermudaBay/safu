@@ -4,7 +4,7 @@ import { after, test } from 'node:test';
 import { createPublicClient, createTestClient, createWalletClient, encodeFunctionData, http, parseEther, zeroAddress, type Hex, type PublicClient } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import {
-  apiClient, ApiError, applyRelayQuote, batch, buildCreateSafe, chainFor, contractCall, deployments, deploymentStatus, editOwners, erc20Abi, erc20Transfer,
+  apiClient, ApiError, applyRelayQuote, batch, buildCreateSafe, chainFor, contractCall, deleteProposalHash, deployments, deploymentStatus, editOwners, erc20Abi, erc20Transfer,
   ethTransfer, LocalSigner, packPqSignatures, prepareExecution, relayFees, relayQuote, safeTxFromJson, safeTxHash, toSafeTx,
 } from '@safu/sdk';
 import { createApp, loadConfig } from '../src/app.ts';
@@ -121,6 +121,23 @@ test('create a Safu, propose, 2 PQ signatures, execute from an EOA', { skip: for
   }
   assert.equal(done.executed, true);
   assert.equal(done.executionTxHash, receipt.transactionHash);
+});
+
+test('only the proposer deletes a pending proposal, with its signature over DeleteProposal', { skip: fork }, async () => {
+  const tx = toSafeTx(ethTransfer(privateKeyToAccount(generatePrivateKey()).address, 1n), 1n);
+  const hash = safeTxHash({ chainId: 1, safe, tx });
+  const queued = await api.proposeTx(1, safe, tx, { ...s1.signSafeTx({ chainId: 1, safe, tx }), kind: 'pq' });
+  assert.equal(queued.proposer, s1.owner);
+  await api.addSignature(1, hash, { ...s2.signSafeTx({ chainId: 1, safe, tx }), kind: 'pq' });
+  const digest = deleteProposalHash({ chainId: 1, safe, safeTxHash: hash });
+  const consent = (s: LocalSigner) => ({ ...s.signSafeMessage({ chainId: 1, safe, hash: digest }), kind: 'pq' as const });
+  await rejects(api.deleteTx(1, hash, consent(s2)), 403, /only the proposer/);
+  await rejects(api.deleteTx(1, hash, { ...consent(s1), signature: consent(s2).signature }), 400, /bad signature/);
+  // The proposal's own signature (over safeTxHash) is no consent to delete.
+  await rejects(api.deleteTx(1, hash, { ...s1.signSafeTx({ chainId: 1, safe, tx }), kind: 'pq' }), 400, /bad signature/);
+  assert.deepEqual(await api.deleteTx(1, hash, consent(s1)), { deleted: true });
+  assert.equal((await api.txs(1, safe)).some((t) => t.safeTxHash === hash), false);
+  await rejects(api.deleteTx(1, hash, consent(s1)), 404, /unknown tx/);
 });
 
 test('unproven keys are rejected', { skip: fork }, async () => {

@@ -36,7 +36,7 @@ export function parseRoute(path: string): Route {
   if (path === '/keys') return { view: 'settings', kind: 'key' };
   const tab = /^\/settings\/(key|app)\/?$/.exec(path);
   if (tab) return { view: 'settings', kind: tab[1] };
-  const m = /^\/safe\/(0x[0-9a-fA-F]{40})(?:\/(assets|transactions|queue|apps|settings|new|owners|migrate))?(?:\/(\w+))?(?:\/(0x[0-9a-fA-F]{40}))?\/?$/.exec(path);
+  const m = /^\/safe\/(0x[0-9a-fA-F]{40})(?:\/(assets|transactions|queue|apps|settings|address-book|new|owners|migrate))?(?:\/(\w+))?(?:\/(0x[0-9a-fA-F]{40}))?\/?$/.exec(path);
   if (!m) return { view: 'safes' };
   const view = m[2] === 'queue' ? 'transactions' : (m[2] as View | undefined) ?? 'dashboard';
   return { view, safe: getAddress(m[1]), kind: m[3], token: m[4] ? getAddress(m[4]) : undefined };
@@ -170,7 +170,7 @@ export function Nav({ route }: { route: Route }) {
     ...(app.platform.kind === 'extension' ? [] : [{ href: to('/apps'), label: 'Apps', icon: Blocks, active: !!s && route.view === 'apps' }]),
   ];
   items.push(
-    { href: '/address-book', label: 'Address book', icon: BookUser, active: route.view === 'address-book' },
+    { href: s ? `/safe/${s}/address-book` : '/address-book', label: 'Address book', icon: BookUser, active: route.view === 'address-book' },
     { href: s ? `/safe/${s}/settings` : '/settings', label: 'Settings', icon: SettingsIcon, active: route.view === 'settings' || route.view === 'owners' },
   );
   return (
@@ -250,8 +250,7 @@ function SafeCard() {
         <SafeMenu current={address} />
       </div>
       <div className="flex h-6 items-center gap-1.5 overflow-hidden">
-        {info && (info.isPQ ? <Chip tone="brand">leanSPHINCS owners</Chip> : <Chip tone="warn">ECDSA owners</Chip>)}
-        {info && <Chip>v{info.version}</Chip>}
+        {info && <Chip tone={info.isPQ ? 'brand' : 'warn'}>{info.isPQ ? 'Safu' : 'Safe'} v{info.version}</Chip>}
       </div>
       {/* Always there, so the card keeps its size: a legacy Safe cannot propose until it is upgraded (Home or Settings → Setup). */}
       <Button
@@ -267,12 +266,15 @@ function SafeCard() {
   );
 }
 
-/** The wordmark with the research-software tag after "PQAI SAFU", on its baseline. */
+/** The wordmark with the research-software tag below "PQAI SAFU", its letters spread across the same width. */
 export function Brand() {
   return (
-    <div className="flex shrink-0 items-end gap-3">
+    <div className="flex shrink-0 flex-col gap-1">
       <Link href="/" aria-label="Home" className="shrink-0"><Wordmark /></Link>
-      <span className="mb-px text-[11px] font-bold uppercase leading-none tracking-wider text-yellow-600 dark:text-yellow-400">Experimental</span>
+      <span aria-hidden className="flex justify-between px-[3.4%] text-[11px] font-bold uppercase leading-none text-yellow-600 dark:text-yellow-400">
+        {[...'Experimental'].map((ch, i) => <span key={i}>{ch}</span>)}
+      </span>
+      <span className="sr-only">Experimental</span>
     </div>
   );
 }
@@ -282,7 +284,7 @@ export function Colophon({ theme }: { theme?: boolean }) {
   const app = useApp();
   return (
     <div className="flex items-center gap-2 px-6 py-4 text-xs text-mute tabular-nums">
-      Safu v{version}
+      Safu frontend v{version}
       <span aria-hidden>·</span>
       <a href="https://github.com/BermudaBay/safu" target="_blank" rel="noreferrer" className="hover:text-ink hover:underline">GitHub</a>
       {theme && <ThemeToggle className="ml-auto size-8" theme={app.theme.theme} toggle={app.theme.toggle} />}

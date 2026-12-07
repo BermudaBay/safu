@@ -1,4 +1,4 @@
-import type { Address, Hex } from 'viem';
+import { hashTypedData, type Address, type Hex } from 'viem';
 import type { RelayInfo, RelayQuoteJson } from './relay.ts';
 import type { Operation, SafeTx } from './safe.ts';
 
@@ -12,11 +12,28 @@ export type QueuedTx = {
   chainId: number; safe: Address; safeTxHash: Hex; tx: SafeTxJson; signatures: TxSignature[]; executed: boolean; executionTxHash?: Hex;
   /** Executed with a failed inner call (relayed form: nonce used, refund paid). */
   failed?: boolean;
+  /** The owner whose signature came with the proposal: the one owner who may delete it from the queue. */
+  proposer?: Address;
 };
 /** A chain the backend serves; `relay` when its relayer is on there. */
 export type ChainEntry = { chainId: number; relay?: RelayInfo };
 /** EIP-712 PQOwnerRegistration signed by `signer`, a current (ECDSA) owner of `safe`. */
 export type Registration = { safe: Address; publicKey: Hex; signer: Address; signature: Hex };
+
+/**
+ * EIP-712 DeleteProposal: the proposer's consent to take its proposal out of the queue. A PQ owner signs its hash as a
+ * Safe message (the backend checks it on the owner contract), an ECDSA owner signs the typed data.
+ */
+export function deleteProposalTypedData({ chainId, safe, safeTxHash }: { chainId: number; safe: Address; safeTxHash: Hex }) {
+  return {
+    domain: { name: 'safu', version: '1', chainId, verifyingContract: safe },
+    types: { DeleteProposal: [{ name: 'safeTxHash', type: 'bytes32' }] },
+    primaryType: 'DeleteProposal',
+    message: { safeTxHash },
+  } as const;
+}
+
+export const deleteProposalHash = (p: { chainId: number; safe: Address; safeTxHash: Hex }): Hex => hashTypedData(deleteProposalTypedData(p));
 
 export function safeTxToJson(tx: SafeTx): SafeTxJson {
   return {
@@ -66,6 +83,9 @@ export function apiClient(baseUrl: string) {
     tx: (chainId: number, safeTxHash: Hex) => req<QueuedTx>('GET', `/api/${chainId}/txs/${q(safeTxHash)}`),
     addSignature: (chainId: number, safeTxHash: Hex, sig: TxSignature) =>
       req<QueuedTx>('POST', `/api/${chainId}/txs/${q(safeTxHash)}/signatures`, sig),
+    /** Deletes a pending proposal; `sig` is the proposer's signature over deleteProposalHash. */
+    deleteTx: (chainId: number, safeTxHash: Hex, sig: TxSignature) =>
+      req<{ deleted: true }>('POST', `/api/${chainId}/txs/${q(safeTxHash)}/delete`, sig),
     putRegistration: (chainId: number, reg: Registration) => req<Registration>('PUT', `/api/${chainId}/registrations`, reg),
     registrations: (chainId: number, safe: Address) => req<Registration[]>('GET', `/api/${chainId}/registrations?safe=${q(safe)}`),
     safes: (chainId: number, owner: Address) => req<Address[]>('GET', `/api/${chainId}/safes?owner=${q(owner)}`),

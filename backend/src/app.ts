@@ -7,9 +7,9 @@ import {
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import {
-  applyRelayQuote, chainFor, chains as knownChains, checkSigningPolicy, deployments, encodeExecTransaction, hasRelayFees, isPQSingleton, maxGasRefund, migrationAbi,
+  applyRelayQuote, chainFor, chains as knownChains, checkSigningPolicy, deleteProposalHash, deployments, encodeExecTransaction, hasRelayFees, isPQSingleton, maxGasRefund, migrationAbi,
   ownerPublicKey, packEcdsaSignatures, packPqSignatures, PolicyError, PQ_SIGNATURE_BYTES, quoteToJson, RELAY_GAS, registrationTypedData, relayBaseGas,
-  relayFees, safeAbi, safeTxFromJson, safeTxHash, safeTxToJson, safuOwnerAbi, toSafeTx, verifyKeyProof,
+  relayFees, safeAbi, safeMessageHash, safeTxFromJson, safeTxHash, safeTxToJson, safuOwnerAbi, simulateCall, toSafeTx, verifyKeyProof,
   type Call, type QueuedTx, type RelayInfo, type SafeTx, type TxSignature,
 } from '@safu/sdk';
 import { openDb } from './db.ts';
@@ -131,8 +131,6 @@ const SINGLETONS: Address[] = [
   '0xfb1bffC9d739B8D520DaF37dF666da4C687191EA', '0x41675C099F32341bf84BFc5382aF534df5C7461a', '0x29fcB43b46531BcA003ddC8FCB67FFE91900C762',
   '0xFf51A5898e281Db6DfC7855790607438dF2ca44b', '0xEdd160fEBBD92E350D4D398fb636302fccd67C7e',
 ];
-const cfhAbi = parseAbi(['function simulate(address targetContract, bytes calldataPayload) returns (bytes response)']);
-const accessorAbi = parseAbi(['function simulate(address to, uint256 value, bytes data, uint8 operation) returns (uint256, bool, bytes)']);
 
 type Body = Record<string, unknown>;
 const address = (v: unknown, what: string): Address => (typeof v === 'string' && isAddress(v, { strict: false }) ? getAddress(v) : bad(`bad ${what}`));
@@ -305,16 +303,8 @@ export function createApp(config: Config): Server {
 
   /** Gas the inner call uses when the Safe runs it (SimulateTxAccessor through the fallback handler's simulate). */
   async function innerGas(client: PublicClient, safe: Address, tx: Call): Promise<readonly [bigint, boolean]> {
-    let response: Hex = '0x';
-    try {
-      const payload = encodeFunctionData({ abi: accessorAbi, functionName: 'simulate', args: [tx.to, tx.value, tx.data, tx.operation] });
-      const { data } = await client.call({ to: safe, data: encodeFunctionData({ abi: cfhAbi, functionName: 'simulate', args: [deployments.SimulateTxAccessor, payload] }) });
-      response = decodeFunctionResult({ abi: cfhAbi, functionName: 'simulate', data: data ?? '0x' });
-    } catch {
-      bad('cannot estimate the call');
-    }
-    const [estimate, success] = decodeAbiParameters([{ type: 'uint256' }, { type: 'bool' }, { type: 'bytes' }], response);
-    return [estimate, success] as const;
+    const sim = await simulateCall(client, safe, tx).catch(() => bad('cannot estimate the call'));
+    return [sim.gas, sim.success] as const;
   }
 
   async function quote(chainId: number, client: PublicClient, relay: RelayInfo, safe: Address, t: SafeTx) {
@@ -325,7 +315,7 @@ export function createApp(config: Config): Server {
     const draft = applyRelayQuote(toSafeTx(call, t.nonce), { safeTxGas: 1n, baseGas: 0n, gasPrice: ceiling, refundReceiver: relay.receiver, fees });
     await policy(client, chainId, safe, draft);
     const [inner, success] = await innerGas(client, safe, draft);
-    if (!success) bad('the call fails');
+    if (!success) bad(call.value > (await client.getBalance({ address: safe })) ? 'the Safe holds less than it sends' : 'the call fails');
     // The margin keeps the inner call from being starved by a submitter-chosen gas limit.
     const safeTxGas = (inner * 6n) / 5n + 40_000n;
     if (safeTxGas > MAX_RELAY_SAFE_TX_GAS) bad('call too heavy to relay: execute from your wallet');
@@ -515,6 +505,23 @@ export function createApp(config: Config): Server {
         await checkSignature(client, chainId, q.safe, safeTxFromJson(q.tx), owners, sig);
         db.putSignature(chainId, hash, sig);
         return db.tx(chainId, hash);
+      }
+      case 'POST txs : delete': {
+        // Only the proposer, with a signature over DeleteProposal(safeTxHash) by the owner that proposed.
+        const hash = bytes32(rest[1], 'safeTxHash');
+        const q = db.tx(chainId, hash) ?? fail(404, 'unknown tx');
+        const sig = parseSignature(body);
+        if (q.executed) fail(409, 'already executed');
+        if (!q.proposer || !isAddressEqual(sig.owner, q.proposer)) fail(403, 'only the proposer can delete');
+        const digest = deleteProposalHash({ chainId, safe: q.safe, safeTxHash: hash });
+        const valid = sig.kind === 'pq'
+          ? size(sig.signature) === PQ_SIGNATURE_BYTES && await client.readContract({
+            address: sig.owner, abi: safuOwnerAbi, functionName: 'isValidSignature', args: [safeMessageHash({ chainId, safe: q.safe, hash: digest }), sig.signature],
+          }).then((m) => m === MAGIC_VALUE, () => false)
+          : size(sig.signature) === 65 && await recoverAddress({ hash: digest, signature: sig.signature }).then((a) => isAddressEqual(a, sig.owner), () => false);
+        if (!valid) bad('bad signature');
+        if (!db.remove(chainId, hash)) fail(409, 'no longer pending');
+        return { deleted: true };
       }
       case 'PUT registrations': {
         const reg = {

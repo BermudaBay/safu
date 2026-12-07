@@ -35,7 +35,7 @@ export function WebShell({ route }: { route: Route }) {
   return (
     <div className="flex min-h-dvh flex-col bg-background">
       <header className="sticky top-0 z-40 w-full border-b border-border bg-background/85 backdrop-blur">
-        <div className="flex h-[4.5rem] w-full items-center gap-3 px-5">
+        <div className="flex h-20 w-full items-center gap-3 px-5">
           <Brand />
           <div className="ml-auto flex shrink-0 items-center gap-2">
             <ThemeToggle className="size-8" theme={app.theme.theme} toggle={app.theme.toggle} />
@@ -49,7 +49,7 @@ export function WebShell({ route }: { route: Route }) {
           inert={hidden}
           onTransitionEnd={(e) => e.target === e.currentTarget && setSliding(false)}
           className={cn(
-            'sticky top-[4.5rem] z-30 h-[calc(100dvh-4.5rem)] shrink-0 bg-surface transition-[width] duration-200 ease-out',
+            'sticky top-20 z-30 h-[calc(100dvh-5rem)] shrink-0 bg-surface transition-[width] duration-200 ease-out',
             hidden ? 'w-0' : 'w-60 border-r border-border',
             (hidden || sliding) && 'overflow-hidden',
           )}
@@ -62,7 +62,7 @@ export function WebShell({ route }: { route: Route }) {
           </div>
         </aside>
         {/* The handle: on the sidebar's edge, or snapped to the window's edge while the sidebar is hidden. */}
-        <div className="sticky top-[4.5rem] z-30 h-[calc(100dvh-4.5rem)] w-0 shrink-0">
+        <div className="sticky top-20 z-30 h-[calc(100dvh-5rem)] w-0 shrink-0">
           <button
             type="button"
             aria-label={hidden ? 'Show sidebar' : 'Hide sidebar'}

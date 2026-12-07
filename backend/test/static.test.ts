@@ -49,7 +49,7 @@ test('serves index and hashed assets with the security headers', async () => {
 });
 
 test('app paths get the app (index.html, no-cache); HEAD too', async () => {
-  for (const path of ['/safe/0x52908400098527886E0F7030069857D2E4169EE7/assets', '/address-book', '/safe/0x52908400098527886E0F7030069857D2E4169EE7/settings/app']) {
+  for (const path of ['/safe/0x52908400098527886E0F7030069857D2E4169EE7/assets', '/address-book', '/settings/key', '/settings/app', '/safe/0x52908400098527886E0F7030069857D2E4169EE7/address-book', '/safe/0x52908400098527886E0F7030069857D2E4169EE7/settings/app']) {
     const r = await get(path);
     assert.equal(r.status, 200, path);
     assert.equal(r.body, '<!doctype html>', path);

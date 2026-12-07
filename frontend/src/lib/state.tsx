@@ -72,18 +72,38 @@ export function useApp(): AppState {
   return c;
 }
 
+const rpcCode = (e: unknown) => (e as { code?: number } | null)?.code;
+
+/**
+ * Switches the wallet to `chainId`, adding the chain when the wallet does not know it. MetaMask grants chains per site:
+ * adding a chain does not grant it, and a chain the site may not use fails with 4100. Then the site asks for its
+ * permissions again (the wallet's connect dialog, where the chain can be ticked) and switches once more.
+ */
 async function ensureChain(provider: Eip1193, chainId: number, rpcUrl?: string) {
-  if (Number(await provider.request({ method: 'eth_chainId' })) === chainId) return;
+  const current = async () => Number(await provider.request({ method: 'eth_chainId' }));
+  if ((await current()) === chainId) return;
+  const c = chainFor(chainId, rpcUrl);
+  const regrant = () => provider.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] });
+  const switchTo = async () => {
+    try {
+      await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: toHex(chainId) }] });
+    } catch (e) {
+      if (rpcCode(e) !== 4100) throw e;
+      await regrant();
+      await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: toHex(chainId) }] });
+    }
+  };
   try {
-    await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: toHex(chainId) }] });
+    await switchTo();
   } catch (e) {
-    if ((e as { code?: number }).code !== 4902) throw e;
-    const c = chainFor(chainId, rpcUrl);
+    if (rpcCode(e) !== 4902) throw e;
     await provider.request({
       method: 'wallet_addEthereumChain',
       params: [{ chainId: toHex(chainId), chainName: c.name, nativeCurrency: c.nativeCurrency, rpcUrls: c.rpcUrls.default.http.slice(0, 1) }],
-    });
+    }).catch((e2: unknown) => { if (rpcCode(e2) !== 4100) throw e2; });
+    await switchTo();
   }
+  if ((await current()) !== chainId) throw new Error(`Switch your wallet to ${c.name}, then try again.`);
 }
 
 export function AppProvider({ platform, shell, children }: { platform: Platform; shell: Shell; children: ReactNode }) {

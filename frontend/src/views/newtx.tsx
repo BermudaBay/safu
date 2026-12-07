@@ -1,11 +1,11 @@
 import { batch, contractCall, erc20Abi, erc20Transfer, ethTransfer, messageHash, parseTypedData, signMessageCall, type Call, type SafeMessage } from '@safu/sdk';
 import { Check, Copy, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { formatUnits, getAddress, isHex, parseUnits, zeroAddress, type Address, type Hex } from 'viem';
+import { formatUnits, getAddress, isHex, zeroAddress, type Address, type Hex } from 'viem';
 import { Link, useLocation } from 'wouter';
 import { saveMessage } from '../lib/messages.ts';
 import { useApp, useSafe } from '../lib/state.tsx';
-import { amount, errMsg, sameHex } from '../lib/utils.ts';
+import { amount, errMsg, parseAmount, sameHex } from '../lib/utils.ts';
 import { Button, Card, Field, Input, Loading, Notice, Segmented, Select, Textarea } from '../ui/kit.tsx';
 import { AddressBookList } from './addressbook.tsx';
 import { useAssets, type Asset } from './assets.tsx';
@@ -22,7 +22,7 @@ function toCall(r: Row, decimals: number): Call {
   if (!validAddress(r.to)) throw new Error(`Bad address ${r.to || '(empty)'}`);
   const data = (r.data.trim() || '0x') as Hex;
   if (!isHex(data) || data.length % 2) throw new Error('Data must be hex');
-  return contractCall(getAddress(r.to.trim()), data, r.value.trim() ? parseUnits(r.value.trim(), decimals) : 0n);
+  return contractCall(getAddress(r.to.trim()), data, parseAmount(r.value, decimals));
 }
 
 /** The address book name of a typed address, as a field hint. */
@@ -92,7 +92,7 @@ export function NewTx({ kind: initial, token: initialToken }: { kind?: string; t
   if (signature) {
     return (
       <Card title="Message signed">
-        <p className="text-sm text-body">Give the app this signature: it checks it with the Safe (EIP-1271 isValidSignature).</p>
+        <p className="text-sm text-body">Give the app this signature: it checks it with the Safe (EIP-1271 isValidSignature). A copy stays on this device under Messages.</p>
         <p className="truncate rounded-md bg-surface-soft p-3 font-mono text-xs text-ink">{signature}</p>
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={() => navigate(`/safe/${address}/transactions/messages`)}>Done</Button>
@@ -125,12 +125,12 @@ export function NewTx({ kind: initial, token: initialToken }: { kind?: string; t
     try {
       if (kind === 'eth') {
         if (!validAddress(to)) throw new Error('Bad recipient');
-        setCall(ethTransfer(getAddress(to.trim()), parseUnits(value.trim() || '0', decimals)));
+        setCall(ethTransfer(getAddress(to.trim()), parseAmount(value, decimals)));
       } else if (kind === 'erc20') {
         const t = picked?.address ?? (validAddress(token) ? getAddress(token.trim()) : undefined);
         if (!t || !validAddress(to)) throw new Error('Bad address');
         const dec = picked?.decimals ?? (await app.client.readContract({ address: t, abi: erc20Abi, functionName: 'decimals' }));
-        setCall(erc20Transfer(t, getAddress(to.trim()), parseUnits(value.trim() || '0', dec)));
+        setCall(erc20Transfer(t, getAddress(to.trim()), parseAmount(value, dec)));
       } else if (kind === 'message') {
         if (!message) throw new Error(typed.error ? `Typed data: ${typed.error}` : 'Enter a message');
         if (info.offchainMessages) return setOffchain(message);

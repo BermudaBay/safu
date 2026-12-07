@@ -130,7 +130,7 @@ export function AddressBook() {
         </Field>
       )}
       {!entries.length ? (
-        <p className="py-8 text-center text-sm text-mute">No names on {app.chain.name} yet. Add one, or import a CSV exported from Safe&#123;Wallet&#125;.</p>
+        <p className="py-8 text-center text-sm text-mute">No names on {app.chain.name} yet. Add one, or import an address book CSV.</p>
       ) : (
         <div className="flex flex-col">
           {shown.map((e) => (form === e.address ? <ContactForm key={e.address} initial={e} onDone={() => setForm(null)} /> : (

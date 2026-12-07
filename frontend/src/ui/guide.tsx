@@ -237,11 +237,14 @@ export function GuidePanel({ chooser, actions = {} }: { chooser?: boolean; actio
       }
     >
       {chooser && (
-        <p className="text-sm text-body">
-          {g.track === 'migrate'
-            ? 'Your existing Safe upgrades to PQAI in place, keeping its address and assets; its owners become leanSPHINCS keys.'
-            : 'Your new PQAI Safe is owned by leanSPHINCS keys, not ECDSA keys.'}
-        </p>
+        <div className="flex items-start justify-between gap-4">
+          <p className="text-sm text-body">
+            {g.track === 'migrate'
+              ? 'Your existing Safe upgrades to PQAI in place, keeping its address and assets; its owners become leanSPHINCS keys.'
+              : 'Your new PQAI Safe is owned by leanSPHINCS keys, not ECDSA keys.'}
+          </p>
+          <span className="shrink-0">{toggle}</span>
+        </div>
       )}
       {!g.hidden && <Strip track={g.track} steps={g.steps} current={current.id} shown={step.id} pick={Object.fromEntries(Object.keys(actions).map((id) => [id, () => setPicked(id as StepId)]))} />}
       {action && (

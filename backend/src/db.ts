@@ -48,6 +48,10 @@ export function openDb(path: string) {
     executed: q('update txs set status = ?, execution_tx_hash = ? where chain_id = ? and safe = ? and safe_tx_hash = ? and status = 0'),
     settle: q('update txs set status = ?, scan_from = ? where chain_id = ? and safe_tx_hash = ? and status = 0'),
     sigs: q('select owner, signature, kind from signatures where chain_id = ? and safe_tx_hash = ? order by owner'),
+    // The proposal's own signature is stored first, in the same transaction as the tx.
+    proposer: q('select owner from signatures where chain_id = ? and safe_tx_hash = ? order by rowid limit 1'),
+    dropSigs: q('delete from signatures where chain_id = ? and safe_tx_hash = ?'),
+    dropTx: q('delete from txs where chain_id = ? and safe_tx_hash = ? and status = 0'),
     putSig: q('insert or ignore into signatures (chain_id, safe_tx_hash, owner, kind, signature) values (?, ?, ?, ?, ?)'),
     putReg: q('insert or replace into registrations (chain_id, safe, signer, public_key, signature) values (?, ?, ?, ?, ?)'),
     reg: q('select public_key from registrations where chain_id = ? and safe = ? and signer = ?'),
@@ -68,6 +72,7 @@ export function openDb(path: string) {
     safeTxHash: r.safe_tx_hash,
     tx: JSON.parse(r.tx) as SafeTxJson,
     signatures: s.sigs.all(r.chain_id, r.safe_tx_hash) as TxSignature[],
+    proposer: (s.proposer.get(r.chain_id, r.safe_tx_hash) as { owner: Address } | undefined)?.owner,
     executed: r.status === EXECUTED || r.status === FAILED,
     ...(r.execution_tx_hash ? { executionTxHash: r.execution_tx_hash } : {}),
     ...(r.status === FAILED ? { failed: true } : {}),
@@ -102,6 +107,19 @@ export function openDb(path: string) {
     /** A due tx not found executed: replaced once the scan reached the head, else continue from `next`. */
     settle: (chainId: number, hash: Hex, next: number | null) =>
       s.settle.run(next === null ? REPLACED : PENDING, next ?? 0, chainId, hash),
+    /** Deletes a pending proposal and its signatures; false when it is gone or no longer pending. */
+    remove(chainId: number, hash: Hex): boolean {
+      db.exec('begin');
+      try {
+        const removed = s.dropTx.run(chainId, hash).changes > 0;
+        if (removed) s.dropSigs.run(chainId, hash);
+        db.exec('commit');
+        return removed;
+      } catch (e) {
+        db.exec('rollback');
+        throw e;
+      }
+    },
     putSignature: (chainId: number, hash: Hex, sig: TxSignature) => s.putSig.run(chainId, hash, sig.owner, sig.kind, sig.signature),
     /** Stores the registration; a replaced key of the signer is kept as superseded, so its attestation cannot be replayed. */
     putRegistration(chainId: number, r: Registration) {

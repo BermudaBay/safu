@@ -27,7 +27,7 @@ function SafeDetails() {
   return (
     <Card title="Safe details">
       <Rows rows={[
-        ['Version', <span className="flex flex-wrap items-center gap-1.5">v{info.version}{info.isPQ ? <Chip tone="brand">leanSPHINCS owners</Chip> : <Chip tone="warn">ECDSA owners</Chip>}</span>],
+        ['Version', <Chip tone={info.isPQ ? 'brand' : 'warn'}>{info.isPQ ? 'Safu' : 'Safe'} v{info.version}</Chip>],
         ['Nonce', String(info.nonce)],
         ['Threshold', `${info.threshold} of ${info.owners.length}`],
         ['Singleton', <span className="flex flex-wrap items-center gap-1.5"><AddressText address={info.singleton} className="break-all" />{name && <Chip>{name}</Chip>}</span>],
