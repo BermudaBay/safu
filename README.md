@@ -26,6 +26,17 @@ Mostly published code, joined by a thin layer of safu's own (nSLOC: comments and
 
 About 305 nSLOC new or changed in all; the rest is used as published.
 
+## Deployments
+
+Safu 2.0.4, at the same addresses on Ethereum and Gnosis; verified on Sourcify (both chains) and Blockscout (Ethereum).
+
+| Contract | Ethereum | Gnosis |
+|---|---|---|
+| LeanSphincsLayeredAsm | [`0x97440A65BAb301038c26c5A94a4762693145091a`](https://etherscan.io/address/0x97440A65BAb301038c26c5A94a4762693145091a#code) | [`0x97440A65BAb301038c26c5A94a4762693145091a`](https://gnosisscan.io/address/0x97440A65BAb301038c26c5A94a4762693145091a#code) |
+| SafuOwnerFactory | [`0x365E56bA2709d63c87541AD59bc40c0C0E1A1FAa`](https://etherscan.io/address/0x365E56bA2709d63c87541AD59bc40c0C0E1A1FAa#code) | [`0x365E56bA2709d63c87541AD59bc40c0C0E1A1FAa`](https://gnosisscan.io/address/0x365E56bA2709d63c87541AD59bc40c0C0E1A1FAa#code) |
+| Safu | [`0x8a9730cf19808ab004759F6f14139C87b48C40DA`](https://etherscan.io/address/0x8a9730cf19808ab004759F6f14139C87b48C40DA#code) | [`0x8a9730cf19808ab004759F6f14139C87b48C40DA`](https://gnosisscan.io/address/0x8a9730cf19808ab004759F6f14139C87b48C40DA#code) |
+| SafuMigration | [`0xd76761422A02958848370e17664a1e1ccA884046`](https://etherscan.io/address/0xd76761422A02958848370e17664a1e1ccA884046#code) | [`0xd76761422A02958848370e17664a1e1ccA884046`](https://gnosisscan.io/address/0xd76761422A02958848370e17664a1e1ccA884046#code) |
+
 ## Credit
 
 safu stands on the post-quantum signature work of **Nicolas Consigny** in
