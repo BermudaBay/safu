@@ -1,6 +1,6 @@
 import {
   applyRelayQuote, checkSigningPolicy, decodeDowngrade, decodeSafeTx, deleteProposalHash, deleteProposalTypedData, deployments, earlierDeployments, isMultiSend, keyOwnerOf, knownTokens, maxGasRefund, packEcdsaSignatures, packPqSignatures, prepareExecution,
-  relayQuote, SAFE_MIGRATION, safeTxFromJson, safeTxHash, safeTxTypedData, safuVersion, simulateCall, toSafeTx, type Call, type DecodedCall, type Downgrade, type QueuedTx, type SafeInfo, type SafeTx, type Token,
+  relayQuote, SAFE_MIGRATION, safeTxFromJson, safeTxHash, safeTxTypedData, safuVersion, simulateCall, toSafeTx, withoutRelay, type Call, type DecodedCall, type Downgrade, type QueuedTx, type SafeInfo, type SafeTx, type Token,
   type TxSignature,
 } from '@safu/sdk';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Ban, Check, ChevronDown, Clock, Code, ExternalLink, Hash, Layers, PenLine, Plus, Puzzle, Settings2, Trash2, UserCog, X, type LucideIcon } from 'lucide-react';
@@ -11,7 +11,7 @@ import { nextNonce, useApp, useLoad, useSafe, verifiedRegistrations } from '../l
 import { savedMessages, messageText, type SavedMessage } from '../lib/messages.ts';
 import { amount, amountUp, cn, nameAndAddr, sameHex, shortAddr, visualAmount } from '../lib/utils.ts';
 import {
-  AddressText, Blockie, Button, buttonVariants, Chip, ConfirmationsChip, CopyButton, Loading, Menu, menuItem, Notice, Rows, Segmented, ShellCtx, useBoxed, useFlat,
+  AddressText, Blockie, Button, buttonVariants, Chip, ConfirmationsChip, CopyButton, Loading, Menu, menuItem, Notice, Rows, ShellCtx, useBoxed, useFlat,
 } from '../ui/kit.tsx';
 import { Hint, useGuide } from '../ui/guide.tsx';
 import { TokenIcon } from '../ui/token.tsx';
@@ -504,7 +504,7 @@ export function QueueRow({ q }: { q: QueuedTx }) {
   const sign = useSigner();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<'sign' | 'exec' | 'delete' | null>(null);
-  const [rejecting, setRejecting] = useState(false);
+  const [redo, setRedo] = useState<Call | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const parsed = (() => {
     try {
@@ -545,6 +545,11 @@ export function QueueRow({ q }: { q: QueuedTx }) {
   const viaWallet = !short;
   const relayerNote = !app.relay ? 'Relayer unavailable' : !canRelay ? 'Signed for another relayer' : short ? 'Safe balance too low' : 'Gas paid back by the Safe';
   const walletNote = short ? 'Safe balance too low' : 'Your wallet pays gas; the Safe still refunds the relayer';
+  const resign = () => {
+    const t = withoutRelay(tx, info.address, app.relay);
+    setRedo({ to: t.to, value: t.value, data: t.data, operation: t.operation });
+    setOpen(true);
+  };
 
   // Reject: an empty tx at this nonce, signed and executed like any other. Delete: off chain, the proposer only.
   const isOwner = !!me && info.owners.some((o) => sameHex(o.address, me));
@@ -641,6 +646,12 @@ export function QueueRow({ q }: { q: QueuedTx }) {
                   <span className="font-semibold">Connected wallet</span>
                   <span className="text-xs text-mute">{walletNote}</span>
                 </button>
+                {isOwner && (
+                  <button type="button" className={cn(menuItem, 'flex-col items-start gap-0 disabled:pointer-events-none disabled:opacity-50')} disabled={!!busy} onClick={() => { close(); resign(); }}>
+                    <span className="font-semibold">Re-sign for wallet gas</span>
+                    <span className="text-xs text-mute">Owners sign a copy; the Safe pays nothing back</span>
+                  </button>
+                )}
               </>
             )}
           </Menu>
@@ -678,12 +689,12 @@ export function QueueRow({ q }: { q: QueuedTx }) {
       </div>
       {open && (
         <Expanded
-          main={rejecting ? (
+          main={redo ? (
             <Review
-              call={{ to: info.address, value: 0n, data: '0x', operation: 0 }}
+              call={redo}
               nonce={tx.nonce}
-              onBack={() => setRejecting(false)}
-              onDone={() => { setRejecting(false); reload(); }}
+              onBack={() => setRedo(null)}
+              onDone={() => { setRedo(null); reload(); }}
             />
           ) : (
             <>
@@ -693,7 +704,7 @@ export function QueueRow({ q }: { q: QueuedTx }) {
               {down && <DowngradeCheck down={down} />}
               {relayed && ready && tx.nonce === info.nonce && short && (
                 <Notice tone="warn" title="Safe balance too low">
-                  {short} Send some {app.chain.nativeCurrency.symbol} to the Safe first, then execute with the relayer or your wallet.
+                  {short} Send some {app.chain.nativeCurrency.symbol} to the Safe first, or re-sign it for wallet gas (arrow next to Execute).
                 </Notice>
               )}
               <DetailsBox method={decoded.function} open>
@@ -707,7 +718,7 @@ export function QueueRow({ q }: { q: QueuedTx }) {
                       <Trash2 />{confirmDelete ? 'Delete from queue?' : 'Delete'}
                     </Button>
                   )}
-                  {canReject && <Button size="sm" variant="secondary" onClick={() => setRejecting(true)}><Ban />Reject</Button>}
+                  {canReject && <Button size="sm" variant="secondary" onClick={() => setRedo({ to: info.address, value: 0n, data: '0x', operation: 0 })}><Ban />Reject</Button>}
                 </div>
               )}
             </>
@@ -745,6 +756,11 @@ export function QueueList({ limit }: { limit?: number }) {
     </div>
   );
 }
+
+const GAS = [
+  { value: 'wallet', title: 'Connected wallet', note: 'The wallet that executes pays the gas' },
+  { value: 'relay', title: 'Relayer', note: 'The Safe pays the gas back' },
+] as const;
 
 /** Decoded review of a call as the next Safe tx (optionally in the relayed form), then one Sign prompt (it proposes too). */
 export function Review({ call, onBack, onDone, check, nonce: fixed }: {
@@ -796,14 +812,6 @@ export function Review({ call, onBack, onDone, check, nonce: fixed }: {
 
   return (
     <div className="flex flex-col gap-4">
-      {app.relay && (
-        <Segmented
-          className="self-start"
-          value={gas}
-          onChange={setGas}
-          items={[{ value: 'wallet', label: 'Gas: my wallet' }, { value: 'relay', label: 'Relayer' }]}
-        />
-      )}
       <TxWarnings call={decoded} />
       <CallTree call={decoded} />
       {keys && <KeysCheck keys={keys} attested={attested.data} />}
@@ -812,7 +820,7 @@ export function Review({ call, onBack, onDone, check, nonce: fixed }: {
       {prep.error ? <Notice tone="warn" title="Cannot propose">{(prep.error as Error).message}</Notice> : null}
       {prep.data?.short && (
         <Notice tone="warn" title="Safe balance too low to relay">
-          {prep.data.short} Send some {app.chain.nativeCurrency.symbol} to the Safe first, or choose Gas: my wallet.
+          {prep.data.short} Send some {app.chain.nativeCurrency.symbol} to the Safe first, or let a connected wallet pay the gas (arrow next to Sign).
         </Notice>
       )}
       {!app.served && <Notice>No backend here.</Notice>}
@@ -820,7 +828,24 @@ export function Review({ call, onBack, onDone, check, nonce: fixed }: {
       <div className="flex justify-between gap-2">
         <Button variant="secondary" onClick={onBack}><ArrowLeft />Back</Button>
         <Hint at={keys ? 'propose' : undefined} side="top-end">
-          <Button busy={busy || prep.loading} disabled={!prep.data || !!prep.data.short || !app.served || notOwner || blocked} onClick={propose}>Sign</Button>
+          <div className="flex items-stretch">
+            <Button className={cn(app.relay && 'rounded-r-none')} busy={busy || prep.loading} disabled={!prep.data || !!prep.data.short || !app.served || notOwner || blocked} onClick={propose}>Sign</Button>
+            {app.relay && (
+              <Menu
+                label="Gas paid by"
+                align="end"
+                trigger={<ChevronDown />}
+                buttonClassName={cn(buttonVariants(), 'w-9 rounded-l-none border-l border-primary-foreground/25 px-0')}
+              >
+                {(close) => GAS.map((g) => (
+                  <button key={g.value} type="button" className={cn(menuItem, 'justify-between gap-4')} disabled={busy} onClick={() => { close(); setGas(g.value); }}>
+                    <span className="flex flex-col"><span className="font-semibold">{g.title}</span><span className="text-xs text-mute">{g.note}</span></span>
+                    <Check className={cn('text-ink', gas !== g.value && 'invisible')} />
+                  </button>
+                ))}
+              </Menu>
+            )}
+          </div>
         </Hint>
       </div>
     </div>
