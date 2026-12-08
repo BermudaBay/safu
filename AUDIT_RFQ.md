@@ -90,22 +90,13 @@ leanVM's own Lean proof of the security bound (`formal/lean_sphincs`, about 46,0
 ### Out of scope
 
 - **Safe v1.5.0 base as published**: the unchanged lines of `contracts/src/safe`.
-- **Safu 2.0.4's verifier** (`LeanSphincsLayeredAsm`, 295 nSLOC, byte-identical to nconsigny/SPHINCS- commit 4c76aaf) and the earlier `SafuOwner` and `SafuOwnerFactory`, now test fixtures in `contracts/test/legacy`, with which local tests build 2.0.4 Safes. The verifier stays on chain for Safes not yet upgraded; Safu 2.0.5 never calls it.
 - **Off-chain code**: the SDK, the signer, the backend and the app. The signer vendors leanVM's `lean_sphincs` and `keccak256` at b813e67 byte for byte (`sdk/wasm/vendor/leanvm`, with a `PINNED` file and SHA-256 sums) except `signing-key.patch` (+66 / −29 lines in `lib.rs` and `scheme.rs`). The patch adds a `SigningKey` that keeps the top tree between signatures and wipes its copies of `SK.seed` and `SK.prf` on drop; signatures stay byte-identical, as EthLib's vectors and the known answer check in CI. Firms may quote a review of the patch and of safu's wasm adapter over the crates (`sdk/wasm/signer`, 172 SLOC of Rust) as an option.
-
-### Design context: the upgrade from 2.0.4
-
-Safes on Safu 2.0.4 and the earlier safu deployments have owners with keys in 2.0.4's layout (`root ‖ P`), which the 2.0.5 verifier does not accept. They move to 2.0.5 with one `SafuMigration.migrate` that installs each owner's new key (same seed, leanVM's layout), signed at the Safe's threshold by the current owners with their earlier keys.
-
-The new keys are collected off chain, per Safe. Each owner's earlier `SafuOwner` signs, through ERC-1271, the typed-data registration `PQOwnerRegistration(address safe, bytes32 publicKey)` under the domain `{name: "safu", version: "1", chainId}`. The backend verifies it with an `eth_call` to `isValidSignature`, and accepts it only from a current owner and for a key proven under the 2.0.5 verifier. The app blocks signing an upgrade with any key that is not a verified registration of a current owner, and the SDK's signing policy refuses a migrate that installs a current owner's earlier key.
-
-This process is in scope as design context: whether the on-chain upgrade is safe given it. Its off-chain code is not.
 
 ### Known limitations
 
 - **Secrets in wasm memory.** The signer wipes the seed and `SK.prf`, but values derived while signing, such as FORS secrets, can stay in freed wasm heap. The app keeps the key in a signing Web Worker and terminates the worker on lock, which discards its whole wasm memory.
-- **The EIP-7623 calldata floor sets the cost of PQ transactions.** Each signature adds 7,840 bytes of `execTransaction` calldata, which the floor prices at about 310,000 gas, above the about 221,000 its calldata and execution would cost otherwise. A native transfer costs 335,510 gas from a 1-of-1 Safe and 645,390 from a 2-of-3. 2.0.5's verifier, about 5.5K gas cheaper per signature than 2.0.4's, leaves both within 200 gas of 2.0.4's.
-- **No on-chain check of the key layout.** `migrate` installs the keys it is given. Upgrading with the owners' earlier keys leaves a Safe no key can sign for, as a test shows; only the off-chain checks above prevent it.
+- **The EIP-7623 calldata floor sets the cost of PQ transactions.** Each signature adds 7,840 bytes of `execTransaction` calldata, which the floor prices at about 310,000 gas, above the about 221,000 its calldata and execution would cost otherwise. A native transfer costs 335,510 gas from a 1-of-1 Safe and 645,390 from a 2-of-3.
+- **No on-chain check of the keys.** `migrate` installs the public keys it is given; a key nobody holds leaves an owner that can never sign. Off chain, the backend queues a migration only if each new key has a KeyProof under the 2.0.5 verifier.
 - **Signature limit.** A key may sign at most 2³⁰ messages. The verifier is stateless and cannot count them; the signer must.
 
 ### Repository access
