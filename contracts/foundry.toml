@@ -14,10 +14,10 @@ ignored_warnings_from = ["src/safe"]
 remappings = ["forge-std/=lib/forge-std/src/"]
 gas_limit = 30000000
 
-# The verifier keeps its canonical build, and with it its CREATE2 address.
+# The legacy verifier keeps its canonical build, and with it its CREATE2 address.
 additional_compiler_profiles = [{ name = "verifier", via_ir = true, optimizer_runs = 200, evm_version = "osaka" }]
 compilation_restrictions = [
-  { paths = "src/verifier/LeanSphincsLayeredAsm.sol", version = "=0.8.33", via_ir = true, optimizer_runs = 200, evm_version = "osaka" },
+  { paths = "test/legacy/verifier/LeanSphincsLayeredAsm.sol", version = "=0.8.33", via_ir = true, optimizer_runs = 200, evm_version = "osaka" },
   { paths = "src/safe/**", version = "=0.8.39" },
 ]
 

@@ -3,7 +3,9 @@ Copyright 2026 Hyperpool AG. Licensed under the MIT License (LICENSE).
 
 Parts under other licenses:
 - src/payloads.ts embeds the compiled contracts of contracts/: LGPL-3.0-only (contracts/LICENSE, contracts/COPYING);
-  the LeanSphincsLayeredAsm verifier in it is MIT (contracts/src/verifier/LICENSE).
+  the LeanSphincsVerifier in it is MIT (contracts/src/verifier/LICENSE).
+- test/fixtures/safu-2.0.4-owners.json embeds Safu 2.0.4's compiled SafuOwnerFactory, LGPL-3.0-only, and its
+  LeanSphincsLayeredAsm verifier, MIT (contracts/src/verifier/LICENSE).
 - wasm/leansphincs and the legacy signer built from it (src/wasm/leansphincs_layered.*, src/wasm/wasm-inline.ts): MIT,
   Copyright (c) 2026 Nicolas Consigny (wasm/leansphincs/LICENSE).
 - wasm/vendor/leanvm, leanVM's lean_sphincs and keccak256 with safu's signing-key.patch, and what is built from it

@@ -97,7 +97,8 @@ export function hasRelayFees(safe: Address, tx: Call, relay: RelayInfo, atLeast 
   return false;
 }
 
-/** Relayer gas model, measured on the mainnet fork: verification per signer, execTransaction overhead, the refund
+/** Relayer gas model, measured on the mainnet fork: verification per signer (pqVerify covers both verifiers: a Safu 2.0.4
+ *  signer adds 102.3K-103.4K up to threshold 3, a 2.0.5 signer 96.6K-97.5K), execTransaction overhead, the refund
  *  transfer, and what the Safe's own call adds on top of safeTxGas (cold access, value, new account, memory). */
 export const RELAY_GAS = { pqVerify: 110_000n, ecdsaVerify: 10_000n, execOverhead: 60_000n, refund: 15_000n, callOverhead: 40_000n, cushion: 10_000n } as const;
 

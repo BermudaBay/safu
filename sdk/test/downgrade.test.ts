@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { createPublicClient, custom, decodeFunctionData, encodeFunctionData, getAddress, pad, slice, toHex, type Address, type Hex } from 'viem';
 import {
   applyRelayQuote, buildDowngradeTx, checkSigningPolicy, decodeDowngrade, decodeMultiSend, deployments, earlierDeployments, encodeMultiSend, ethTransfer,
-  multiSendAbi, ownerAddress, PolicyError, relayFees, SAFE_MIGRATION, safeAbi, safuOwnerAbi, toSafeTx, type Call, type RelayInfo, type SafeTx,
+  legacySafuOwnerAbi, multiSendAbi, ownerAddress, PolicyError, relayFees, SAFE_MIGRATION, safeAbi, safuOwnerAbi, toSafeTx, type Call, type RelayInfo, type SafeTx,
 } from '../src/index.ts';
 
 const SAFE = getAddress('0x5afe5afe5afe5afe5afe5afe5afe5afe5afe5afe');
@@ -72,9 +72,12 @@ function fakeClient(owners: Address[], { pq = true, code = migrationCode, nonce 
           const key = keyOf.get(to.toLowerCase());
           if (key) {
             if (down) throw new Error('rpc timeout');
-            const { functionName } = decodeFunctionData({ abi: safuOwnerAbi, data });
-            if (functionName === 'PK_ROOT') return pad(slice(key, 0, 16), { dir: 'right' });
-            if (functionName === 'PK_SEED') return pad(slice(key, 16, 32), { dir: 'right' });
+            const { functionName } = decodeFunctionData({ abi: [...safuOwnerAbi, ...legacySafuOwnerAbi], data });
+            const legacy = to.toLowerCase() === PQ3.toLowerCase();
+            if (!legacy && functionName === 'PUBLIC_KEY') return key;
+            if (legacy && functionName === 'PK_ROOT') return pad(slice(key, 0, 16), { dir: 'right' });
+            if (legacy && functionName === 'PK_SEED') return pad(slice(key, 16, 32), { dir: 'right' });
+            return '0x';
           }
           // No code: an EOA owner.
           if (!withCode.has(to.toLowerCase())) return '0x';

@@ -198,7 +198,7 @@ export function createApp(config: Config): Server {
     const probes = await Promise.all(ids.map(async (id) => {
       let v = verifierOn.get(id);
       if (!v || (Date.now() - v.at > 600_000 && !(await v.p))) {
-        const code = clients.get(id)!.getCode({ address: deployments.LeanSphincsLayeredAsm }).then((c) => !!c && c !== '0x', () => false);
+        const code = clients.get(id)!.getCode({ address: deployments.LeanSphincsVerifier }).then((c) => !!c && c !== '0x', () => false);
         v = { at: Date.now(), p: timeout(code, 5_000, false) };
         verifierOn.set(id, v);
       }

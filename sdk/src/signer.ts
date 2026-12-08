@@ -1,93 +1,25 @@
-import { bytesToHex, hexToBytes, isAddressEqual, type Address, type Hex } from 'viem';
-import initWasm, { initSync as initWasmSync, keyGen as wasmKeyGen, LeanSphincsSigner, verify as wasmVerify } from './wasm/leansphincs_layered.js';
-import { WASM_BASE64 } from './wasm/wasm-inline.ts';
-import { keyOwners, ownerAddress } from './create.ts';
+import { hashTypedData, type Address, type Hex } from 'viem';
+import type { Registration } from './api.ts';
+import { ownerAddress, ownerKey } from './create.ts';
+import { init, LegacySigner, Signer, verifyWith } from './lean-sphincs.ts';
 import { safeMessageHash } from './message.ts';
-import { keyProofDigest } from './proof.ts';
+import { registrationHash } from './migrate.ts';
+import { keyProofTypedData } from './proof.ts';
 import { ownerDigest, safeTxHash, type SafeTx } from './safe.ts';
 
-export const SIGNATURE_LENGTH = 7740;
-
-let ready: Promise<void> | undefined;
-let loaded = false;
-
-function wasmBytes(): Uint8Array<ArrayBuffer> {
-  const s = atob(WASM_BASE64);
-  const b = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
-  return b;
-}
-
-/** Instantiates the inlined wasm once (browser main thread, service worker, Node). */
-export function init(): Promise<void> {
-  ready ??= initWasm({ module_or_path: wasmBytes() }).then(() => { loaded = true; });
-  return ready;
-}
-
-/** Synchronous init for Node, workers and service workers. */
-export function initSync(): void {
-  if (!loaded) initWasmSync({ module: wasmBytes() });
-  loaded = true;
-  ready ??= Promise.resolve();
-}
-
-function need(): void {
-  if (!loaded) throw new Error('leansphincs: call init() or initSync() first');
-}
-
-function bytes(x: Uint8Array | Hex, len: number, what: string): Uint8Array {
-  const b = typeof x === 'string' ? hexToBytes(x) : x;
-  if (b.length !== len) throw new TypeError(`${what}: expected ${len} bytes, got ${b.length}`);
-  return b;
-}
-
-/** A leanSPHINCS key in wasm memory (Node, MV3 service worker). The seed is the whole private key. */
-export class Signer {
-  #inner: LeanSphincsSigner | undefined;
-  readonly publicKey: Hex;
-
-  constructor(seed: Uint8Array) {
-    need();
-    this.#inner = new LeanSphincsSigner(bytes(seed, 32, 'seed'));
-    this.publicKey = bytesToHex(this.#inner.publicKey());
-  }
-
-  /** The 7,740-byte signature of a 32-byte message (deterministic, self-verified by the crate). */
-  sign(message: Hex): Hex {
-    if (!this.#inner) throw new Error('leansphincs: signer disposed');
-    return bytesToHex(this.#inner.sign(bytes(message, 32, 'message')));
-  }
-
-  /** Frees the key (the crate zeroizes the seed on drop). */
-  dispose(): void {
-    this.#inner?.free();
-    this.#inner = undefined;
-  }
-}
-
-/** root ‖ P of a seed. */
-export function keyGen(seed: Uint8Array): Hex {
-  need();
-  return bytesToHex(wasmKeyGen(bytes(seed, 32, 'seed')));
-}
-
-/** Off-chain verification, the same verdict as LeanSphincsLayeredAsm.verify. */
-export function verify(publicKey: Hex, message: Hex, signature: Hex): boolean {
-  need();
-  const sig = hexToBytes(signature);
-  if (sig.length !== SIGNATURE_LENGTH) return false;
-  return wasmVerify(bytes(publicKey, 32, 'publicKey'), bytes(message, 32, 'message'), sig);
-}
-
-/** A PQ owner for scripts and tests: signs Safe txs and its KeyProof. */
+/** A PQ owner for scripts and tests: one seed's current and legacy key, each signing as the owners of its scheme. */
 export class LocalSigner {
   #signer: Signer;
+  #legacySigner: LegacySigner;
   readonly publicKey: Hex;
+  readonly legacyPublicKey: Hex;
   readonly owner: Address;
 
   constructor(seed: Uint8Array) {
     this.#signer = new Signer(seed);
+    this.#legacySigner = new LegacySigner(seed);
     this.publicKey = this.#signer.publicKey;
+    this.legacyPublicKey = this.#legacySigner.publicKey;
     this.owner = ownerAddress(this.publicKey);
   }
 
@@ -96,25 +28,42 @@ export class LocalSigner {
     return new LocalSigner(seed);
   }
 
-  /** `owner`: the key's owner in the Safe, by default its current one (a Safe on an earlier deployment keeps an earlier one). */
+  /** `owner`: the key's owner in the Safe, by default its current one (a Safe on an earlier deployment keeps a legacy one). */
   signSafeTx({ chainId, safe, tx, owner = this.owner }: { chainId: number; safe: Address; tx: SafeTx; owner?: Address }): { owner: Address; signature: Hex } {
-    return { owner, signature: this.#signer.sign(ownerDigest(this.#own(owner), safeTxHash({ chainId, safe, tx }))) };
+    return { owner, signature: this.#signAs(owner, safeTxHash({ chainId, safe, tx })) };
   }
 
+  /** `owner`: as for signSafeTx. */
   signSafeMessage({ chainId, safe, hash, owner = this.owner }: { chainId: number; safe: Address; hash: Hex; owner?: Address }): { owner: Address; signature: Hex } {
-    return { owner, signature: this.#signer.sign(ownerDigest(this.#own(owner), safeMessageHash({ chainId, safe, hash }))) };
+    return { owner, signature: this.#signAs(owner, safeMessageHash({ chainId, safe, hash })) };
   }
 
-  #own(owner: Address): Address {
-    if (!keyOwners(this.publicKey).some((o) => isAddressEqual(o, owner))) throw new Error(`${owner} is not an owner of this key`);
-    return owner;
+  /** Registers the current key for `safe`, signed as `owner`, the key's owner in it (ERC-1271 of that SafuOwner). */
+  signRegistration({ chainId, safe, owner }: { chainId: number; safe: Address; owner: Address }): Registration {
+    const publicKey = this.publicKey;
+    return { safe, publicKey, signer: owner, signature: this.#signAs(owner, registrationHash({ chainId, safe, publicKey })) };
   }
 
+  /** The current key's KeyProof. */
   keyProof(): Hex {
-    return this.#signer.sign(keyProofDigest(this.publicKey));
+    return this.#signAs(this.owner, hashTypedData(keyProofTypedData(this.publicKey)));
   }
 
+  /** Frees both keys. */
   dispose(): void {
-    this.#signer.dispose();
+    try {
+      this.#signer.dispose();
+    } finally {
+      this.#legacySigner.dispose();
+    }
+  }
+
+  #signAs(owner: Address, hash: Hex): Hex {
+    const key = ownerKey(owner, this);
+    if (!key) throw new Error(`${owner} is not an owner of this key`);
+    const digest = ownerDigest(owner, hash);
+    const signature = (key.scheme === 'legacy' ? this.#legacySigner : this.#signer).sign(digest);
+    if (!verifyWith(key.scheme, key.publicKey, digest, signature)) throw new Error('signature self-check failed');
+    return signature;
   }
 }

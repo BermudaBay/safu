@@ -1,11 +1,12 @@
 // Step-aware onboarding: where the user is in upgrading (or creating) a Safe, the step strip with the current step's
 // action, and a highlight on what to click next.
-import { deployments } from '@safu/sdk';
+import { deployments, keyOwnerOf } from '@safu/sdk';
 import { ArrowRight, Check, X } from 'lucide-react';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { isAddressEqual, type Hex } from 'viem';
 import { useLocation } from 'wouter';
-import { useApp, useLoad, useSafeOptional, verifiedRegistrations } from '../lib/state.tsx';
+import { changesKeys, keyRegistered } from '../lib/registrations.ts';
+import { useApp, useSafeOptional } from '../lib/state.tsx';
 import { cn, sameHex } from '../lib/utils.ts';
 import type { Route } from '../shells/parts.tsx';
 import { Button, Card, Segmented } from './kit.tsx';
@@ -23,7 +24,6 @@ type Guide = {
   migration?: Hex;
   hidden: boolean;
   setHidden(h: boolean): void;
-  reload(): void;
 };
 
 const Ctx = createContext<Guide | null>(null);
@@ -42,10 +42,7 @@ export function GuideProvider({ route, children }: { route: Route; children: Rea
   const info = safe?.info;
   const [hidden, setHiddenState] = useState(() => store.get(HIDDEN) === '1');
   const [trackPick, setTrackPick] = useState<Track>(() => (store.get(TRACK) === 'create' ? 'create' : 'migrate'));
-  const regs = useLoad(
-    async () => (app.served && info && !info.isPQ ? verifiedRegistrations(app.api, app.chainId, info) : null),
-    [safe?.address, app.chainId, app.served, app.backendUrl, info?.owners.map((o) => o.address).join()],
-  );
+  const regs = safe?.registrations.data ?? [];
   const setHidden = (h: boolean) => { store.set(HIDDEN, h ? '1' : '0'); setHiddenState(h); };
   const setTrack = (t: Track) => { store.set(TRACK, t); setTrackPick(t); };
 
@@ -60,17 +57,22 @@ export function GuideProvider({ route, children }: { route: Route; children: Rea
   const owner = !!wallet && !!info && info.owners.some((o) => sameHex(o.address, wallet));
   const track: Track = route.safe ? 'migrate' : trackPick;
 
-  // A PQ Safe needs no guide; a Safe route that is not a Safe keeps the user at "open".
-  const legacy = !!route.safe && !!info && !info.isPQ;
-  const mig = legacy
+  // A PQ Safe that keeps its keys needs no guide; a Safe route that is not a Safe keeps the user at "open".
+  const upgrading = !!route.safe && !!info && changesKeys(info);
+  const rekey = !!route.safe && !!info?.rekey;
+  const keyOwner = rekey && app.account ? keyOwnerOf(info!, app.account) : undefined;
+  const signer = rekey ? keyOwner : wallet;
+  const mig = upgrading
     ? (safe?.txs ?? []).find((q) => !q.executed && q.tx.operation === 1 && isAddressEqual(q.tx.to, deployments.SafuMigration) && BigInt(q.tx.nonce) >= info!.nonce)
     : undefined;
-  const mine = !!app.account && !!wallet && (regs.data ?? []).some((r) => sameHex(r.signer, wallet) && sameHex(r.publicKey, app.account!.publicKey));
+  const mine = !!app.account && (rekey ? keyRegistered(info!, regs, app.account) : !!wallet && regs.some((r) => sameHex(r.signer, wallet) && sameHex(r.publicKey, app.account!.publicKey)));
   const sigs = mig?.signatures.length ?? 0;
-  const signed = !!mig && !!wallet && mig.signatures.some((s) => sameHex(s.owner, wallet));
+  const signed = !!mig && !!signer && mig.signatures.some((s) => sameHex(s.owner, signer));
   const ready = !!mig && !!info && sigs >= info.threshold;
   const migrate = route.safe && `/safe/${route.safe}/migrate`;
+  const setup = route.safe && `/safe/${route.safe}/settings`;
   const queue = route.safe && `/safe/${route.safe}/transactions`;
+  const setupTab = v === 'settings' && !!route.safe && !route.kind;
 
   // The key is set up from the guide card's Start or in Settings → leanSPHINCS key (the default tab with no Safe open).
   const keyTab = v === 'settings' && (route.kind === 'key' || (!route.safe && !route.kind));
@@ -83,14 +85,18 @@ export function GuideProvider({ route, children }: { route: Route; children: Rea
         { id: 'create', label: 'Deploy', done: false, hint: 'Deploy your new Safe', target: v === 'create' ? 'create-submit' : undefined, go: '/create' },
       ]
     : [
-        {
+        ...(rekey ? [] : [{
           id: 'wallet', label: 'Wallet', done: !!wallet && (!info || owner),
           hint: wallet ? 'Not an owner: switch wallet' : 'Connect a wallet that owns the Safe', target: 'wallet',
-        },
+        } as const]),
         key,
         { id: 'open', label: 'Safe', done: !!route.safe && !!info, hint: route.safe && safe?.error ? `Not a Safe on ${app.chain.name}` : 'Open your Safe', go: '/' },
-        { id: 'register', label: 'Register', done: mine || !!mig, hint: 'Register your key', target: toMigrate('register'), go: migrate },
-        { id: 'propose', label: 'Propose', done: !!mig, hint: 'Propose the upgrade', target: toMigrate('propose'), go: migrate },
+        rekey
+          ? { id: 'register', label: 'Register', done: mine || !!mig, hint: 'Unlock your key to register it', target: keyTab ? 'key-connect' : undefined, go: keyGo }
+          : { id: 'register', label: 'Register', done: mine || !!mig, hint: 'Register your key', target: toMigrate('register'), go: migrate },
+        rekey
+          ? { id: 'propose', label: 'Propose', done: !!mig, hint: 'Propose the upgrade', target: setupTab ? 'propose' : undefined, go: setup }
+          : { id: 'propose', label: 'Propose', done: !!mig, hint: 'Propose the upgrade', target: toMigrate('propose'), go: migrate },
         {
           id: 'sign', label: 'Sign', done: ready,
           hint: `${signed ? 'Waiting for co-owners' : 'Sign the upgrade'}${info ? ` · ${sigs}/${info.threshold}` : ''}`,
@@ -99,9 +105,9 @@ export function GuideProvider({ route, children }: { route: Route; children: Rea
         { id: 'execute', label: 'Execute', done: false, hint: 'Execute the upgrade', target: at(['migrate', 'transactions', 'dashboard'], 'execute', 'nav-queue'), go: queue },
       ];
   const next = plan.find((s) => !s.done);
-  const active = !(route.safe && info?.isPQ);
+  const active = !(route.safe && info?.isPQ) || (rekey && (!app.account || !!keyOwner));
   const value: Guide = {
-    track, setTrack, hidden, setHidden, reload: regs.reload, migration: mig?.safeTxHash,
+    track, setTrack, hidden, setHidden, migration: mig?.safeTxHash,
     steps: plan,
     current: active ? next : undefined,
   };

@@ -1,11 +1,13 @@
 import { DatabaseSync } from 'node:sqlite';
 import type { Address, Hex } from 'viem';
-import type { QueuedTx, Registration, SafeTxJson, TxSignature } from '@safu/sdk';
+import { deployments, type QueuedTx, type Registration, type SafeTxJson, type TxSignature } from '@safu/sdk';
 
 const PENDING = 0;
 const EXECUTED = 1;
 const REPLACED = 2;
 const FAILED = 3;
+const VERIFIER = deployments.LeanSphincsVerifier;
+const LEGACY_VERIFIER = '0x97440A65BAb301038c26c5A94a4762693145091a';
 
 type TxRow = {
   chain_id: number; safe_tx_hash: Hex; safe: Address; nonce: number; tx: string; status: number; execution_tx_hash: Hex | null; scan_from: number;
@@ -13,6 +15,7 @@ type TxRow = {
 
 export type Db = ReturnType<typeof openDb>;
 
+/** Opens the database, creating its tables or bringing an existing one to the current schema. */
 export function openDb(path: string) {
   const db = new DatabaseSync(path);
   db.exec(`
@@ -31,12 +34,15 @@ export function openDb(path: string) {
     create table if not exists safe_owners (
       chain_id integer not null, safe text not null, owner text not null, primary key (chain_id, safe, owner));
     create index if not exists safes_by_owner on safe_owners (chain_id, owner);
-    create table if not exists keys (public_key text primary key, proof text not null);
+    create table if not exists keys (public_key text primary key, proof text not null, verifier text not null);
     create table if not exists relay_denied (chain_id integer not null, address text not null, primary key (chain_id, address));
     create table if not exists superseded (
       chain_id integer not null, safe text not null, signer text not null, public_key text not null,
       primary key (chain_id, safe, signer, public_key));
   `);
+  if (!db.prepare("select 1 from pragma_table_info('keys') where name = 'verifier'").get()) {
+    db.exec(`alter table keys add column verifier text not null default '${LEGACY_VERIFIER}'`);
+  }
   const q = (sql: string) => db.prepare(sql);
   const s = {
     insertTx: q('insert or ignore into txs (chain_id, safe_tx_hash, safe, nonce, tx, scan_from) values (?, ?, ?, ?, ?, ?)'),
@@ -57,12 +63,14 @@ export function openDb(path: string) {
     reg: q('select public_key from registrations where chain_id = ? and safe = ? and signer = ?'),
     supersede: q('insert or ignore into superseded (chain_id, safe, signer, public_key) values (?, ?, ?, ?)'),
     isSuperseded: q('select 1 from superseded where chain_id = ? and safe = ? and signer = ? and public_key = ?'),
-    regs: q('select safe, public_key as publicKey, signer, signature from registrations where chain_id = ? and safe = ? order by signer'),
+    regs: q(`select r.safe, r.public_key as publicKey, r.signer, r.signature from registrations r
+      join keys k on k.public_key = r.public_key and k.verifier = ? where r.chain_id = ? and r.safe = ? order by r.signer`),
     clearOwners: q('delete from safe_owners where chain_id = ? and safe = ?'),
     addOwner: q('insert or ignore into safe_owners (chain_id, safe, owner) values (?, ?, ?)'),
     safes: q('select safe from safe_owners where chain_id = ? and owner = ? order by safe'),
-    putKey: q('insert or ignore into keys (public_key, proof) values (?, ?)'),
-    key: q('select proof from keys where public_key = ?'),
+    putKey: q(`insert into keys (public_key, proof, verifier) values (?, ?, ?)
+      on conflict (public_key) do update set proof = excluded.proof, verifier = excluded.verifier where keys.verifier <> excluded.verifier`),
+    key: q('select proof from keys where public_key = ? and verifier = ?'),
     deny: q('insert or ignore into relay_denied (chain_id, address) values (?, ?)'),
     denied: q('select 1 from relay_denied where chain_id = ? and address = ?'),
   };
@@ -135,7 +143,8 @@ export function openDb(path: string) {
       }
     },
     superseded: (chainId: number, r: Registration) => s.isSuperseded.get(chainId, r.safe, r.signer, r.publicKey) !== undefined,
-    registrations: (chainId: number, safe: Address) => s.regs.all(chainId, safe) as Registration[],
+    /** The Safe's registrations of keys proven under the current verifier. */
+    registrations: (chainId: number, safe: Address) => s.regs.all(VERIFIER, chainId, safe) as Registration[],
     setOwners(chainId: number, safe: Address, owners: readonly Address[]) {
       db.exec('begin');
       try {
@@ -148,9 +157,11 @@ export function openDb(path: string) {
       }
     },
     safes: (chainId: number, owner: Address) => (s.safes.all(chainId, owner) as { safe: Address }[]).map((r) => r.safe),
-    putKey: (publicKey: Hex, proof: Hex) => s.putKey.run(publicKey, proof),
-    hasKey: (publicKey: Hex) => s.key.get(publicKey) !== undefined,
-    keyProof: (publicKey: Hex) => (s.key.get(publicKey) as { proof: Hex } | undefined)?.proof,
+    /** Stores a KeyProof checked under the current verifier; it replaces one stored under another verifier. */
+    putKey: (publicKey: Hex, proof: Hex) => s.putKey.run(publicKey, proof, VERIFIER),
+    /** Whether the key is proven under the current verifier. */
+    hasKey: (publicKey: Hex) => s.key.get(publicKey, VERIFIER) !== undefined,
+    keyProof: (publicKey: Hex) => (s.key.get(publicKey, VERIFIER) as { proof: Hex } | undefined)?.proof,
     /** Bars a Safe and its signers from the relayer after a relayed tx reverted. */
     deny: (chainId: number, addresses: readonly Address[]) => { for (const a of addresses) s.deny.run(chainId, a.toLowerCase()); },
     denied: (chainId: number, addresses: readonly Address[]) => addresses.some((a) => s.denied.get(chainId, a.toLowerCase()) !== undefined),

@@ -1,17 +1,25 @@
 import type { Hex } from 'viem';
+import type { AccountKeys } from './keys.ts';
+import type { Scheme } from './lean-sphincs.ts';
 
-/** Browser main thread: the key lives in a module worker, so keygen and signing never block the UI. */
+/** Browser main thread: one seed's keys live in a module worker, so keygen and signing never block the UI. */
 export class WorkerSigner {
   #worker: Worker;
   #n = 0;
   #pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
-  publicKey: Hex = '0x';
+  #terminated = false;
+  #keys: AccountKeys = { publicKey: '0x', legacyPublicKey: '0x' };
 
-  /** Spawns the worker and loads a copy of `seed`, which the worker wipes. */
+  /** Spawns the worker and loads a copy of `seed`, which the worker wipes; a failed load terminates the worker. */
   static async create(seed: Uint8Array): Promise<WorkerSigner> {
     const s = new WorkerSigner(new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }));
     const copy = Uint8Array.from(seed);
-    s.publicKey = (await s.#call('load', copy, [copy.buffer])) as Hex;
+    try {
+      s.#keys = (await s.#call('load', copy, [copy.buffer])) as AccountKeys;
+    } catch (e) {
+      s.terminate();
+      throw e;
+    }
     return s;
   }
 
@@ -29,7 +37,18 @@ export class WorkerSigner {
     };
   }
 
+  /** The current key, PK.seed ‖ PK.root. */
+  get publicKey(): Hex {
+    return this.#keys.publicKey;
+  }
+
+  /** The legacy key, root ‖ P. */
+  get legacyPublicKey(): Hex {
+    return this.#keys.legacyPublicKey;
+  }
+
   #call(op: string, arg: unknown, transfer: Transferable[] = []): Promise<unknown> {
+    if (this.#terminated) return Promise.reject(new Error('worker signer terminated'));
     const id = ++this.#n;
     return new Promise((resolve, reject) => {
       this.#pending.set(id, { resolve, reject });
@@ -37,13 +56,16 @@ export class WorkerSigner {
     });
   }
 
-  /** The 7,740-byte signature of a 32-byte message. */
-  sign(message: Hex): Promise<Hex> {
-    return this.#call('sign', message) as Promise<Hex>;
+  /** The 7,740-byte signature of a 32-byte message by the key of `scheme`. */
+  sign(message: Hex, scheme: Scheme): Promise<Hex> {
+    return this.#call('sign', [message, scheme]) as Promise<Hex>;
   }
 
-  /** Kills the worker and the wasm memory that held the key. */
+  /** Kills the worker and its whole wasm memory, keys and signing values included; pending and later calls reject. */
   terminate(): void {
     this.#worker.terminate();
+    this.#terminated = true;
+    for (const p of this.#pending.values()) p.reject(new Error('worker signer terminated'));
+    this.#pending.clear();
   }
 }

@@ -1,8 +1,9 @@
-import { decodeSafeTx, knownTokens, safeTxFromJson } from '@safu/sdk';
-import { ArrowDownLeft, ArrowUpRight, ChevronRight } from 'lucide-react';
+import { decodeSafeTx, earlierDeployment, knownTokens, safeTxFromJson, safuVersion } from '@safu/sdk';
+import { ArrowDownLeft, ArrowUpRight, Check, ChevronRight } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { BaseError, ContractFunctionZeroDataError } from 'viem';
 import { Link, useLocation } from 'wouter';
+import { keyRegistered } from '../lib/registrations.ts';
 import { useApp, useSafe } from '../lib/state.tsx';
 import { errMsg, shortAddr, usd } from '../lib/utils.ts';
 import { qrModules } from '../lib/qr.ts';
@@ -13,12 +14,20 @@ import { Explorer, pendingTxs, summary, TxInfo, TxType, validSigs, type TxTitle 
 
 /** Upgrade banner, guards and modules. */
 export function SafeNotices() {
-  const { info } = useSafe();
+  const { account } = useApp();
+  const { info, address, registrations } = useSafe();
   if (!info) return null;
   const list = (a: string[]) => a.map((x) => shortAddr(x)).join(', ');
+  const from = earlierDeployment(info.singleton);
+  const registered = info.rekey && !!account && keyRegistered(info, registrations.data ?? [], account);
   return (
     <>
       {!info.isPQ && <Guide />}
+      {from && (
+        <Notice tone="warn" title={<>Upgrade to Safu {safuVersion}{registered && <Chip tone="ok"><Check className="size-3" />New key registered</Chip>}</>}>
+          This Safe runs {from.name} {from.version}, an earlier deployment: upgrade it in <Link href={`/safe/${address}/settings`} className="font-semibold underline underline-offset-4">Settings → Setup</Link>.
+        </Notice>
+      )}
       {info.guards.length > 0 && <Notice title="Guards">{list(info.guards)}</Notice>}
       {info.moduleGuards.length > 0 && <Notice title="Module guards">{list(info.moduleGuards)}</Notice>}
       {info.modules.length > 0 && (

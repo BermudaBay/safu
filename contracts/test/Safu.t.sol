@@ -52,14 +52,14 @@ contract SafuTest is Base {
     // ---------------------------------------------------------------- deployment
 
     function test_verifierIsCanonical() public view {
-        assertEq(VERIFIER.codehash, 0x6c2b0c059f2c5ee26a170e4f8c3f96afdc2fc269867abe5b7ea5ebeb56ead67d);
-        assertEq(VERIFIER.code.length, 3229);
+        assertEq(VERIFIER.codehash, 0x0daf3c48a4cee4aaf96af39e7ed648921187627b63f434ef512f2c478bae9508);
+        assertEq(VERIFIER.code.length, 2758);
     }
 
     /// The SDK predicts owner and Safe addresses from the artifacts' creation code.
     function test_creationCodeMatchesArtifacts() public {
         bytes32 pk = publicKey(0);
-        bytes memory initCode = bytes.concat(vm.getCode("SafuOwner.sol:SafuOwner"), abi.encode(VERIFIER, pk));
+        bytes memory initCode = bytes.concat(vm.getCode("src/SafuOwner.sol:SafuOwner"), abi.encode(VERIFIER, pk));
         assertEq(factory.ownerOf(pk), vm.computeCreate2Address(0, keccak256(initCode), address(factory)));
         assertEq(keccak256(proxyFactory.proxyCreationCode()), keccak256(vm.getCode("SafeProxy.sol:SafeProxy")));
     }
@@ -79,8 +79,7 @@ contract SafuTest is Base {
         bytes32 pk = publicKey(0);
         SafuOwner owner = SafuOwner(factory.deploy(pk));
         assertEq(owner.VERIFIER(), VERIFIER);
-        assertEq(owner.PK_ROOT(), bytes32(bytes16(pk)));
-        assertEq(owner.PK_SEED(), pk << 128);
+        assertEq(owner.PUBLIC_KEY(), pk);
 
         bytes32 hash = keccak256("message");
         bytes memory sig = sign(0, keccak256(abi.encode(address(owner), hash)));
@@ -101,8 +100,8 @@ contract SafuTest is Base {
         assertEq(owner.isValidSignature(hash, bytes.concat(sig, hex"00")), INVALID, "extended");
         assertEq(owner.isValidSignature(hash, ""), INVALID, "empty");
         LimitedCaller caller = new LimitedCaller();
-        assertEq(caller.isValidSignature(address(owner), hash, sig, 150_000), MAGIC);
-        assertEq(caller.isValidSignature(address(owner), hash, sig, 50_000), INVALID, "out of gas");
+        assertEq(caller.isValidSignature(address(owner), hash, sig, 90_000), MAGIC);
+        assertEq(caller.isValidSignature(address(owner), hash, sig, 80_000), INVALID, "out of gas");
     }
 
     function test_factory_idempotentRegistry() public {

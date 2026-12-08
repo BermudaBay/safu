@@ -3,10 +3,12 @@ import {
   decodeFunctionResult, encodeAbiParameters, encodeFunctionData, encodePacked, getAddress, hashTypedData, hexToBigInt,
   hexToNumber, isAddressEqual, keccak256, pad, parseAbi, size, slice, toHex, zeroAddress, type Address, type Hex, type PublicClient,
 } from 'viem';
-import { erc20Abi, migrationAbi, multiSendAbi, ownerFactoryAbi, safeAbi, signMessageLibAbi, safuOwnerAbi } from './abi.ts';
-import { keyOwners, ownerAddress } from './create.ts';
-import { deployments, earlierDeployments } from './deployments.ts';
+import { erc20Abi, legacySafuOwnerAbi, migrationAbi, multiSendAbi, ownerFactoryAbi, safeAbi, signMessageLibAbi, safuOwnerAbi } from './abi.ts';
+import { factoryScheme, keyOwners, ownerAddress } from './create.ts';
+import { deployments, earlierDeployments, safuScheme, safuVersion } from './deployments.ts';
 import { decodeDowngrade, SAFE_MIGRATION } from './downgrade.ts';
+import { schemeKey, type AccountKeys } from './keys.ts';
+import type { Scheme } from './lean-sphincs.ts';
 import { feeTransfers, hasRelayFees, maxGasRefund, relayBaseGas, type Fee, type RelayInfo } from './relay.ts';
 import { checkOwners } from './txs.ts';
 
@@ -25,6 +27,12 @@ export function ownerFactory(singleton: Address): Address {
 /** A PQ singleton: Safu, or one of an earlier deployment. */
 export function isPQSingleton(singleton: Address): boolean {
   return (!isAddressEqual(deployments.Safu, zeroAddress) && isAddressEqual(singleton, deployments.Safu)) || !!earlierDeployment(singleton);
+}
+
+/** A singleton of an earlier deployment whose owners use another scheme than Safu's, so its owners move to Safu with new keys. */
+export function isRekeySingleton(singleton: Address): boolean {
+  const earlier = earlierDeployment(singleton);
+  return !!earlier && factoryScheme(earlier.factory) !== safuScheme;
 }
 export type Call = { to: Address; value: bigint; data: Hex; operation: Operation };
 export type SafeTx = Call & {
@@ -225,7 +233,7 @@ export function execTxBytes(tx: SafeTx, threshold: number): number {
  *  receiver, its exact fee transfers, safeTxGas > 0, gasPrice ≤ 4× the current max fee, baseGas within the relay gas
  *  model), delegatecall only to the safu allowlist (no nested delegatecall in batches), calls with data only to code
  *  (≤ 64 targets), the current threshold and every threshold the tx sets ≤ 12, owners of a PQ Safe added only through
- *  migrate, and the tx ≤ 128 KiB. */
+ *  migrate, no current owner's key kept by a rekey Safe's migrate, and the tx ≤ 128 KiB. */
 export async function checkSigningPolicy(client: PublicClient, safe: Address, tx: SafeTx, relay?: RelayInfo): Promise<void> {
   const fail = (m: string): never => { throw new PolicyError(m); };
   if (tx.gasPrice === 0n) {
@@ -241,6 +249,7 @@ export async function checkSigningPolicy(client: PublicClient, safe: Address, tx
   const targets: Address[] = [];
   const calls: Call[] = [];
   const thresholds: bigint[] = [];
+  let migrateKeys: readonly Hex[] = [];
   // Back to ECDSA owners (buildDowngradeTx): the one batch that may delegatecall inside and add owners to a Safu.
   const downgrade = tx.operation === 1 ? decodeDowngrade(tx, safe, tx.gasPrice !== 0n ? relay?.receiver : undefined) : null;
   if (tx.operation === 1) {
@@ -257,18 +266,17 @@ export async function checkSigningPolicy(client: PublicClient, safe: Address, tx
         if (size(c.data)) targets.push(c.to);
       }
     } else if (isAddressEqual(tx.to, deployments.SafuMigration)) {
-      let keys: readonly Hex[] = [];
       try {
         const d = decodeFunctionData({ abi: migrationAbi, data: tx.data });
         if (d.functionName !== 'migrate') throw new Error();
-        keys = d.args[0];
+        migrateKeys = d.args[0];
         thresholds.push(d.args[1]);
       } catch {
         fail('malformed owner change');
       }
       if (thresholds[0] > BigInt(MAX_THRESHOLD)) fail(`threshold ${thresholds[0]} > ${MAX_THRESHOLD}`);
       try {
-        checkOwners([...keys], Number(thresholds[0]));
+        checkOwners([...migrateKeys], Number(thresholds[0]));
       } catch (e) {
         fail((e as Error).message);
       }
@@ -291,7 +299,13 @@ export async function checkSigningPolicy(client: PublicClient, safe: Address, tx
     downgrade ? client.readContract({ address: safe, abi: safeAbi, functionName: 'getOwners' }) : Promise.resolve([] as readonly Address[]),
   ]);
   unique.forEach((t, i) => { if (!codes[i] || codes[i] === '0x') fail(`${t} has no code`); });
-  const isPQ = !!singleton && isPQSingleton(getAddress(slice(singleton, 12)));
+  const singletonAddress = singleton ? getAddress(slice(singleton, 12)) : zeroAddress;
+  const isPQ = isPQSingleton(singletonAddress);
+  if (migrateKeys.length && isRekeySingleton(singletonAddress)) {
+    const owners = await client.readContract({ address: safe, abi: safeAbi, functionName: 'getOwners' });
+    const held = await Promise.all(owners.map((o) => ownerPublicKey(client, o, ownerFactory(singletonAddress))));
+    if (migrateKeys.some((k) => held.some((h) => h?.toLowerCase() === k.toLowerCase()))) fail(`an earlier-scheme key cannot own Safu ${safuVersion}: use its owner's new key`);
+  }
   // Owner and threshold changes on the Safe itself, direct or in a batch.
   for (const c of calls) {
     if (!isAddressEqual(c.to, safe) || size(c.data) < 4) continue;
@@ -342,8 +356,10 @@ export type SafeInfo = {
   version: string;
   singleton: Address;
   isPQ: boolean;
-  /** On an earlier PQ deployment: a PQ Safe that moves to Safu with migrate(its keys, its threshold). */
+  /** On an earlier PQ deployment: a PQ Safe that moves to Safu with migrate. */
   outdated: boolean;
+  /** On an earlier deployment of another scheme: its owners move to Safu with their new keys, each registered for this Safe by its current owner. */
+  rekey: boolean;
   /** On Safu 2.0.1 and later: messages are signed off chain by the owners (stored approvals count for nothing). */
   offchainMessages: boolean;
   owners: { address: Address; publicKey?: Hex }[];
@@ -356,10 +372,27 @@ export type SafeInfo = {
   balance: bigint;
 };
 
-/** The address `publicKey` owns a Safe by: its owner under the Safe's owner factory, if that is an owner, else undefined. */
-export function keyOwnerOf(info: Pick<SafeInfo, 'singleton' | 'owners'>, publicKey: Hex): Address | undefined {
-  const owner = ownerAddress(publicKey, ownerFactory(info.singleton));
+/** The address an account owns a Safe by: its key's owner under the Safe's owner factory (the legacy key's on a rekey Safe), if that is an owner, else undefined. */
+export function keyOwnerOf(info: Pick<SafeInfo, 'singleton' | 'owners'>, keys: AccountKeys): Address | undefined {
+  const factory = ownerFactory(info.singleton);
+  const owner = ownerAddress(schemeKey(keys, factoryScheme(factory)), factory);
   return info.owners.some((o) => isAddressEqual(o.address, owner)) ? owner : undefined;
+}
+
+async function storedPublicKey(client: PublicClient, owner: Address, scheme: Scheme): Promise<Hex | undefined> {
+  try {
+    if (scheme === safuScheme) return await client.readContract({ address: owner, abi: safuOwnerAbi, functionName: 'PUBLIC_KEY' });
+    const [root, seed] = await Promise.all([
+      client.readContract({ address: owner, abi: legacySafuOwnerAbi, functionName: 'PK_ROOT' }),
+      client.readContract({ address: owner, abi: legacySafuOwnerAbi, functionName: 'PK_SEED' }),
+    ]);
+    return concat([slice(root, 0, 16), slice(seed, 0, 16)]);
+  } catch (e) {
+    const notAnOwner = (x: unknown) =>
+      x instanceof ContractFunctionRevertedError || x instanceof ContractFunctionZeroDataError || x instanceof AbiDecodingDataSizeTooSmallError;
+    if (e instanceof BaseError && e.walk(notAnOwner)) return undefined;
+    throw e;
+  }
 }
 
 /**
@@ -368,20 +401,13 @@ export function keyOwnerOf(info: Pick<SafeInfo, 'singleton' | 'owners'>, publicK
  * failure throws: it says nothing about the owner.
  */
 export async function ownerPublicKey(client: PublicClient, owner: Address, factory?: Address): Promise<Hex | undefined> {
-  try {
-    const [root, seed] = await Promise.all([
-      client.readContract({ address: owner, abi: safuOwnerAbi, functionName: 'PK_ROOT' }),
-      client.readContract({ address: owner, abi: safuOwnerAbi, functionName: 'PK_SEED' }),
-    ]);
-    const publicKey = concat([slice(root, 0, 16), slice(seed, 0, 16)]);
-    const owners = factory ? [ownerAddress(publicKey, factory)] : keyOwners(publicKey);
-    return owners.some((o) => isAddressEqual(o, owner)) ? publicKey : undefined;
-  } catch (e) {
-    const notAnOwner = (x: unknown) =>
-      x instanceof ContractFunctionRevertedError || x instanceof ContractFunctionZeroDataError || x instanceof AbiDecodingDataSizeTooSmallError;
-    if (e instanceof BaseError && e.walk(notAnOwner)) return undefined;
-    throw e;
+  for (const scheme of factory ? [factoryScheme(factory)] : ([safuScheme, 'legacy'] as const)) {
+    const publicKey = await storedPublicKey(client, owner, scheme);
+    if (!publicKey) continue;
+    const owners = factory ? [ownerAddress(publicKey, factory)] : keyOwners(publicKey, scheme);
+    if (owners.some((o) => isAddressEqual(o, owner))) return publicKey;
   }
+  return undefined;
 }
 
 export async function getSafe(client: PublicClient, address: Address): Promise<SafeInfo> {
@@ -399,6 +425,7 @@ export async function getSafe(client: PublicClient, address: Address): Promise<S
   ]);
   const isPQ = isPQSingleton(singleton);
   const outdated = !!earlierDeployment(singleton);
+  const rekey = isRekeySingleton(singleton);
   const nonZero = (a: Address) => !isAddressEqual(a, zeroAddress);
   const [guards, moduleGuards, ownerKeys] = await Promise.all([
     isPQ ? client.readContract({ ...c, functionName: 'getGuards' }) : slot(GUARD_SLOT).then((g) => [g].filter(nonZero)),
@@ -406,7 +433,7 @@ export async function getSafe(client: PublicClient, address: Address): Promise<S
     Promise.all(owners.map((o) => ownerPublicKey(client, o, ownerFactory(singleton)))),
   ]);
   return {
-    address, version, singleton, isPQ, outdated, offchainMessages: isPQ && (earlierDeployment(singleton)?.offchainMessages ?? true),
+    address, version, singleton, isPQ, outdated, rekey, offchainMessages: isPQ && (earlierDeployment(singleton)?.offchainMessages ?? true),
     owners: owners.map((o, i) => (ownerKeys[i] ? { address: o, publicKey: ownerKeys[i] } : { address: o })),
     threshold: Number(threshold), nonce, modules: [...modules], guards: [...guards], moduleGuards: [...moduleGuards],
     fallbackHandler, balance,

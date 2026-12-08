@@ -3,9 +3,9 @@ import { Check } from 'lucide-react';
 import { useState } from 'react';
 import { isAddressEqual, type Hex } from 'viem';
 import { Link } from 'wouter';
-import { useApp, useLoad, useSafe, verifiedRegistrations } from '../lib/state.tsx';
+import { useApp, useSafe } from '../lib/state.tsx';
 import { cn, errMsg, sameHex } from '../lib/utils.ts';
-import { Hint, useGuide } from '../ui/guide.tsx';
+import { Hint } from '../ui/guide.tsx';
 import { AddressText, Blockie, Button, Card, Chip, Grid, Loading, Notice } from '../ui/kit.tsx';
 import { checkKeys, SpareWarning, ThresholdField } from './owners.tsx';
 import { Guide } from './safes.tsx';
@@ -13,12 +13,7 @@ import { QueueList, Review } from './tx.tsx';
 
 export function Migrate() {
   const app = useApp();
-  const guide = useGuide();
-  const { info, address, reload } = useSafe();
-  const regs = useLoad(
-    async () => (app.served && info && !info.isPQ ? verifiedRegistrations(app.api, app.chainId, info) : null),
-    [address, app.chainId, app.served, app.backendUrl, info?.owners.map((o) => o.address).join()],
-  );
+  const { info, address, reload, registrations: regs } = useSafe();
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const [threshold, setThreshold] = useState(0);
   const [call, setCall] = useState<Call | null>(null);
@@ -64,7 +59,6 @@ export function Migrate() {
       await app.api.putKey(acc.publicKey, acc.proof);
       await app.api.putRegistration(app.chainId, { safe: address, publicKey: acc.publicKey, signer, signature });
       regs.reload();
-      guide?.reload();
     } catch (e) {
       app.fail(e);
     } finally {

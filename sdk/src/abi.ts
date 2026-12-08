@@ -30,6 +30,12 @@ export const proxyFactoryAbi = parseAbi([
 
 export const safuOwnerAbi = parseAbi([
   'function VERIFIER() view returns (address)',
+  'function PUBLIC_KEY() view returns (bytes32)',
+  'function isValidSignature(bytes32 hash, bytes signature) view returns (bytes4)',
+]);
+
+export const legacySafuOwnerAbi = parseAbi([
+  'function VERIFIER() view returns (address)',
   'function PK_SEED() view returns (bytes32)',
   'function PK_ROOT() view returns (bytes32)',
   'function isValidSignature(bytes32 hash, bytes signature) view returns (bytes4)',
@@ -44,7 +50,7 @@ export const ownerFactoryAbi = parseAbi([
 ]);
 
 export const verifierAbi = parseAbi([
-  'function verify(bytes32 pkSeed, bytes32 pkRoot, bytes32 message, bytes sig) pure returns (bool)',
+  'function verify(bytes32 publicKey, bytes32 message, bytes sig) pure returns (bool)',
 ]);
 
 export const migrationAbi = parseAbi([

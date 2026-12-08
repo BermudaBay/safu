@@ -17,7 +17,7 @@ export type QueuedTx = {
 };
 /** A chain the backend serves; `relay` when its relayer is on there. */
 export type ChainEntry = { chainId: number; relay?: RelayInfo };
-/** EIP-712 PQOwnerRegistration signed by `signer`, a current (ECDSA) owner of `safe`. */
+/** EIP-712 PQOwnerRegistration signed by `signer`, a current owner of `safe`: ECDSA, or ERC-1271 of a SafuOwner. */
 export type Registration = { safe: Address; publicKey: Hex; signer: Address; signature: Hex };
 
 /**

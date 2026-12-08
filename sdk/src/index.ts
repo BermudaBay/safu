@@ -6,7 +6,7 @@ export * from './deployments.ts';
 export * from './downgrade.ts';
 export * from './history.ts';
 export * from './keys.ts';
-export * as leanSphincs from './lean-sphincs.ts';
+export * from './lean-sphincs.ts';
 export * from './message.ts';
 export * from './migrate.ts';
 export * from './prices.ts';

@@ -1,4 +1,4 @@
-import { isAddressEqual, isHex, recoverTypedDataAddress, size, type Address, type Hex, type PublicClient } from 'viem';
+import { hashTypedData, isAddressEqual, isHex, recoverTypedDataAddress, size, type Address, type Hex, type PublicClient } from 'viem';
 import type { Registration } from './api.ts';
 import type { Call } from './safe.ts';
 import { editOwners } from './txs.ts';
@@ -8,7 +8,7 @@ export function buildMigrationTx({ publicKeys, threshold }: { safe?: Address; pu
   return editOwners(publicKeys, threshold);
 }
 
-/** EIP-712 attestation by a current (ECDSA) owner that `publicKey` is theirs for `safe`. */
+/** EIP-712 attestation by a current owner of `safe` that `publicKey` is theirs: an ECDSA owner signs it, a PQ owner's key signs ownerDigest(owner, its hash). */
 export function registrationTypedData({ chainId, safe, publicKey }: { chainId: number; safe: Address; publicKey: Hex }) {
   return {
     domain: { name: 'safu', version: '1', chainId },
@@ -18,8 +18,13 @@ export function registrationTypedData({ chainId, safe, publicKey }: { chainId: n
   } as const;
 }
 
+/** The EIP-712 hash of a registration. */
+export function registrationHash(args: { chainId: number; safe: Address; publicKey: Hex }): Hex {
+  return hashTypedData(registrationTypedData(args));
+}
+
 /** Whether `reg` is a PQOwnerRegistration of its key for `safe` on `chainId`, signed by `reg.signer`, one of `owners`.
- *  Recovers EOA signatures locally; with `client`, contract owners are checked through ERC-1271 / ERC-6492. */
+ *  Recovers EOA signatures locally; with `client`, contract owners (SafuOwners of either scheme) are checked through ERC-1271 / ERC-6492. */
 export async function verifyRegistration({ chainId, safe, owners, reg, client }: {
   chainId: number; safe: Address; owners: readonly Address[]; reg: Registration; client?: PublicClient;
 }): Promise<boolean> {

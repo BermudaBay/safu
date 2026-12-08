@@ -7,16 +7,25 @@ import {
   apiClient, ApiError, applyRelayQuote, batch, buildCreateSafe, chainFor, contractCall, deleteProposalHash, deployments, deploymentStatus, editOwners, erc20Abi, erc20Transfer,
   ethTransfer, LocalSigner, packPqSignatures, prepareExecution, relayFees, relayQuote, safeTxFromJson, safeTxHash, toSafeTx,
 } from '@safu/sdk';
+import { payloads } from '@safu/sdk/payloads';
 import { createApp, loadConfig } from '../src/app.ts';
-import { openDb } from '../src/db.ts';
 
 const RPC = process.env.RPC_URLS_1 ?? 'http://127.0.0.1:8602';
 const chain = chainFor(1, RPC);
 const client = createPublicClient({ chain, transport: http(RPC), pollingInterval: 200 }) as PublicClient;
 const testClient = createTestClient({ chain, mode: 'anvil', transport: http(RPC) });
-const fork = (await deploymentStatus(client).catch(() => undefined))?.deployed
-  ? false
-  : `needs an anvil mainnet fork at ${RPC} with safu deployed (scripts/deploy.sh)`;
+const deployment = await deploymentStatus(client).catch(() => undefined);
+const fork = deployment?.safe && deployment.arachnid ? false : `needs an anvil mainnet fork at ${RPC}`;
+const eoa = privateKeyToAccount(generatePrivateKey());
+const wallet = createWalletClient({ account: eoa, chain, transport: http(RPC) });
+if (!fork) {
+  await testClient.setBalance({ address: eoa.address, value: parseEther('10') });
+  for (const p of payloads) {
+    if (p.official || (await client.getCode({ address: p.address }))) continue;
+    assert.equal((await client.waitForTransactionReceipt({ hash: await wallet.sendTransaction({ to: p.to, data: p.data }) })).status, 'success');
+  }
+  assert.equal((await deploymentStatus(client)).deployed, true);
+}
 
 const relayerKey = generatePrivateKey();
 const receiver = privateKeyToAccount(generatePrivateKey()).address;
@@ -32,8 +41,6 @@ const rejects = (p: Promise<unknown>, status: number, message: RegExp) =>
 
 const signers = await Promise.all([1, 2, 3, 4].map((i) => LocalSigner.create(new Uint8Array(32).fill(i))));
 const [s1, s2, s3, unproven] = signers;
-const eoa = privateKeyToAccount(generatePrivateKey());
-const wallet = createWalletClient({ account: eoa, chain, transport: http(RPC) });
 let safe: Hex;
 
 const terms = { feeBps: 5, minFee: '6300000000000', receiver };
@@ -166,18 +173,4 @@ test('relay quote and refusals', { skip: fork }, async () => {
   await rejects(api.relay(1, q.safeTxHash), 400, /needs 2 signatures/);
   await rejects(api.relay(1, `0x${'00'.repeat(32)}`), 404, /unknown tx/);
   await rejects(api.relayQuote(10, safe, tx), 404, /chain not served/);
-});
-
-test('a replaced registration cannot be replayed', () => {
-  const db = openDb(':memory:');
-  const reg = { safe: receiver, signer: receiver, publicKey: `0x${'01'.repeat(32)}` as Hex, signature: '0x11' as Hex };
-  const next = { ...reg, publicKey: `0x${'02'.repeat(32)}` as Hex };
-  db.putRegistration(1, reg);
-  db.putRegistration(1, reg);
-  assert.equal(db.superseded(1, reg), false);
-  db.putRegistration(1, next);
-  assert.equal(db.superseded(1, reg), true);
-  assert.equal(db.superseded(1, next), false);
-  assert.equal(db.superseded(10, reg), false);
-  db.close();
 });

@@ -5,7 +5,7 @@ import {Base, CountingGuard, Safe} from "../Base.sol";
 import {SafeProxyFactory} from "../../src/safe/proxies/SafeProxyFactory.sol";
 import {SafuMigration} from "../../src/SafuMigration.sol";
 
-/// Runs against a mainnet fork: forge test --match-path 'test/fork/*' --fork-url <rpc> --fork-block-number 26556793
+/// Runs against a mainnet fork: forge test --match-path 'test/fork/*' --fork-url <rpc> --fork-block-number 26566000
 contract ForkTest is Base {
     /// Checks every official Safe v1.5.0 deployment listed in deployments.json, deploys the 4 safu payloads exactly
     /// as scripts/deploy.sh does, and checks all codehashes.
@@ -49,7 +49,7 @@ contract ForkTest is Base {
     }
 
     function test_canonicalDeployment() public view {
-        assertEq(VERIFIER.codehash, 0x6c2b0c059f2c5ee26a170e4f8c3f96afdc2fc269867abe5b7ea5ebeb56ead67d);
+        assertEq(VERIFIER.codehash, 0x0daf3c48a4cee4aaf96af39e7ed648921187627b63f434ef512f2c478bae9508);
         assertEq(migration.FALLBACK_HANDLER(), COMPATIBILITY_FALLBACK_HANDLER);
         assertEq(address(proxyFactory), SAFE_PROXY_FACTORY);
         // The SDK predicts Safu proxy addresses from this creation code (sdk/src/deployments.ts).

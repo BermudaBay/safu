@@ -7,7 +7,8 @@ import { ArrowLeft, ArrowRight, ArrowUpRight, Ban, Check, ChevronDown, Clock, Co
 import { useContext, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { concat, isAddress, size, slice, zeroAddress, type Address, type Hex, type PublicClient } from 'viem';
-import { nextNonce, useApp, useLoad, useSafe, verifiedRegistrations } from '../lib/state.tsx';
+import { attestedKeys, changesKeys } from '../lib/registrations.ts';
+import { nextNonce, useApp, useLoad, useSafe } from '../lib/state.tsx';
 import { savedMessages, messageText, type SavedMessage } from '../lib/messages.ts';
 import { amount, amountUp, cn, nameAndAddr, sameHex, shortAddr, visualAmount } from '../lib/utils.ts';
 import {
@@ -369,17 +370,16 @@ function TxWarnings({ call }: { call: DecodedCall }) {
   );
 }
 
-/** Owner-attested keys of a legacy Safe (key → owner); null when not a legacy migration. */
-function useAttested(keys?: Hex[]) {
-  const app = useApp();
-  const { info } = useSafe();
-  return useLoad(async () => {
-    if (!keys || !info || info.isPQ || !app.served) return null;
-    return new Map((await verifiedRegistrations(app.api, app.chainId, info)).map((r) => [r.publicKey.toLowerCase(), r.signer]));
-  }, [keys?.join(), info?.address, info?.isPQ, info?.owners.length, app.chainId, app.served, app.backendUrl]);
+/** The keys a migrate may install on a Safe that changes keys (key → owner), undefined while loading; null on other Safes. */
+function useAttested(): Map<string, Address> | null | undefined {
+  const { account } = useApp();
+  const { info, registrations } = useSafe();
+  if (!info || !changesKeys(info)) return null;
+  if (registrations.loading && !registrations.data) return undefined;
+  return attestedKeys(info, registrations.data ?? [], account);
 }
 
-/** Each new key with the owner who attested it (legacy Safe) or whether it is already an owner key (Safu). */
+/** Each new key with its owner (an ECDSA Safe's attested key, a rekey Safe's new owner key) or whether it is already an owner key (Safu). */
 function KeysCheck({ keys, attested }: { keys: Hex[]; attested?: Map<string, Address> | null }) {
   const { info } = useSafe();
   return (
@@ -390,10 +390,10 @@ function KeysCheck({ keys, attested }: { keys: Hex[]; attested?: Map<string, Add
         return (
           <div key={k} className="flex flex-col gap-0.5 text-xs">
             <span className="text-address break-all">{k}</span>
-            {info?.isPQ ? <span className="text-mute">{info.owners.some((o) => sameHex(o.publicKey, k)) ? 'current owner key' : 'new key'}</span>
-              : by ? <span className="text-mute">attested by owner <AddressText address={by} className="break-all" /></span>
+            {attested === null ? <span className="text-mute">{info?.owners.some((o) => sameHex(o.publicKey, k)) ? 'current owner key' : 'new key'}</span>
+              : by ? <span className="text-mute">{info?.isPQ ? 'new key of owner' : 'attested by owner'} <AddressText address={by} className="break-all" /></span>
               : attested === undefined ? <span className="text-mute">checking…</span>
-              : <span className="font-semibold text-danger-ink">not attested by any owner: do not sign</span>}
+              : <span className="font-semibold text-danger-ink">{info?.isPQ ? 'not the new key of any owner' : 'not attested by any owner'}: do not sign</span>}
           </div>
         );
       })}
@@ -426,7 +426,7 @@ function DowngradeCheck({ down }: { down: Downgrade }) {
 }
 
 const unattested = (info: SafeInfo, keys?: Hex[], attested?: Map<string, Address> | null) =>
-  !!keys && !info.isPQ && keys.some((k) => !attested?.has(k.toLowerCase()));
+  !!keys && changesKeys(info) && keys.some((k) => !attested?.has(k.toLowerCase()));
 
 export function CallTree({ call }: { call: DecodedCall }) {
   const { chain } = useApp();
@@ -474,7 +474,7 @@ function useSigner() {
     if (info.isPQ) {
       const acc = app.account ?? (await app.connectKey());
       if (!acc) throw new Error('Add or unlock your leanSPHINCS key first: Settings → leanSPHINCS key');
-      const owner = keyOwnerOf(info, acc.publicKey);
+      const owner = keyOwnerOf(info, acc);
       if (!owner) throw new Error('Your key is not an owner of this Safe');
       return { owner, signature: await platform.pq.signSafeTx({ chainId, safe, owner, tx }), kind: 'pq' };
     }
@@ -515,18 +515,18 @@ export function QueueRow({ q }: { q: QueuedTx }) {
     }
   })();
   const keys = migrationKeys(parsed?.decoded);
-  const attested = useAttested(keys);
+  const attested = useAttested();
   if (!info) return null;
   if (!parsed) return <Notice tone="warn" title="Undecodable transaction"><span className="text-address break-all">{q.safeTxHash}</span></Notice>;
   const { tx, decoded } = parsed;
-  const blocked = unattested(info, keys, attested.data);
+  const blocked = unattested(info, keys, attested);
   const down = decodeDowngrade(decoded, info.address, decoded.relay?.receiver);
   // A downgrade is signed only after opening the row, where its new owners are listed.
   const reviewFirst = (compact || !!down) && !open;
   const tokens = knownTokens(app.chainId);
   const title = summary(decoded, info, tokens, app.nameOf);
   const sigs = validSigs(q, info);
-  const me = info.isPQ ? app.account && keyOwnerOf(info, app.account.publicKey) : app.wallet.address;
+  const me = info.isPQ ? app.account && keyOwnerOf(info, app.account) : app.wallet.address;
   const signed = !!me && sigs.some((s) => sameHex(s.owner, me));
   const superseded = tx.nonce < info.nonce;
   const ready = sigs.length >= info.threshold;
@@ -570,7 +570,7 @@ export function QueueRow({ q }: { q: QueuedTx }) {
     }
   };
   const onSign = run('sign', async () => {
-    if (blocked) throw new Error('A new key is not attested by any owner');
+    if (blocked) throw new Error(info.isPQ ? 'A key is not the new key of any owner' : 'A new key is not attested by any owner');
     if (!sameHex(safeTxHash({ chainId: app.chainId, safe: info.address, tx }), q.safeTxHash)) throw new Error('safeTxHash mismatch');
     await app.api.addSignature(app.chainId, q.safeTxHash, await sign(info, tx));
     toast.success('Signed');
@@ -700,7 +700,7 @@ export function QueueRow({ q }: { q: QueuedTx }) {
             <>
               <TxWarnings call={decoded} />
               <CallFacts call={decoded} title={title} tokens={tokens} />
-              {keys && <KeysCheck keys={keys} attested={attested.data} />}
+              {keys && <KeysCheck keys={keys} attested={attested} />}
               {down && <DowngradeCheck down={down} />}
               {relayed && ready && tx.nonce === info.nonce && short && (
                 <Notice tone="warn" title="Safe balance too low">
@@ -788,11 +788,11 @@ export function Review({ call, onBack, onDone, check, nonce: fixed }: {
   }, [info?.address, app.chainId, nonce, call.to, call.data, call.value, relay?.receiver]);
   const decoded = decodeSafeTx(prep.data?.tx ?? call);
   const keys = migrationKeys(decoded);
-  const attested = useAttested(keys);
+  const attested = useAttested();
   if (!info) return <Loading />;
-  const me = info.isPQ ? app.account && (keyOwnerOf(info, app.account.publicKey) ?? app.account.owner) : app.wallet.address;
+  const me = info.isPQ ? app.account && (keyOwnerOf(info, app.account) ?? app.account.owner) : app.wallet.address;
   const notOwner = !!me && !info.owners.some((o) => sameHex(o.address, me));
-  const blocked = unattested(info, keys, attested.data);
+  const blocked = unattested(info, keys, attested);
   const down = decodeDowngrade(decoded, info.address, decoded.relay?.receiver);
 
   const propose = async () => {
@@ -814,7 +814,7 @@ export function Review({ call, onBack, onDone, check, nonce: fixed }: {
     <div className="flex flex-col gap-4">
       <TxWarnings call={decoded} />
       <CallTree call={decoded} />
-      {keys && <KeysCheck keys={keys} attested={attested.data} />}
+      {keys && <KeysCheck keys={keys} attested={attested} />}
       {down && <DowngradeCheck down={down} />}
       <Rows rows={[['Nonce', String(nonce)], ...(prep.data ? gasRows(prep.data.tx, app.chain.nativeCurrency) : []), ['SafeTxHash', prep.data ? <span className="text-address break-all">{prep.data.hash}</span> : '…']]} />
       {prep.error ? <Notice tone="warn" title="Cannot propose">{(prep.error as Error).message}</Notice> : null}

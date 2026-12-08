@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  concat, createPublicClient, custom, decodeFunctionData, encodeAbiParameters, encodeFunctionData, getAddress, hashTypedData, keccak256,
-  pad, size, slice, stringToHex, toHex, type Address, type Hex,
+  concat, createPublicClient, custom, decodeFunctionData, encodeAbiParameters, encodeFunctionData, encodeFunctionResult, getAddress, hashTypedData, keccak256,
+  pad, size, slice, stringToHex, toHex, zeroAddress, type Address, type Hex,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import {
-  applyRelayQuote, batch, checkSigningPolicy, contractCall, decodeMultiSend, decodeSafeTx, deployments, editOwners, encodeMultiSend, erc20Abi,
-  erc20Transfer, ethTransfer, hasRelayFees, migrationAbi, multiSendAbi, packEcdsaSignatures, packPqSignatures, PolicyError, registrationTypedData, relayBaseGas,
-  relayFees, safeAbi, safeTxHash, safeTxTypedData, toSafeTx, verifyRegistration, withoutRelay, type Call, type RelayInfo,
-  type SafeTx,
+  applyRelayQuote, batch, checkSigningPolicy, contractCall, decodeMultiSend, decodeSafeTx, deployments, earlierDeployments, editOwners, encodeMultiSend, erc20Abi,
+  erc20Transfer, ethTransfer, getSafe, hasRelayFees, isRekeySingleton, keyOwnerOf, legacySafuOwnerAbi, migrationAbi, multiSendAbi, ownerAddress, ownerPublicKey,
+  packEcdsaSignatures, packPqSignatures, PolicyError, registrationHash, registrationTypedData, relayBaseGas, relayFees, safeAbi, safeTxHash, safeTxTypedData,
+  safuOwnerAbi, toSafeTx, verifyRegistration, withoutRelay, type Call, type RelayInfo, type SafeTx,
 } from '../src/index.ts';
 
 const A = getAddress('0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
@@ -187,6 +187,7 @@ test('verifyRegistration', async () => {
   const publicKey = pad('0x1234');
   const signature = await account.signTypedData(registrationTypedData({ chainId: 1, safe: SAFE, publicKey }));
   const reg = { safe: SAFE, publicKey, signer: account.address, signature };
+  assert.equal(registrationHash({ chainId: 1, safe: SAFE, publicKey }), hashTypedData(registrationTypedData({ chainId: 1, safe: SAFE, publicKey })));
   const v = (args: Partial<Parameters<typeof verifyRegistration>[0]>) => verifyRegistration({ chainId: 1, safe: SAFE, owners: [A, account.address], reg, ...args });
   assert.equal(await v({}), true);
   assert.equal(await v({ chainId: 10 }), false);
@@ -194,4 +195,118 @@ test('verifyRegistration', async () => {
   assert.equal(await v({ safe: B }), false);
   assert.equal(await v({ reg: { ...reg, publicKey: pad('0x1235') } }), false);
   assert.equal(await v({ reg: { ...reg, signer: A } }), false);
+});
+
+const key = (b: number) => pad(toHex(b), { size: 32 });
+const SAFU_204 = earlierDeployments[5];
+const SAFU_203 = earlierDeployments[4];
+const SAFE_141 = getAddress('0x41675C099F32341bf84BFc5382aF534df5C7461a');
+
+function safeClient({ singleton, owners, layouts = new Map(), down = false }: {
+  singleton: Address; owners: Address[]; layouts?: Map<Address, { publicKey: Hex; legacy: boolean }>; down?: boolean;
+}) {
+  const ownerAbi = [...safuOwnerAbi, ...legacySafuOwnerAbi];
+  const result = (functionName: string, value: unknown) => encodeFunctionResult({ abi: safeAbi, functionName, result: value } as never);
+  return createPublicClient({
+    transport: custom({
+      async request({ method, params }) {
+        if (method === 'eth_getCode') return params[0].toLowerCase() === SAFE.toLowerCase() || params[0].toLowerCase() === deployments.SafuMigration.toLowerCase() ? '0x6001' : '0x';
+        if (method === 'eth_getStorageAt') return pad(params[1] === pad('0x') ? singleton : zeroAddress);
+        if (method === 'eth_getBalance') return '0x0';
+        if (method !== 'eth_call') throw new Error(`unexpected ${method}`);
+        const { to, data } = params[0] as { to: Address; data: Hex };
+        const layout = layouts.get(getAddress(to));
+        if (layout) {
+          if (down) throw new Error('rpc timeout');
+          const { functionName } = decodeFunctionData({ abi: ownerAbi, data });
+          if (!layout.legacy && functionName === 'PUBLIC_KEY') return layout.publicKey;
+          if (layout.legacy && functionName === 'PK_ROOT') return pad(slice(layout.publicKey, 0, 16), { dir: 'right' });
+          if (layout.legacy && functionName === 'PK_SEED') return pad(slice(layout.publicKey, 16, 32), { dir: 'right' });
+          return '0x';
+        }
+        if (to.toLowerCase() !== SAFE.toLowerCase()) return '0x';
+        const { functionName } = decodeFunctionData({ abi: safeAbi, data });
+        if (functionName === 'VERSION') return result('VERSION', '2.0.4');
+        if (functionName === 'getOwners') return result('getOwners', owners);
+        if (functionName === 'getThreshold') return result('getThreshold', 1n);
+        if (functionName === 'nonce') return result('nonce', 0n);
+        if (functionName === 'getModulesPaginated') return result('getModulesPaginated', [[], '0x0000000000000000000000000000000000000001']);
+        if (functionName === 'getGuards' || functionName === 'getModuleGuards') return result(functionName, []);
+        throw new Error(`unexpected call ${functionName}`);
+      },
+    }),
+  });
+}
+
+function owned(factory: Address, publicKeys: Hex[], legacy: boolean) {
+  const owners = publicKeys.map((k) => ownerAddress(k, factory));
+  return { owners, layouts: new Map(owners.map((o, i) => [o, { publicKey: publicKeys[i], legacy }])) };
+}
+
+test('isRekeySingleton: every earlier deployment uses the legacy scheme, Safu and other singletons do not', () => {
+  for (const d of earlierDeployments) assert.equal(isRekeySingleton(d.singleton), true, d.version);
+  assert.equal(isRekeySingleton(deployments.Safu), false);
+  assert.equal(isRekeySingleton(SAFE_141), false);
+});
+
+test("getSafe marks a Safe of an earlier scheme as rekey and reads each owner's key as its factory's SafuOwner stores it", async () => {
+  for (const d of [SAFU_204, SAFU_203]) {
+    const info = await getSafe(safeClient({ singleton: d.singleton, ...owned(d.factory, [key(1), key(2)], true) }), SAFE);
+    assert.deepEqual([info.isPQ, info.outdated, info.rekey], [true, true, true]);
+    assert.deepEqual(info.owners.map((o) => o.publicKey), [key(1), key(2)]);
+  }
+  const current = await getSafe(safeClient({ singleton: deployments.Safu, ...owned(deployments.SafuOwnerFactory, [key(1), key(2)], false) }), SAFE);
+  assert.deepEqual([current.isPQ, current.outdated, current.rekey], [true, false, false]);
+  assert.deepEqual(current.owners.map((o) => o.publicKey), [key(1), key(2)]);
+  const legacyOnCurrent = await getSafe(safeClient({ singleton: deployments.Safu, ...owned(SAFU_204.factory, [key(1)], true) }), SAFE);
+  assert.deepEqual(legacyOnCurrent.owners, [{ address: ownerAddress(key(1), SAFU_204.factory) }]);
+  const currentOnLegacy = await getSafe(safeClient({ singleton: SAFU_204.singleton, ...owned(deployments.SafuOwnerFactory, [key(1)], false) }), SAFE);
+  assert.deepEqual(currentOnLegacy.owners, [{ address: ownerAddress(key(1)) }]);
+  const ecdsa = await getSafe(safeClient({ singleton: SAFE_141, owners: [EOA] }), SAFE);
+  assert.deepEqual([ecdsa.isPQ, ecdsa.outdated, ecdsa.rekey], [false, false, false]);
+  assert.deepEqual(ecdsa.owners, [{ address: EOA }]);
+});
+
+test("keyOwnerOf finds an account's owner by the Safe's factory: the legacy key's on a rekey Safe, the current key's on Safu", () => {
+  const keys = { publicKey: key(1), legacyPublicKey: key(2) };
+  const legacyOwner = ownerAddress(keys.legacyPublicKey, SAFU_204.factory);
+  const info = (singleton: Address, owners: Address[]) => ({ singleton, owners: owners.map((address) => ({ address })) });
+  assert.equal(keyOwnerOf(info(SAFU_204.singleton, [EOA, legacyOwner]), keys), legacyOwner);
+  assert.equal(keyOwnerOf(info(SAFU_204.singleton, [ownerAddress(keys.publicKey, SAFU_204.factory)]), keys), undefined);
+  assert.equal(keyOwnerOf(info(SAFU_203.singleton, [legacyOwner]), keys), undefined);
+  assert.equal(keyOwnerOf(info(deployments.Safu, [ownerAddress(keys.publicKey)]), keys), ownerAddress(keys.publicKey));
+  assert.equal(keyOwnerOf(info(deployments.Safu, [ownerAddress(keys.legacyPublicKey)]), keys), undefined);
+});
+
+test('ownerPublicKey reads a SafuOwner of either layout, only at its CREATE2 address; a failed read throws', async () => {
+  const current = owned(deployments.SafuOwnerFactory, [key(1)], false);
+  const legacy = owned(earlierDeployments[0].factory, [key(2)], true);
+  const impostor = getAddress('0x1111111111111111111111111111111111111111');
+  const layouts = new Map([...current.layouts, ...legacy.layouts, [impostor, { publicKey: key(1), legacy: false }]]);
+  const client = safeClient({ singleton: deployments.Safu, owners: [], layouts });
+  assert.equal(await ownerPublicKey(client, current.owners[0]), key(1));
+  assert.equal(await ownerPublicKey(client, current.owners[0], deployments.SafuOwnerFactory), key(1));
+  assert.equal(await ownerPublicKey(client, current.owners[0], SAFU_204.factory), undefined);
+  assert.equal(await ownerPublicKey(client, legacy.owners[0]), key(2));
+  assert.equal(await ownerPublicKey(client, legacy.owners[0], earlierDeployments[0].factory), key(2));
+  assert.equal(await ownerPublicKey(client, legacy.owners[0], deployments.SafuOwnerFactory), undefined);
+  assert.equal(await ownerPublicKey(client, impostor), undefined);
+  assert.equal(await ownerPublicKey(client, EOA), undefined);
+  await assert.rejects(ownerPublicKey(safeClient({ singleton: deployments.Safu, owners: [], layouts, down: true }), legacy.owners[0]), /rpc timeout/);
+});
+
+test("the signing policy refuses a rekey Safe's migrate that keeps a current owner's key", async () => {
+  const migrate = (keys: Hex[]) => toSafeTx(editOwners(keys, 2), 0n);
+  const guard = /an earlier-scheme key cannot own Safu 2\.0\.5: use its owner's new key/;
+  const no = (client: ReturnType<typeof safeClient>, keys: Hex[]) =>
+    assert.rejects(checkSigningPolicy(client, SAFE, migrate(keys)), (e) => e instanceof PolicyError && guard.test(e.message));
+  const rekey = safeClient({ singleton: SAFU_204.singleton, ...owned(SAFU_204.factory, [key(1), key(2)], true) });
+  await checkSigningPolicy(rekey, SAFE, migrate([key(3), key(4)]));
+  await no(rekey, [key(1), key(4)]);
+  await no(rekey, [key(3), key(2).toUpperCase().replace('0X', '0x') as Hex]);
+  await no(safeClient({ singleton: SAFU_203.singleton, ...owned(SAFU_203.factory, [key(1)], true) }), [key(1), key(3)]);
+  await checkSigningPolicy(safeClient({ singleton: deployments.Safu, ...owned(deployments.SafuOwnerFactory, [key(1), key(2)], false) }), SAFE, migrate([key(1), key(2)]));
+  await checkSigningPolicy(safeClient({ singleton: SAFE_141, owners: [EOA] }), SAFE, migrate([key(1), key(2)]));
+  await assert.rejects(checkSigningPolicy(safeClient({ singleton: SAFU_204.singleton, ...owned(SAFU_204.factory, [key(1)], true), down: true }), SAFE, migrate([key(3), key(4)])),
+    (e) => !(e instanceof PolicyError));
 });

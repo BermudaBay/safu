@@ -1,35 +1,58 @@
 import {
-  bytesToBigInt, concat, encodeAbiParameters, encodeFunctionData, encodePacked, getContractAddress, keccak256, pad, zeroAddress, zeroHash,
+  bytesToBigInt, concat, encodeAbiParameters, encodeFunctionData, encodePacked, getContractAddress, isAddressEqual, keccak256, pad, zeroAddress, zeroHash,
   type Address, type Hex,
 } from 'viem';
 import { migrationAbi, proxyFactoryAbi, safeAbi } from './abi.ts';
-import { creationCode, deployments, earlierDeployments } from './deployments.ts';
+import { creationCode, deployments, earlierDeployments, safuScheme } from './deployments.ts';
+import { schemeKey, type AccountKeys } from './keys.ts';
+import type { Scheme } from './lean-sphincs.ts';
 import { checkOwners } from './txs.ts';
 
-/** Each owner factory with the verifier its owners call: the current one, then the ones Safes on earlier deployments keep until they migrate. */
-const factoryVerifiers: readonly { factory: Address; verifier: Address }[] = [
-  { factory: deployments.SafuOwnerFactory, verifier: deployments.LeanSphincsLayeredAsm },
-  ...earlierDeployments.map((d) => ({ factory: d.factory, verifier: d.verifier })),
-].filter((f, i, all) => all.findIndex((g) => g.factory.toLowerCase() === f.factory.toLowerCase()) === i);
+type OwnerFactory = { factory: Address; verifier: Address; scheme: Scheme; ownerCreationCode: Hex };
+
+/** Each owner factory with its owners' verifier, scheme and creation code: the current one, then the ones Safes on earlier deployments keep until they migrate. */
+const factories: readonly OwnerFactory[] = ([
+  { factory: deployments.SafuOwnerFactory, verifier: deployments.LeanSphincsVerifier, scheme: safuScheme, ownerCreationCode: creationCode.SafuOwner },
+  ...earlierDeployments.map((d) => ({ factory: d.factory, verifier: d.verifier, scheme: d.scheme, ownerCreationCode: creationCode.LegacySafuOwner })),
+] satisfies OwnerFactory[]).filter((f, i, all) => all.findIndex((g) => isAddressEqual(g.factory, f.factory)) === i);
+
+function factoryOf(factory: Address) {
+  const f = factories.find((g) => isAddressEqual(g.factory, factory));
+  if (!f) throw new Error(`Unknown owner factory ${factory}`);
+  return f;
+}
 
 /** The owner factories, the current one first. */
-export const ownerFactories: readonly Address[] = factoryVerifiers.map((f) => f.factory);
+export const ownerFactories: readonly Address[] = factories.map((f) => f.factory);
 
-/** The SafuOwner address of a public key under `factory` (CREATE2, salt 0, with that factory's verifier), deployed or not. */
+/** The scheme of the keys that own through `factory`'s owners. */
+export function factoryScheme(factory: Address): Scheme {
+  return factoryOf(factory).scheme;
+}
+
+/** The SafuOwner address of a public key under `factory` (CREATE2, salt 0, with that factory's SafuOwner and verifier), deployed or not. */
 export function ownerAddress(publicKey: Hex, factory: Address = deployments.SafuOwnerFactory): Address {
-  const verifier = factoryVerifiers.find((f) => f.factory.toLowerCase() === factory.toLowerCase())?.verifier;
-  if (!verifier) throw new Error(`Unknown owner factory ${factory}`);
+  const { verifier, ownerCreationCode } = factoryOf(factory);
   return getContractAddress({
     opcode: 'CREATE2',
     from: factory,
     salt: zeroHash,
-    bytecode: concat([creationCode.SafuOwner, encodeAbiParameters([{ type: 'address' }, { type: 'bytes32' }], [verifier, publicKey])]),
+    bytecode: concat([ownerCreationCode, encodeAbiParameters([{ type: 'address' }, { type: 'bytes32' }], [verifier, publicKey])]),
   });
 }
 
-/** The key's owner address under every owner factory, the current one first. */
-export function keyOwners(publicKey: Hex): Address[] {
-  return ownerFactories.map((f) => ownerAddress(publicKey, f));
+/** The key's owner address under every owner factory of `scheme`, the current factory first. */
+export function keyOwners(publicKey: Hex, scheme: Scheme): Address[] {
+  return factories.filter((f) => f.scheme === scheme).map((f) => ownerAddress(publicKey, f.factory));
+}
+
+/** The account key that signs as `owner` and its scheme: the current key for its current owner, the legacy key for its earlier owners, else undefined. */
+export function ownerKey(owner: Address, keys: AccountKeys): { scheme: Scheme; publicKey: Hex } | undefined {
+  for (const { factory, scheme } of factories) {
+    const publicKey = schemeKey(keys, scheme);
+    if (isAddressEqual(ownerAddress(publicKey, factory), owner)) return { scheme, publicKey };
+  }
+  return undefined;
 }
 
 /** A new Safu (official Safe v1.5.0 proxy factory call, sent and paid by the user's wallet). Owners are deployed during setup. */
