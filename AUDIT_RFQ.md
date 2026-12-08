@@ -40,7 +40,7 @@ Safes hold some of the largest balances on Ethereum, and nearly all of them are 
 ### Status
 
 - Open-source contracts (LGPL-3.0; verifier MIT) and SDK (MIT)
-- Core components build on Ethereum research: leanSPHINCS as leanVM specifies and implements it (https://github.com/leanEthereum/leanVM), EthLib's test vectors (https://github.com/ethereum/EthLib), and Nicolas Consigny's SPHINCS work at https://github.com/nconsigny/SPHINCS-, through its gas-optimised version https://github.com/partylikeits1983/leanSPHINCS
+- Core components build on Ethereum research: leanSPHINCS as leanVM specifies and implements it (https://github.com/leanEthereum/leanVM), EthLib's test vectors (https://github.com/ethereum/EthLib), and Nicolas Consigny's SPHINCS work at https://github.com/nconsigny/SPHINCS-, through Alexander John Lee's gas-optimised version https://github.com/partylikeits1983/leanSPHINCS
 - Not audited yet. Only the Safe v1.5.0 base has upstream audits (Certora, Ackee)
 
 ### Objectives of this audit

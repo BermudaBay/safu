@@ -69,7 +69,8 @@ Safu 2.0.5 is deployed at the same addresses on Ethereum and Gnosis (CREATE2 thr
 
 safu stands on the post-quantum signature work of **Nicolas Consigny** in
 [nconsigny/SPHINCS-](https://github.com/nconsigny/SPHINCS-): the verifier in `contracts/src/verifier/` is a port of its
-gas-optimised version.
+gas-optimised version, [partylikeits1983/leanSPHINCS](https://github.com/partylikeits1983/leanSPHINCS) by
+**Alexander John Lee**.
 
 The leanSPHINCS specification and the signer's core come from leanEthereum's
 [leanVM](https://github.com/leanEthereum/leanVM), with test vectors from [EthLib](https://github.com/ethereum/EthLib).
