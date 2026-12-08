@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { concat, encodeAbiParameters, hashMessage, hashTypedData, keccak256, stringToHex, zeroAddress } from 'viem';
-import { decodeSafeTx, deployments, messageHash, parseTypedData, safeMessageHash, signMessageCall } from '../src/index.ts';
+import { concat, encodeAbiParameters, encodeFunctionData, hashMessage, hashTypedData, keccak256, stringToHex, zeroAddress } from 'viem';
+import { decodeSafeTx, deployments, messageHash, parseTypedData, safeMessageHash, signMessageLibAbi } from '../src/index.ts';
 
 const typed = {
   domain: { name: 'Example', version: '1', chainId: 1, verifyingContract: '0x52908400098527886E0F7030069857D2E4169EE7' },
@@ -22,13 +22,10 @@ test('parseTypedData: typed JSON parses, text and other JSON do not, broken type
   assert.throws(() => parseTypedData(JSON.stringify({ ...typed, primaryType: 'Nope' })));
 });
 
-test('signMessageCall: a delegatecall to SignMessageLib that decodes as signMessage(hash)', () => {
+test('decodeSafeTx: a delegatecall to SignMessageLib decodes as signMessage(hash)', () => {
   const hash = hashMessage('hello safu');
-  const call = signMessageCall(hash);
-  assert.equal(call.to, deployments.SignMessageLib);
-  assert.equal(call.operation, 1);
-  assert.equal(call.value, 0n);
-  const d = decodeSafeTx({ ...call, safeTxGas: 0n, baseGas: 0n, gasPrice: 0n, gasToken: zeroAddress, refundReceiver: zeroAddress, nonce: 0n });
+  const data = encodeFunctionData({ abi: signMessageLibAbi, functionName: 'signMessage', args: [hash] });
+  const d = decodeSafeTx({ to: deployments.SignMessageLib, value: 0n, data, operation: 1, safeTxGas: 0n, baseGas: 0n, gasPrice: 0n, gasToken: zeroAddress, refundReceiver: zeroAddress, nonce: 0n });
   assert.equal(d.function, 'signMessage');
   assert.equal(d.args?.[0], hash);
 });

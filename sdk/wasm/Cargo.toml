@@ -1,6 +1,5 @@
 [workspace]
 members = ["signer", "vendor/leanvm/keccak256", "vendor/leanvm/lean_sphincs"]
-exclude = ["leansphincs"]
 resolver = "3"
 
 [profile.release]

@@ -1,8 +1,7 @@
-import { balances, batch, knownTokens, messageHash, safeMessageHash, signMessageCall, type Call, type QueuedTx, type SafeMessage } from '@safu/sdk';
+import { balances, batch, knownTokens, messageHash, safeMessageHash, type Call, type QueuedTx, type SafeMessage } from '@safu/sdk';
 import { ArrowLeft, ExternalLink } from 'lucide-react';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { getAddress, isAddress, isHex, zeroAddress, type Hex, type TypedDataDefinition } from 'viem';
-import { saveMessage } from '../lib/messages.ts';
 import { useApp, useSafe } from '../lib/state.tsx';
 import { cn, errMsg } from '../lib/utils.ts';
 import { Button, Card, Field, Input, Notice, ShellCtx, Sheet } from '../ui/kit.tsx';
@@ -73,7 +72,7 @@ export function appCalls(params: unknown): Call[] {
 }
 
 type Pending =
-  | { call: Call; message?: boolean; resolve: (q: QueuedTx) => void; reject: (e: Error) => void }
+  | { call: Call; resolve: (q: QueuedTx) => void; reject: (e: Error) => void }
   | { sign: SafeMessage; resolve: (signature: Hex) => void; reject: (e: Error) => void };
 
 /** Plain JSON (BigInts as decimal strings): what postMessage may carry, made storable and hashable alike. */
@@ -168,10 +167,8 @@ function AppFrame({ app, onClose }: { app: SafeApp; onClose: () => void }) {
           return [];
         case 'signMessage':
         case 'signTypedMessage': {
-          // Safu: signed off chain, the app gets the signature. Earlier deployments: a SignMessageLib tx through the
-          // usual review; the app gets its safeTxHash and, once executed, isValidSignature(hash, 0x) holds.
+          // Signed off chain: the app gets the signature.
           if (!info?.isPQ) throw new Error('This Safe needs leanSPHINCS owners first');
-          if (!info.offchainMessages && !ctx.served) throw new Error('No backend here');
           if (pendingRef.current) throw new Error('Another request is waiting for review');
           let message: SafeMessage;
           if (method === 'signMessage') {
@@ -182,27 +179,19 @@ function AppFrame({ app, onClose }: { app: SafeApp; onClose: () => void }) {
             message = { kind: 'typed', typedData: plainJson(p.typedData) as TypedDataDefinition };
           }
           const hash = messageHash(message);
-          if (info.offchainMessages) {
-            const signature = await new Promise<Hex>((resolve, reject) => {
-              pendingRef.current = { sign: message, resolve, reject };
-              setPending(pendingRef.current);
-            });
-            const safeHash = safeMessageHash({ chainId: ctx.chainId, safe: info.address, hash });
-            signatures.current.set(safeHash.toLowerCase(), signature);
-            return { messageHash: safeHash, signature };
-          }
-          await saveMessage(ctx.platform.storage, hash, message, origin);
-          const q = await new Promise<QueuedTx>((resolve, reject) => {
-            pendingRef.current = { call: signMessageCall(hash), message: true, resolve, reject };
+          const signature = await new Promise<Hex>((resolve, reject) => {
+            pendingRef.current = { sign: message, resolve, reject };
             setPending(pendingRef.current);
           });
-          return { safeTxHash: q.safeTxHash };
+          const safeHash = safeMessageHash({ chainId: ctx.chainId, safe: info.address, hash });
+          signatures.current.set(safeHash.toLowerCase(), signature);
+          return { messageHash: safeHash, signature };
         }
         case 'getOffChainSignature':
-          if (!info?.offchainMessages) throw new Error('Messages are signed on chain here: once executed, isValidSignature(hash, 0x) holds');
+          if (!info?.isPQ) throw new Error('This Safe needs leanSPHINCS owners first');
           return typeof params === 'string' ? signatures.current.get(params.toLowerCase()) ?? '' : '';
         case 'setSafeSettings':
-          return { offChainSigning: !!info?.offchainMessages };
+          return { offChainSigning: !!info?.isPQ };
         default:
           throw new Error(`Method ${method} not supported`);
       }
@@ -262,7 +251,7 @@ function AppFrame({ app, onClose }: { app: SafeApp; onClose: () => void }) {
           <OffchainSign message={pending.sign} origin={origin} cancel="Reject" onSigned={(sig) => settle(sig)} onCancel={() => settle()} />
         </Sheet>
       ) : (
-        <Sheet title={`${pending.message ? 'Message' : 'Transaction'} from ${app.name}`} onClose={() => settle()}>
+        <Sheet title={`Transaction from ${app.name}`} onClose={() => settle()}>
           <Review call={pending.call} onBack={() => settle()} onDone={(q) => settle(q)} />
         </Sheet>
       ))}

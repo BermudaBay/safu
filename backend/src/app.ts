@@ -246,9 +246,8 @@ export function createApp(config: Config): Server {
   }
   const isOwner = (owners: readonly Address[], a: Address) => owners.some((o) => isAddressEqual(o, a));
 
-  /** A current owner's signature over safeTxHash: PQ by isValidSignature on a SafuOwner of an owner factory (the current
-   *  one, or the earlier one a Safe on an earlier deployment keeps), ECDSA as the Safe reads it (65 bytes, v 27 or 28,
-   *  ecrecover equals the owner). */
+  /** A current owner's signature over safeTxHash: PQ by isValidSignature on a SafuOwner of SafuOwnerFactory, ECDSA as the
+   *  Safe reads it (65 bytes, v 27 or 28, ecrecover equals the owner). */
   async function checkSignature(client: PublicClient, chainId: number, safe: Address, tx: SafeTx, owners: readonly Address[], sig: TxSignature) {
     if (!isOwner(owners, sig.owner)) bad('not an owner');
     let valid = false;

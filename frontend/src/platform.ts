@@ -1,4 +1,4 @@
-import { apiClient, publicClient, safeTxToJson, type AccountKeys, type Registration, type SafeTx } from '@safu/sdk';
+import { apiClient, ownerAddress, publicClient, safeTxToJson, type SafeTx } from '@safu/sdk';
 import type { Address, Hex } from 'viem';
 import { browserVault } from './lib/vault.ts';
 
@@ -8,11 +8,10 @@ export type Eip1193 = {
   removeListener?(event: string, listener: (arg: never) => void): void;
 };
 
-/** The PQ key: its current and legacy public key, its current owner contract and the current key's KeyProof signature. */
-export type PqAccount = AccountKeys & { owner: Address; proof: Hex };
+/** The PQ key: its public key, its owner contract and its KeyProof signature. */
+export type PqAccount = { publicKey: Hex; owner: Address; proof: Hex };
 export type SignSafeTxRequest = { chainId: number; safe: Address; owner: Address; tx: SafeTx };
 export type SignSafeMessageRequest = { chainId: number; safe: Address; owner: Address; hash: Hex };
-export type SignRegistrationRequest = { chainId: number; safe: Address };
 export type WalletOption = { id: string; name: string; icon?: string };
 export type KeyState = { status: 'none' | 'locked' | 'unlocked'; publicKey?: Hex };
 
@@ -40,8 +39,6 @@ export type Platform = {
     signSafeTx(req: SignSafeTxRequest): Promise<Hex>;
     /** The signature over the Safe's message hash for `hash` (an off-chain ERC-1271 signature). */
     signSafeMessage(req: SignSafeMessageRequest): Promise<Hex>;
-    /** The current key's registration for a rekey Safe, signed by the legacy key's owner in it; only while unlocked, without asking. */
-    signRegistration(req: SignRegistrationRequest): Promise<Registration>;
   };
   /** The gas-paying wallet (also the ECDSA owner during migration). */
   wallet(): Eip1193 | null;
@@ -103,7 +100,7 @@ export function webPlatform(defaults: Platform['defaults'], extensionUrl?: strin
     prompt: () => prompt(),
   });
   /** The extension signs when present, unless the user keeps a browser key. */
-  const extActive = () => !!w.safu && (ls.get('pq-source') !== 'browser' || !vault.stored());
+  const extActive = () => !!w.safu && (ls.get('pq-source') !== 'browser' || !vault.account());
   return {
     kind: 'web',
     pq: {
@@ -112,7 +109,7 @@ export function webPlatform(defaults: Platform['defaults'], extensionUrl?: strin
         if (!extActive()) return vault.account();
         if (!w.safu || (!interactive && !ls.get('pq-connected'))) return null;
         const acc = (await w.safu.request({ method: 'pq_requestAccounts' })) as PqAccount | null;
-        if (acc && typeof acc.legacyPublicKey !== 'string') throw new Error('Update the Haiti Safu extension');
+        if (acc && (typeof acc.publicKey !== 'string' || acc.owner?.toLowerCase() !== ownerAddress(acc.publicKey).toLowerCase())) throw new Error('Update the Haiti Safu extension');
         ls.set('pq-connected', !!acc);
         return acc;
       },
@@ -124,11 +121,6 @@ export function webPlatform(defaults: Platform['defaults'], extensionUrl?: strin
       async signSafeMessage(req) {
         if (!extActive()) return vault.signMessage(req);
         throw new Error('The extension cannot sign messages yet: use the browser key');
-      },
-      async signRegistration(req) {
-        if (!extActive()) return vault.signRegistration(req);
-        if (!w.safu) throw new Error('Haiti Safu extension not found');
-        return (await w.safu.request({ method: 'pq_signRegistration', params: [req] })) as Registration;
       },
     },
     wallet: () => found.get(ls.get('wallet') as string)?.provider ?? found.values().next().value?.provider ?? w.ethereum ?? null,

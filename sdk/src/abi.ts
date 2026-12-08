@@ -34,13 +34,6 @@ export const safuOwnerAbi = parseAbi([
   'function isValidSignature(bytes32 hash, bytes signature) view returns (bytes4)',
 ]);
 
-export const legacySafuOwnerAbi = parseAbi([
-  'function VERIFIER() view returns (address)',
-  'function PK_SEED() view returns (bytes32)',
-  'function PK_ROOT() view returns (bytes32)',
-  'function isValidSignature(bytes32 hash, bytes signature) view returns (bytes4)',
-]);
-
 export const ownerFactoryAbi = parseAbi([
   'function VERIFIER() view returns (address)',
   'function deploy(bytes32 publicKey) returns (address)',

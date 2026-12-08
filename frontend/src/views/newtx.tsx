@@ -1,9 +1,8 @@
-import { batch, contractCall, erc20Abi, erc20Transfer, ethTransfer, messageHash, parseTypedData, signMessageCall, type Call, type SafeMessage } from '@safu/sdk';
+import { batch, contractCall, erc20Abi, erc20Transfer, ethTransfer, messageHash, parseTypedData, type Call, type SafeMessage } from '@safu/sdk';
 import { Check, Copy, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { formatUnits, getAddress, isHex, zeroAddress, type Address, type Hex } from 'viem';
 import { Link, useLocation } from 'wouter';
-import { saveMessage } from '../lib/messages.ts';
 import { useApp, useSafe } from '../lib/state.tsx';
 import { amount, errMsg, parseAmount, sameHex } from '../lib/utils.ts';
 import { Button, Card, Field, Input, Loading, Notice, Segmented, Select, Textarea } from '../ui/kit.tsx';
@@ -102,7 +101,7 @@ export function NewTx({ kind: initial, token: initialToken }: { kind?: string; t
     );
   }
   if (offchain) return <Card><OffchainSign message={offchain} onSigned={setSignature} onCancel={() => setOffchain(null)} /></Card>;
-  if (call) return <Card><Review call={call} onBack={() => setCall(null)} onDone={() => navigate(`/safe/${address}/transactions${kind === 'message' ? '/messages' : ''}`)} /></Card>;
+  if (call) return <Card><Review call={call} onBack={() => setCall(null)} onDone={() => navigate(`/safe/${address}/transactions`)} /></Card>;
 
   // A message is EIP-712 typed data when it parses as such, else text (personal_sign).
   const typed = (() => {
@@ -133,10 +132,7 @@ export function NewTx({ kind: initial, token: initialToken }: { kind?: string; t
         setCall(erc20Transfer(t, getAddress(to.trim()), parseAmount(value, dec)));
       } else if (kind === 'message') {
         if (!message) throw new Error(typed.error ? `Typed data: ${typed.error}` : 'Enter a message');
-        if (info.offchainMessages) return setOffchain(message);
-        const hash = messageHash(message);
-        await saveMessage(app.platform.storage, hash, message);
-        setCall(signMessageCall(hash));
+        setOffchain(message);
       } else if (kind === 'call') {
         setCall(toCall(row, decimals));
       } else {
@@ -203,8 +199,8 @@ export function NewTx({ kind: initial, token: initialToken }: { kind?: string; t
             <Textarea id="message" rows={6} mono={!!typed.data} value={msg} onChange={(e) => setMsg(e.target.value)} placeholder="Text, or EIP-712 typed data as JSON" />
           </Field>
           {message && <p className="text-xs text-mute">Hash <span className="text-address break-all">{messageHash(message)}</span></p>}
-          <Notice title="Signed on chain">
-            The Safe signs once this transaction is executed with enough owner signatures. Apps then verify it with isValidSignature(hash, 0x).
+          <Notice title="Signed off chain">
+            Apps check the signature with the Safe (EIP-1271). Signed messages are kept on this device only.
             {info.fallbackHandler === zeroAddress && ' This Safe has no fallback handler, so apps cannot verify its messages yet.'}
           </Notice>
         </div>

@@ -252,7 +252,7 @@ function SafeCard() {
       <div className="flex h-6 items-center gap-1.5 overflow-hidden">
         {info && <Chip tone={info.isPQ ? 'brand' : 'warn'}>{info.isPQ ? 'Safu' : 'Safe'} v{info.version}</Chip>}
       </div>
-      {/* Always there, so the card keeps its size: a legacy Safe cannot propose until it is upgraded (Home or Settings → Setup). */}
+      {/* Always there, so the card keeps its size: an ECDSA Safe cannot propose until it is upgraded (Home or Settings → Setup). */}
       <Button
         className="w-full"
         variant={location.startsWith(`/safe/${address}/new`) ? 'subtle' : 'primary'}

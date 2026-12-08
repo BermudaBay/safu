@@ -1,18 +1,15 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { createPublicClient, custom, decodeFunctionData, encodeFunctionData, getAddress, pad, slice, toHex, type Address, type Hex } from 'viem';
+import { createPublicClient, custom, decodeFunctionData, encodeFunctionData, getAddress, pad, toHex, type Address, type Hex } from 'viem';
 import {
-  applyRelayQuote, buildDowngradeTx, checkSigningPolicy, decodeDowngrade, decodeMultiSend, deployments, earlierDeployments, encodeMultiSend, ethTransfer,
-  legacySafuOwnerAbi, multiSendAbi, ownerAddress, PolicyError, relayFees, SAFE_MIGRATION, safeAbi, safuOwnerAbi, toSafeTx, type Call, type RelayInfo, type SafeTx,
+  applyRelayQuote, buildDowngradeTx, checkSigningPolicy, decodeDowngrade, decodeMultiSend, deployments, encodeMultiSend, ethTransfer, multiSendAbi, ownerAddress,
+  PolicyError, relayFees, SAFE_MIGRATION, safeAbi, safuOwnerAbi, toSafeTx, type Call, type RelayInfo, type SafeTx,
 } from '../src/index.ts';
 
 const SAFE = getAddress('0x5afe5afe5afe5afe5afe5afe5afe5afe5afe5afe');
 const KEYS = (['11', '22', '33'] as const).map((b) => `0x${b.repeat(32)}` as Hex);
-// PQ3 is an owner of the earlier deployments' factory.
-const PQ1 = ownerAddress(KEYS[0]);
-const PQ2 = ownerAddress(KEYS[1]);
-const PQ3 = ownerAddress(KEYS[2], earlierDeployments[0].factory);
+const [PQ1, PQ2, PQ3] = KEYS.map((k) => ownerAddress(k));
 const E1 = getAddress('0xe1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1');
 const E2 = getAddress('0xe2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2');
 const RELAYER = getAddress('0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
@@ -41,7 +38,7 @@ function replay(start: readonly Address[], calls: Call[]): { owners: Address[]; 
 
 const batchOf = (tx: Call) => decodeMultiSend(decodeFunctionData({ abi: multiSendAbi, data: tx.data }).args[0]);
 
-/** A Safu (or legacy Safe) with `owners`; PQ1..PQ3 are SafuOwners of KEYS. */
+/** A Safu (or ECDSA Safe) with `owners`; PQ1..PQ3 are SafuOwners of KEYS. */
 function fakeClient(owners: Address[], { pq = true, code = migrationCode, nonce = 0n, guards = [] as Address[], moduleGuards = [] as Address[], down = false }: {
   pq?: boolean; code?: Hex; nonce?: bigint; guards?: Address[]; moduleGuards?: Address[]; down?: boolean;
 } = {}) {
@@ -72,12 +69,7 @@ function fakeClient(owners: Address[], { pq = true, code = migrationCode, nonce 
           const key = keyOf.get(to.toLowerCase());
           if (key) {
             if (down) throw new Error('rpc timeout');
-            const { functionName } = decodeFunctionData({ abi: [...safuOwnerAbi, ...legacySafuOwnerAbi], data });
-            const legacy = to.toLowerCase() === PQ3.toLowerCase();
-            if (!legacy && functionName === 'PUBLIC_KEY') return key;
-            if (legacy && functionName === 'PK_ROOT') return pad(slice(key, 0, 16), { dir: 'right' });
-            if (legacy && functionName === 'PK_SEED') return pad(slice(key, 16, 32), { dir: 'right' });
-            return '0x';
+            return decodeFunctionData({ abi: safuOwnerAbi, data }).functionName === 'PUBLIC_KEY' ? key : '0x';
           }
           // No code: an EOA owner.
           if (!withCode.has(to.toLowerCase())) return '0x';
@@ -163,17 +155,8 @@ test('downgrade: signing policy', async () => {
   const removeFirstOnly = calls.filter((c, i) => i !== 3);
   await no(with_(removeFirstOnly), /replace every leanSPHINCS owner/);
   await no(with_([calls[0], calls[calls.length - 1]]), /replace every leanSPHINCS owner/);
-  // So would keeping an owner of the earlier owner factory.
-  const down3 = buildDowngradeTx({ chainId: 100, safe: SAFE, current: [PQ1, PQ3], owners: [E1], threshold: 1 });
-  const removes = (c: Call, o: Address) => {
-    if (c.to !== SAFE) return false;
-    const d = decodeFunctionData({ abi: safeAbi, data: c.data });
-    return d.functionName === 'removeOwner' && d.args[1] === o;
-  };
-  await no(tx({ ...down3, data: encodeMultiSend(batchOf(down3).filter((c) => !removes(c, PQ3))) }), /replace every leanSPHINCS owner/, fakeClient([PQ1, PQ3]));
   // An owner read that fails is no answer: the policy refuses rather than pass.
-  await assert.rejects(checkSigningPolicy(fakeClient([PQ1, PQ3], { down: true }), SAFE, tx({ ...down3, data: encodeMultiSend(batchOf(down3).filter((c) => !removes(c, PQ3))) })),
-    (e) => !(e instanceof PolicyError));
+  await assert.rejects(checkSigningPolicy(fakeClient(current, { down: true }), SAFE, with_(removeFirstOnly)), (e) => !(e instanceof PolicyError));
   await no(with_([...calls.slice(0, -1), { ...calls[calls.length - 1], data: encodeFunctionData({ abi: safeAbi, functionName: 'changeThreshold', args: [2n] }) }]), /bad threshold/);
   // Anything else stays out: an extra transfer, another nested delegatecall, owner adds outside a downgrade.
   await no(with_([...calls, ethTransfer(E2, 1n)]), /nested delegatecall/);

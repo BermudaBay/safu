@@ -3,7 +3,7 @@ import { ChevronDown, PenLine, Plus } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { Hex } from 'viem';
 import { useLocation } from 'wouter';
-import { logOffchain, messageText, offchainMessages, savedMessages, type OffchainMessage, type SavedMessage } from '../lib/messages.ts';
+import { logOffchain, messageText, offchainMessages, type OffchainMessage } from '../lib/messages.ts';
 import { useApp, useLoad, useSafe } from '../lib/state.tsx';
 import { cn, errMsg, sameHex, shortAddr } from '../lib/utils.ts';
 import { Button, CopyButton, Loading, Notice, Rows, useBoxed, useFlat } from '../ui/kit.tsx';
@@ -22,7 +22,7 @@ function signedHash(q: QueuedTx): Hex | undefined {
 const preview = (m?: { message: SafeMessage }) => (m ? messageText(m.message).replace(/\s+/g, ' ').slice(0, 120) : undefined);
 
 /** An executed message signature: the message, and whether the Safe's ERC-1271 check now accepts it. */
-function SignedRow({ q, hash, saved }: { q: QueuedTx; hash: Hex; saved?: SavedMessage }) {
+function SignedRow({ q, hash }: { q: QueuedTx; hash: Hex }) {
   const app = useApp();
   const { info, address } = useSafe();
   const flat = useFlat();
@@ -38,7 +38,7 @@ function SignedRow({ q, hash, saved }: { q: QueuedTx; hash: Hex; saved?: SavedMe
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className={cn('flex w-full items-center gap-3 text-left', !flat && 'px-5 py-4', !flat && open && 'bg-surface-soft')}>
         <span className="w-8 shrink-0 text-sm text-body tabular-nums">{q.tx.nonce}</span>
         <span className={cn('flex min-w-0 items-center gap-2', !flat && 'w-44 shrink-0')}><PenLine className="size-4 shrink-0 text-mute" /><span className="truncate text-sm">Sign message</span></span>
-        <span className="min-w-0 flex-1 truncate text-sm text-body">{preview(saved) ?? shortAddr(hash, 10, 8)}</span>
+        <span className="min-w-0 flex-1 truncate text-sm text-body">{shortAddr(hash, 10, 8)}</span>
         <span className="flex shrink-0 justify-end">{status}</span>
         <ChevronDown className={cn('size-4 shrink-0 text-mute transition-transform', open && 'rotate-180')} />
       </button>
@@ -46,12 +46,9 @@ function SignedRow({ q, hash, saved }: { q: QueuedTx; hash: Hex; saved?: SavedMe
         <Expanded
           main={(
             <>
-              {saved ? (
-                <pre className="max-h-72 overflow-auto rounded-md bg-surface-soft p-3 font-mono text-xs whitespace-pre-wrap break-all">{messageText(saved.message)}</pre>
-              ) : <p className="text-mute">Not proposed from this device: only its hash is known.</p>}
+              <p className="text-mute">Only its hash is known.</p>
               <Rows rows={[
                 ['Message hash', <span className="text-address break-all">{hash}</span>],
-                ...(saved?.origin ? [['Requested by', saved.origin] as [string, string]] : []),
                 ['Verify', <span className="font-mono text-xs">isValidSignature(hash, 0x)</span>],
                 ['SafeTxHash', <span className="text-address break-all">{q.safeTxHash}</span>],
                 ...(q.executionTxHash ? [['Transaction', <span className="flex items-center gap-1"><span className="text-address">{shortAddr(q.executionTxHash, 10, 8)}</span><Explorer path={`tx/${q.executionTxHash}`} /></span>] as [string, ReactNode]] : []),
@@ -107,7 +104,6 @@ export function Messages() {
   const flat = useFlat();
   const boxed = useBoxed();
   const [, navigate] = useLocation();
-  const saved = useLoad(() => savedMessages(app.platform.storage), [txs?.length]);
   const offchain = useLoad(() => offchainMessages(app.platform.storage), [address, app.chainId]);
   if (!app.served) return <Notice>No backend here.</Notice>;
   if (!info || txs === undefined) return <Loading />;
@@ -120,19 +116,19 @@ export function Messages() {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-body">
-          {info.offchainMessages
+          {info.isPQ
             ? 'The owners sign messages off chain: apps check the signature with the Safe (EIP-1271). Signed messages are kept on this device only.'
             : 'The Safe signs a message with a transaction its owners approve; apps verify it on chain.'}
         </p>
         {info.isPQ && <Button size="sm" onClick={() => navigate(`/safe/${address}/new/message`)}><Plus />Sign message</Button>}
       </div>
       {!list.length && !signed.length ? (
-        <div className={cn('text-center text-sm text-mute', boxed ? 'card py-6' : flat ? 'py-6' : 'card px-5 py-12')}>{info.offchainMessages ? 'No messages signed on this device yet' : 'No messages yet'}</div>
+        <div className={cn('text-center text-sm text-mute', boxed ? 'card py-6' : flat ? 'py-6' : 'card px-5 py-12')}>{info.isPQ ? 'No messages signed on this device yet' : 'No messages yet'}</div>
       ) : (
         <div className={cn('flex flex-col', !flat && 'gap-2', boxed && 'card px-4')}>
           {signed.map((m) => <OffchainRow key={`${m.hash}-${m.at}`} m={m} />)}
           {list.map(({ q, hash }) => (q.executed
-            ? <SignedRow key={q.safeTxHash} q={q} hash={hash} saved={saved.data?.[hash.toLowerCase()]} />
+            ? <SignedRow key={q.safeTxHash} q={q} hash={hash} />
             : <QueueRow key={q.safeTxHash} q={q} />))}
         </div>
       )}
@@ -145,11 +141,11 @@ export function useMessageSigner() {
   const app = useApp();
   const { info } = useSafe();
   return async (hash: Hex): Promise<Hex> => {
-    if (!info?.offchainMessages) throw new Error('This Safe signs messages on chain');
+    if (!info?.isPQ) throw new Error('This Safe needs leanSPHINCS owners first');
     if (info.threshold !== 1) throw new Error('Off-chain message signing needs a 1-of-n Safe for now');
     const acc = app.account ?? (await app.connectKey());
     if (!acc) throw new Error('Add or unlock your leanSPHINCS key first: Settings → leanSPHINCS key');
-    const owner = keyOwnerOf(info, acc);
+    const owner = keyOwnerOf(info, acc.publicKey);
     if (!owner) throw new Error('Your key is not an owner of this Safe');
     const signature = await app.platform.pq.signSafeMessage({ chainId: app.chainId, safe: info.address, owner, hash });
     return packPqSignatures([{ owner, signature }]);
@@ -182,7 +178,7 @@ export function OffchainSign({ message, origin, onSigned, onCancel, cancel = 'Ba
   };
   return (
     <div className="flex flex-col gap-4">
-      <MessageNotice hash={hash} message={{ message, origin, at: 0 }} />
+      <MessageNotice hash={hash} message={{ message, origin }} />
       {error && <Notice tone="warn">{error}</Notice>}
       <div className="flex justify-end gap-2">
         <Button variant="secondary" onClick={onCancel} disabled={busy}>{cancel}</Button>

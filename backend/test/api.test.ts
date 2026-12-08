@@ -5,11 +5,12 @@ import { createPublicClient, createTestClient, createWalletClient, encodeFunctio
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import {
   apiClient, ApiError, applyRelayQuote, batch, buildCreateSafe, chainFor, contractCall, deleteProposalHash, deployments, deploymentStatus, editOwners, erc20Abi, erc20Transfer,
-  ethTransfer, LocalSigner, packPqSignatures, prepareExecution, relayFees, relayQuote, safeTxFromJson, safeTxHash, toSafeTx,
+  ethTransfer, LocalSigner, packPqSignatures, prepareExecution, proxyFactoryAbi, registrationTypedData, relayFees, relayQuote, safeAbi, safeTxFromJson, safeTxHash, toSafeTx,
 } from '@safu/sdk';
 import { payloads } from '@safu/sdk/payloads';
 import { createApp, loadConfig } from '../src/app.ts';
 
+const SAFE_150 = '0xFf51A5898e281Db6DfC7855790607438dF2ca44b';
 const RPC = process.env.RPC_URLS_1 ?? 'http://127.0.0.1:8602';
 const chain = chainFor(1, RPC);
 const client = createPublicClient({ chain, transport: http(RPC), pollingInterval: 200 }) as PublicClient;
@@ -152,6 +153,26 @@ test('unproven keys are rejected', { skip: fork }, async () => {
   await rejects(api.proposeTx(1, safe, edit, { ...s1.signSafeTx({ chainId: 1, safe, tx: edit }), kind: 'pq' }), 400, /key not proven/);
   const reg = { safe, publicKey: unproven.publicKey, signer: eoa.address, signature: `0x${'11'.repeat(65)}` as Hex };
   await rejects(api.putRegistration(1, reg), 400, /key not proven/);
+});
+
+test('an ECDSA owner registers a proven key for its Safe; the owner, signature and superseded checks hold', { skip: fork }, async () => {
+  const [owner, other] = [privateKeyToAccount(generatePrivateKey()), privateKeyToAccount(generatePrivateKey())];
+  const setup = encodeFunctionData({ abi: safeAbi, functionName: 'setup', args: [[owner.address], 1n, zeroAddress, '0x', zeroAddress, zeroAddress, 0n, zeroAddress] });
+  const { result: ecdsaSafe, request } = await client.simulateContract({
+    account: eoa, address: deployments.SafeProxyFactory, abi: proxyFactoryAbi, functionName: 'createProxyWithNonce', args: [SAFE_150, setup, 0n],
+  });
+  assert.equal((await client.waitForTransactionReceipt({ hash: await wallet.writeContract(request) })).status, 'success');
+  const register = async (signer: typeof owner, publicKey: Hex) => ({
+    safe: ecdsaSafe, publicKey, signer: signer.address, signature: await signer.signTypedData(registrationTypedData({ chainId: 1, safe: ecdsaSafe, publicKey })),
+  });
+  const first = await register(owner, s1.publicKey);
+  await rejects(api.putRegistration(1, await register(other, s1.publicKey)), 400, /not an owner/);
+  await rejects(api.putRegistration(1, { ...first, publicKey: s2.publicKey }), 400, /bad signature/);
+  assert.deepEqual(await api.putRegistration(1, first), first);
+  const second = await register(owner, s2.publicKey);
+  assert.deepEqual(await api.putRegistration(1, second), second);
+  await rejects(api.putRegistration(1, first), 400, /registration superseded/);
+  assert.deepEqual(await api.registrations(1, ecdsaSafe), [second]);
 });
 
 test('relay quote and refusals', { skip: fork }, async () => {

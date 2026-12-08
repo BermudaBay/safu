@@ -22,14 +22,6 @@ SOFTWARE.
 
 ---
 
-This licence covers the leanSPHINCS verifiers:
-
-  - contracts/src/verifier
-      LeanSphincsVerifier, the verifier of Safu 2.0.5.
-  - contracts/test/legacy/verifier
-      LeanSphincsLayeredAsm, the verifier of Safu 2.0.4 and earlier, kept as a
-      test fixture.
-
 Third-party components are NOT covered by the above and retain their own
 licensing and authorship:
 

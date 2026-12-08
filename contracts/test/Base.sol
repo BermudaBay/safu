@@ -13,7 +13,6 @@ bytes32 constant MODULE_GUARD_STORAGE_SLOT = 0xb104e0b93118902c651344349b610029d
 import {Safu} from "../src/Safu.sol";
 import {SafuMigration} from "../src/SafuMigration.sol";
 import {SafuOwnerFactory} from "../src/SafuOwnerFactory.sol";
-import {SafuOwnerFactory as LegacySafuOwnerFactory} from "./legacy/SafuOwnerFactory.sol";
 
 /// Counts its calls; accepts every interface, so it serves as transaction and module guard of every Safe version.
 contract CountingGuard {
@@ -59,8 +58,6 @@ abstract contract Base is Test {
     bytes internal constant ARACHNID_CODE =
         hex"7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe03601600081602082378035828234f58015156039578182fd5b8082525050506014600cf3";
     address internal constant VERIFIER = 0x920115EeEDc9CF2A6F0f3E169FDd921090ee7931;
-    address internal constant VERIFIER_204 = 0x97440A65BAb301038c26c5A94a4762693145091a;
-    SafuOwnerFactory internal constant FACTORY_204 = SafuOwnerFactory(0x365E56bA2709d63c87541AD59bc40c0C0E1A1FAa);
     // The official Safe v1.5.0 canonical deployments, which safu reuses.
     address internal constant SAFE_PROXY_FACTORY = 0x14F2982D601c9458F93bd70B218933A6f8165e7b;
     address internal constant COMPATIBILITY_FALLBACK_HANDLER = 0x3EfCBb83A4A7AfcB4F68D501E2c2203a38be77f4;
@@ -70,7 +67,6 @@ abstract contract Base is Test {
     address internal constant SIGN_MESSAGE_LIB = 0x4FfeF8222648872B3dE295Ba1e49110E61f5b5aa;
     address internal constant SIMULATE_TX_ACCESSOR = 0x07EfA797c55B5DdE3698d876b277aBb6B893654C;
     string internal constant SIGNER = "cache/cargo/release/lean-sphincs-signer";
-    string internal constant LEGACY_SIGNER = "cache/cargo/release/leansphincs-layered";
     address internal constant RECIPIENT = address(0xdEaD);
     Enum.Operation internal constant CALL = Enum.Operation.Call;
     Enum.Operation internal constant DELEGATECALL = Enum.Operation.DelegateCall;
@@ -109,12 +105,6 @@ abstract contract Base is Test {
         );
     }
 
-    function deployFactory204() internal {
-        assertEq(create2(vm.getCode("LeanSphincsLayeredAsm.sol:LeanSphincsLayeredAsm")), VERIFIER_204, "verifier 2.0.4");
-        bytes memory factoryCode = bytes.concat(type(LegacySafuOwnerFactory).creationCode, abi.encode(VERIFIER_204));
-        assertEq(create2(factoryCode), address(FACTORY_204), "factory 2.0.4");
-    }
-
     function official(string memory artifact, address where) internal {
         if (where.code.length == 0) deployCodeTo(artifact, where);
     }
@@ -133,76 +123,35 @@ abstract contract Base is Test {
     }
 
     function publicKey(uint256 key) internal returns (bytes32) {
-        return bytes32(ffi(SIGNER, "keygen", seed(key)));
+        string[] memory args = new string[](3);
+        (args[0], args[1], args[2]) = (SIGNER, "keygen", vm.toString(seed(key)));
+        return bytes32(vm.ffi(args));
     }
 
-    function legacyPublicKey(uint256 key) internal returns (bytes32) {
-        return bytes32(ffi(LEGACY_SIGNER, "keygen", seed(key)));
-    }
-
-    function publicKey(SafuOwnerFactory ownerFactory, uint256 key) internal returns (bytes32) {
-        return isLegacy(ownerFactory) ? legacyPublicKey(key) : publicKey(key);
-    }
-
-    function publicKeys(uint256[] memory keys) internal returns (bytes32[] memory) {
-        return publicKeys(factory, keys);
-    }
-
-    function publicKeys(SafuOwnerFactory ownerFactory, uint256[] memory keys) internal returns (bytes32[] memory pks) {
+    function publicKeys(uint256[] memory keys) internal returns (bytes32[] memory pks) {
         pks = new bytes32[](keys.length);
-        for (uint256 i = 0; i < keys.length; ++i) pks[i] = publicKey(ownerFactory, keys[i]);
-    }
-
-    function isLegacy(SafuOwnerFactory ownerFactory) internal view returns (bool) {
-        return ownerFactory.VERIFIER() != VERIFIER;
+        for (uint256 i = 0; i < keys.length; ++i) pks[i] = publicKey(keys[i]);
     }
 
     function ownerOf(uint256 key) internal returns (address) {
-        return ownerOf(factory, key);
-    }
-
-    /// The owner of `key` under `ownerFactory`: an earlier deployment's Safes keep the owners of its own factory.
-    function ownerOf(SafuOwnerFactory ownerFactory, uint256 key) internal returns (address) {
-        return ownerFactory.ownerOf(publicKey(ownerFactory, key));
+        return factory.ownerOf(publicKey(key));
     }
 
     /// The leanSPHINCS signature of `digest` by `key` (real signer, over FFI).
     function sign(uint256 key, bytes32 digest) internal returns (bytes memory) {
-        return ffi(SIGNER, "sign", seed(key), digest);
-    }
-
-    function legacySign(uint256 key, bytes32 digest) internal returns (bytes memory signature) {
-        (, , signature) = abi.decode(ffi(LEGACY_SIGNER, "sign", seed(key), digest), (bytes32, bytes32, bytes));
-    }
-
-    function sign(SafuOwnerFactory ownerFactory, uint256 key, bytes32 digest) internal returns (bytes memory) {
-        return isLegacy(ownerFactory) ? legacySign(key, digest) : sign(key, digest);
-    }
-
-    function ffi(string memory signer, string memory command, bytes32 input) internal returns (bytes memory) {
-        string[] memory args = new string[](3);
-        (args[0], args[1], args[2]) = (signer, command, vm.toString(input));
-        return vm.ffi(args);
-    }
-
-    function ffi(string memory signer, string memory command, bytes32 input, bytes32 message) internal returns (bytes memory) {
         string[] memory args = new string[](4);
-        (args[0], args[1], args[2], args[3]) = (signer, command, vm.toString(input), vm.toString(message));
+        (args[0], args[1], args[2], args[3]) = (SIGNER, "sign", vm.toString(seed(key)), vm.toString(digest));
         return vm.ffi(args);
     }
 
     /// v = 0 signatures of the owners of `keys` over `hash`, sorted by owner.
     function pqSignatures(uint256[] memory keys, bytes32 hash) internal returns (bytes memory) {
-        return pqSignatures(factory, keys, hash);
-    }
-
-    function pqSignatures(SafuOwnerFactory ownerFactory, uint256[] memory keys, bytes32 hash) internal returns (bytes memory) {
         uint256 n = keys.length;
         address[] memory owners = new address[](n);
         bytes[] memory sigs = new bytes[](n);
         for (uint256 i = 0; i < n; ++i) {
-            owners[i] = ownerOf(ownerFactory, keys[i]);
-            sigs[i] = sign(ownerFactory, keys[i], keccak256(abi.encode(owners[i], hash)));
+            owners[i] = ownerOf(keys[i]);
+            sigs[i] = sign(keys[i], keccak256(abi.encode(owners[i], hash)));
         }
         return packContractSignatures(owners, sigs);
     }
@@ -295,20 +244,7 @@ abstract contract Base is Test {
         internal
         returns (bool)
     {
-        return executePQ(factory, safe, keys, to, value, data, op);
-    }
-
-    function executePQ(
-        SafuOwnerFactory ownerFactory,
-        address safe,
-        uint256[] memory keys,
-        address to,
-        uint256 value,
-        bytes memory data,
-        Enum.Operation op
-    ) internal returns (bool) {
-        bytes memory signatures = pqSignatures(ownerFactory, keys, txHash(safe, to, value, data, op));
-        return execute(safe, to, value, data, op, signatures);
+        return execute(safe, to, value, data, op, pqSignatures(keys, txHash(safe, to, value, data, op)));
     }
 
     function executeECDSA(address safe, uint256[] memory keys, address to, uint256 value, bytes memory data, Enum.Operation op)

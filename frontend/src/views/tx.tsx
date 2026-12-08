@@ -1,15 +1,14 @@
 import {
-  applyRelayQuote, checkSigningPolicy, decodeDowngrade, decodeSafeTx, deleteProposalHash, deleteProposalTypedData, deployments, earlierDeployments, isMultiSend, keyOwnerOf, knownTokens, maxGasRefund, packEcdsaSignatures, packPqSignatures, prepareExecution,
+  applyRelayQuote, checkSigningPolicy, decodeDowngrade, decodeSafeTx, deleteProposalHash, deleteProposalTypedData, deployments, isMultiSend, keyOwnerOf, knownTokens, maxGasRefund, packEcdsaSignatures, packPqSignatures, prepareExecution,
   relayQuote, SAFE_MIGRATION, safeTxFromJson, safeTxHash, safeTxTypedData, safuVersion, simulateCall, toSafeTx, withoutRelay, type Call, type DecodedCall, type Downgrade, type QueuedTx, type SafeInfo, type SafeTx, type Token,
-  type TxSignature,
+  type SafeMessage, type TxSignature,
 } from '@safu/sdk';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Ban, Check, ChevronDown, Clock, Code, ExternalLink, Hash, Layers, PenLine, Plus, Puzzle, Settings2, Trash2, UserCog, X, type LucideIcon } from 'lucide-react';
 import { useContext, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { concat, isAddress, size, slice, zeroAddress, type Address, type Hex, type PublicClient } from 'viem';
-import { attestedKeys, changesKeys } from '../lib/registrations.ts';
 import { nextNonce, useApp, useLoad, useSafe } from '../lib/state.tsx';
-import { savedMessages, messageText, type SavedMessage } from '../lib/messages.ts';
+import { messageText } from '../lib/messages.ts';
 import { amount, amountUp, cn, nameAndAddr, sameHex, shortAddr, visualAmount } from '../lib/utils.ts';
 import {
   AddressText, Blockie, Button, buttonVariants, Chip, ConfirmationsChip, CopyButton, Loading, Menu, menuItem, Notice, Rows, ShellCtx, useBoxed, useFlat,
@@ -19,7 +18,6 @@ import { TokenIcon } from '../ui/token.tsx';
 
 export const known = (a: string) =>
   Object.entries(deployments).find(([, d]) => sameHex(d, a))?.[0]
-  ?? earlierDeployments.flatMap((d) => [[d.singleton, `${d.name} ${d.version}`], [d.migration, `${d.name}Migration ${d.version}`]]).find(([d]) => sameHex(d, a))?.[1]
   ?? (sameHex(a, SAFE_MIGRATION.address) ? 'SafeMigration' : undefined);
 
 /** `v` units of `token`: with its symbol when listed, else raw units and its address. */
@@ -43,11 +41,9 @@ const flat = (c: DecodedCall): DecodedCall[] => [c, ...(c.calls ?? []).flatMap(f
 export const migrationKeys = (c?: DecodedCall) =>
   c?.function === 'migrate' && c.operation === 1 && sameHex(c.to, deployments.SafuMigration) ? (c.args?.[0] as Hex[]) : undefined;
 
-/** A singleton's name: the current Safu, an earlier deployment, or its address. */
+/** A singleton's name: Safu, or its address. */
 export function singletonName(a: string) {
-  if (sameHex(a, deployments.Safu)) return `Safu ${safuVersion}`;
-  const d = earlierDeployments.find((x) => sameHex(x.singleton, a));
-  return d ? `${d.name} ${d.version}` : shortAddr(a);
+  return sameHex(a, deployments.Safu) ? `Safu ${safuVersion}` : shortAddr(a);
 }
 
 /** "t of n leanSPHINCS keys" for a decoded migrate, else undefined. */
@@ -82,7 +78,7 @@ export function summary(
   const who = (a: string) => nameAndAddr(a, nameOf(a));
   const keys = migrationKeys(c);
   if (keys) {
-    const type = !info.isPQ ? 'Upgrade to leanSPHINCS' : info.outdated ? `Upgrade to Safu ${safuVersion}` : 'Change owners';
+    const type = info.isPQ ? 'Change owners' : 'Upgrade to leanSPHINCS';
     return { type, icon: UserCog, info: `${c.args?.[1]} of ${keys.length} leanSPHINCS keys`, amounts: [] };
   }
   const down = decodeDowngrade(c, info.address, c.relay?.receiver);
@@ -325,11 +321,8 @@ function refundShortfall(tx: SafeTx, balance: bigint, { symbol, decimals }: Nati
   return `The relayer is paid back from the Safe's own balance: this Safe holds ${amount(balance, decimals)} ${symbol} and needs at least ${amountUp(need, decimals)} ${symbol}.`;
 }
 
-/** The message a SignMessageLib call signs: its text when it was proposed from this device, else only its hash. */
-export function MessageNotice({ hash, message }: { hash?: Hex; message?: SavedMessage }) {
-  const app = useApp();
-  const saved = useLoad(() => savedMessages(app.platform.storage), [hash]);
-  const m = message ?? (hash ? saved.data?.[hash.toLowerCase()] : undefined);
+/** The message the Safe signs: its text when known, else only its hash. */
+export function MessageNotice({ hash, message: m }: { hash?: Hex; message?: { message: SafeMessage; origin?: string } }) {
   return (
     <Notice tone="warn" title="Signs a message as the Safe">
       <span className="flex flex-col gap-2">
@@ -340,7 +333,7 @@ export function MessageNotice({ hash, message }: { hash?: Hex; message?: SavedMe
             <pre className="max-h-60 overflow-auto rounded-md bg-surface-soft p-3 font-mono text-xs whitespace-pre-wrap break-all text-ink">{messageText(m.message)}</pre>
           </>
         ) : (
-          <span className="text-xs text-mute">Not proposed from this device: only its hash is known.</span>
+          <span className="text-xs text-mute">Only its hash is known.</span>
         )}
         {hash && <span className="text-xs">Hash <span className="text-address break-all">{hash}</span></span>}
       </span>
@@ -370,16 +363,15 @@ function TxWarnings({ call }: { call: DecodedCall }) {
   );
 }
 
-/** The keys a migrate may install on a Safe that changes keys (key → owner), undefined while loading; null on other Safes. */
+/** The keys an ECDSA Safe's migrate may install (lowercase key → the owner that registered it), undefined while loading; null on PQ Safes. */
 function useAttested(): Map<string, Address> | null | undefined {
-  const { account } = useApp();
   const { info, registrations } = useSafe();
-  if (!info || !changesKeys(info)) return null;
+  if (!info || info.isPQ) return null;
   if (registrations.loading && !registrations.data) return undefined;
-  return attestedKeys(info, registrations.data ?? [], account);
+  return new Map((registrations.data ?? []).map((r) => [r.publicKey.toLowerCase(), r.signer]));
 }
 
-/** Each new key with its owner (an ECDSA Safe's attested key, a rekey Safe's new owner key) or whether it is already an owner key (Safu). */
+/** Each new key with the owner who attested it (ECDSA Safe) or whether it is already an owner key (Safu). */
 function KeysCheck({ keys, attested }: { keys: Hex[]; attested?: Map<string, Address> | null }) {
   const { info } = useSafe();
   return (
@@ -391,9 +383,9 @@ function KeysCheck({ keys, attested }: { keys: Hex[]; attested?: Map<string, Add
           <div key={k} className="flex flex-col gap-0.5 text-xs">
             <span className="text-address break-all">{k}</span>
             {attested === null ? <span className="text-mute">{info?.owners.some((o) => sameHex(o.publicKey, k)) ? 'current owner key' : 'new key'}</span>
-              : by ? <span className="text-mute">{info?.isPQ ? 'new key of owner' : 'attested by owner'} <AddressText address={by} className="break-all" /></span>
+              : by ? <span className="text-mute">attested by owner <AddressText address={by} className="break-all" /></span>
               : attested === undefined ? <span className="text-mute">checking…</span>
-              : <span className="font-semibold text-danger-ink">{info?.isPQ ? 'not the new key of any owner' : 'not attested by any owner'}: do not sign</span>}
+              : <span className="font-semibold text-danger-ink">not attested by any owner: do not sign</span>}
           </div>
         );
       })}
@@ -426,7 +418,7 @@ function DowngradeCheck({ down }: { down: Downgrade }) {
 }
 
 const unattested = (info: SafeInfo, keys?: Hex[], attested?: Map<string, Address> | null) =>
-  !!keys && changesKeys(info) && keys.some((k) => !attested?.has(k.toLowerCase()));
+  !!keys && !info.isPQ && keys.some((k) => !attested?.has(k.toLowerCase()));
 
 export function CallTree({ call }: { call: DecodedCall }) {
   const { chain } = useApp();
@@ -462,7 +454,7 @@ function fixV(sig: Hex): Hex {
   return v < 27 ? concat([slice(sig, 0, 64), v === 0 ? '0x1b' : '0x1c']) : sig;
 }
 
-/** The user's owner signature over a Safe tx: the leanSPHINCS key for Safu, the ECDSA wallet for a legacy Safe. */
+/** The user's owner signature over a Safe tx: the leanSPHINCS key for Safu, the ECDSA wallet for an ECDSA Safe. */
 function useSigner() {
   const app = useApp();
   return async (info: SafeInfo, tx: SafeTx): Promise<TxSignature> => {
@@ -474,7 +466,7 @@ function useSigner() {
     if (info.isPQ) {
       const acc = app.account ?? (await app.connectKey());
       if (!acc) throw new Error('Add or unlock your leanSPHINCS key first: Settings → leanSPHINCS key');
-      const owner = keyOwnerOf(info, acc);
+      const owner = keyOwnerOf(info, acc.publicKey);
       if (!owner) throw new Error('Your key is not an owner of this Safe');
       return { owner, signature: await platform.pq.signSafeTx({ chainId, safe, owner, tx }), kind: 'pq' };
     }
@@ -526,7 +518,7 @@ export function QueueRow({ q }: { q: QueuedTx }) {
   const tokens = knownTokens(app.chainId);
   const title = summary(decoded, info, tokens, app.nameOf);
   const sigs = validSigs(q, info);
-  const me = info.isPQ ? app.account && keyOwnerOf(info, app.account) : app.wallet.address;
+  const me = info.isPQ ? app.account && keyOwnerOf(info, app.account.publicKey) : app.wallet.address;
   const signed = !!me && sigs.some((s) => sameHex(s.owner, me));
   const superseded = tx.nonce < info.nonce;
   const ready = sigs.length >= info.threshold;
@@ -570,7 +562,7 @@ export function QueueRow({ q }: { q: QueuedTx }) {
     }
   };
   const onSign = run('sign', async () => {
-    if (blocked) throw new Error(info.isPQ ? 'A key is not the new key of any owner' : 'A new key is not attested by any owner');
+    if (blocked) throw new Error('A new key is not attested by any owner');
     if (!sameHex(safeTxHash({ chainId: app.chainId, safe: info.address, tx }), q.safeTxHash)) throw new Error('safeTxHash mismatch');
     await app.api.addSignature(app.chainId, q.safeTxHash, await sign(info, tx));
     toast.success('Signed');
@@ -790,7 +782,7 @@ export function Review({ call, onBack, onDone, check, nonce: fixed }: {
   const keys = migrationKeys(decoded);
   const attested = useAttested();
   if (!info) return <Loading />;
-  const me = info.isPQ ? app.account && (keyOwnerOf(info, app.account) ?? app.account.owner) : app.wallet.address;
+  const me = info.isPQ ? app.account?.owner : app.wallet.address;
   const notOwner = !!me && !info.owners.some((o) => sameHex(o.address, me));
   const blocked = unattested(info, keys, attested);
   const down = decodeDowngrade(decoded, info.address, decoded.relay?.receiver);

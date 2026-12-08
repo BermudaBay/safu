@@ -8,7 +8,6 @@ import { createWalletClient, custom, getAddress, toHex, type Address, type Hex, 
 import { useLocation } from 'wouter';
 import type { Eip1193, PqAccount, Platform } from '../platform.ts';
 import { NamesCtx } from '../ui/kit.tsx';
-import { changesKeys, keyRegistrar } from './registrations.ts';
 import { useTheme } from './theme.ts';
 import { errMsg, sameHex } from './utils.ts';
 
@@ -355,22 +354,12 @@ type SafeState = {
   txs?: QueuedTx[] | null;
   /** Native coin first, then the curated and the user's tokens, with balances: one load shared by every view. */
   assets: Load<Asset[]>;
-  /** The verified registrations of a Safe that changes keys; null for other Safes and without a backend. */
+  /** The verified registrations of an ECDSA Safe; null for PQ Safes and without a backend. */
   registrations: Load<Registration[] | null>;
   reload(): void;
 };
 
 const SafeCtx = createContext<SafeState | null>(null);
-
-function useKeyRegistration(info: SafeInfo | undefined, registrations: Load<Registration[] | null>) {
-  const { account, platform, api, chainId } = useApp();
-  const register = useMemo(() => keyRegistrar(api, (req) => platform.pq.signRegistration(req)), [api, platform]);
-  const regs = registrations.data;
-  const reload = registrations.reload;
-  useEffect(() => {
-    if (info && regs && account) void register(chainId, info, regs, account).then((done) => done && reload());
-  }, [register, chainId, info, regs, account]);
-}
 
 export function useSafe(): SafeState {
   const c = useContext(SafeCtx);
@@ -395,10 +384,9 @@ export function SafeProvider({ address, children }: { address?: Address; childre
   }, [address, chainId, rpcUrl, custom.join()]);
   const owners = info.data?.owners.map((o) => o.address).join();
   const registrations = useLoad(
-    async () => (address && served && info.data && changesKeys(info.data) ? verifiedRegistrations(api, client, chainId, info.data) : null),
+    async () => (address && served && info.data && !info.data.isPQ ? verifiedRegistrations(api, client, chainId, info.data) : null),
     [address, chainId, rpcUrl, served, backendUrl, info.data?.singleton, owners],
   );
-  useKeyRegistration(info.data, registrations);
   // Funds sent to the Safe, other owners' signatures and registrations, and executed txs show up without a reload:
   // balances (one eth_call), the queue and the registrations are read again in the background every POLL_MS while the
   // page is visible, the Safe's details (several calls) every third time; all of them when the page becomes visible again.
@@ -436,8 +424,8 @@ export function SafeProvider({ address, children }: { address?: Address; childre
   return <SafeCtx.Provider value={value}>{children}</SafeCtx.Provider>;
 }
 
-/** The backend's registrations for a Safe that verify: signed (EIP-712) for this Safe and chain by a current owner, an ECDSA owner or a SafuOwner (ERC-1271, on chain). */
-export async function verifiedRegistrations(api: Api, client: PublicClient, chainId: number, info: SafeInfo): Promise<Registration[]> {
+/** The backend's registrations for a Safe that verify: signed (EIP-712) for this Safe and chain by a current owner, an ECDSA key or a contract (ERC-1271, on chain). */
+async function verifiedRegistrations(api: Api, client: PublicClient, chainId: number, info: SafeInfo): Promise<Registration[]> {
   const regs = await api.registrations(chainId, info.address);
   const owners = info.owners.map((o) => o.address);
   const checked = await Promise.all((Array.isArray(regs) ? regs : []).map(async (r): Promise<Registration[]> => {

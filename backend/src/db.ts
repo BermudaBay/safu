@@ -7,7 +7,6 @@ const EXECUTED = 1;
 const REPLACED = 2;
 const FAILED = 3;
 const VERIFIER = deployments.LeanSphincsVerifier;
-const LEGACY_VERIFIER = '0x97440A65BAb301038c26c5A94a4762693145091a';
 
 type TxRow = {
   chain_id: number; safe_tx_hash: Hex; safe: Address; nonce: number; tx: string; status: number; execution_tx_hash: Hex | null; scan_from: number;
@@ -15,7 +14,7 @@ type TxRow = {
 
 export type Db = ReturnType<typeof openDb>;
 
-/** Opens the database, creating its tables or bringing an existing one to the current schema. */
+/** Opens the database and creates any missing tables. */
 export function openDb(path: string) {
   const db = new DatabaseSync(path);
   db.exec(`
@@ -40,9 +39,6 @@ export function openDb(path: string) {
       chain_id integer not null, safe text not null, signer text not null, public_key text not null,
       primary key (chain_id, safe, signer, public_key));
   `);
-  if (!db.prepare("select 1 from pragma_table_info('keys') where name = 'verifier'").get()) {
-    db.exec(`alter table keys add column verifier text not null default '${LEGACY_VERIFIER}'`);
-  }
   const q = (sql: string) => db.prepare(sql);
   const s = {
     insertTx: q('insert or ignore into txs (chain_id, safe_tx_hash, safe, nonce, tx, scan_from) values (?, ?, ?, ?, ?, ?)'),

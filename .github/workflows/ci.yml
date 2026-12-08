@@ -15,9 +15,6 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
         with:
           version: v1.10.1
-      - name: Build the legacy leanSPHINCS signer (forge tests call it over FFI)
-        working-directory: sdk/wasm/leansphincs
-        run: CARGO_TARGET_DIR="$GITHUB_WORKSPACE/contracts/cache/cargo" cargo build --release --locked
       - name: Build the leanVM leanSPHINCS signer (forge tests call it over FFI)
         working-directory: sdk/wasm
         run: CARGO_TARGET_DIR="$GITHUB_WORKSPACE/contracts/cache/cargo" cargo build --release --locked -p lean-sphincs-signer --bin lean-sphincs-signer

@@ -1,25 +1,19 @@
 import { hashTypedData, type Address, type Hex } from 'viem';
-import type { Registration } from './api.ts';
-import { ownerAddress, ownerKey } from './create.ts';
-import { init, LegacySigner, Signer, verifyWith } from './lean-sphincs.ts';
+import { ownerAddress } from './create.ts';
+import { init, Signer, verify } from './lean-sphincs.ts';
 import { safeMessageHash } from './message.ts';
-import { registrationHash } from './migrate.ts';
 import { keyProofTypedData } from './proof.ts';
 import { ownerDigest, safeTxHash, type SafeTx } from './safe.ts';
 
-/** A PQ owner for scripts and tests: one seed's current and legacy key, each signing as the owners of its scheme. */
+/** A PQ owner for scripts and tests: one seed's key, signing as its SafuOwner. */
 export class LocalSigner {
   #signer: Signer;
-  #legacySigner: LegacySigner;
   readonly publicKey: Hex;
-  readonly legacyPublicKey: Hex;
   readonly owner: Address;
 
   constructor(seed: Uint8Array) {
     this.#signer = new Signer(seed);
-    this.#legacySigner = new LegacySigner(seed);
     this.publicKey = this.#signer.publicKey;
-    this.legacyPublicKey = this.#legacySigner.publicKey;
     this.owner = ownerAddress(this.publicKey);
   }
 
@@ -28,42 +22,28 @@ export class LocalSigner {
     return new LocalSigner(seed);
   }
 
-  /** `owner`: the key's owner in the Safe, by default its current one (a Safe on an earlier deployment keeps a legacy one). */
-  signSafeTx({ chainId, safe, tx, owner = this.owner }: { chainId: number; safe: Address; tx: SafeTx; owner?: Address }): { owner: Address; signature: Hex } {
-    return { owner, signature: this.#signAs(owner, safeTxHash({ chainId, safe, tx })) };
+  signSafeTx({ chainId, safe, tx }: { chainId: number; safe: Address; tx: SafeTx }): { owner: Address; signature: Hex } {
+    return { owner: this.owner, signature: this.#sign(safeTxHash({ chainId, safe, tx })) };
   }
 
-  /** `owner`: as for signSafeTx. */
-  signSafeMessage({ chainId, safe, hash, owner = this.owner }: { chainId: number; safe: Address; hash: Hex; owner?: Address }): { owner: Address; signature: Hex } {
-    return { owner, signature: this.#signAs(owner, safeMessageHash({ chainId, safe, hash })) };
+  signSafeMessage({ chainId, safe, hash }: { chainId: number; safe: Address; hash: Hex }): { owner: Address; signature: Hex } {
+    return { owner: this.owner, signature: this.#sign(safeMessageHash({ chainId, safe, hash })) };
   }
 
-  /** Registers the current key for `safe`, signed as `owner`, the key's owner in it (ERC-1271 of that SafuOwner). */
-  signRegistration({ chainId, safe, owner }: { chainId: number; safe: Address; owner: Address }): Registration {
-    const publicKey = this.publicKey;
-    return { safe, publicKey, signer: owner, signature: this.#signAs(owner, registrationHash({ chainId, safe, publicKey })) };
-  }
-
-  /** The current key's KeyProof. */
+  /** The key's KeyProof. */
   keyProof(): Hex {
-    return this.#signAs(this.owner, hashTypedData(keyProofTypedData(this.publicKey)));
+    return this.#sign(hashTypedData(keyProofTypedData(this.publicKey)));
   }
 
-  /** Frees both keys. */
+  /** Frees the key. */
   dispose(): void {
-    try {
-      this.#signer.dispose();
-    } finally {
-      this.#legacySigner.dispose();
-    }
+    this.#signer.dispose();
   }
 
-  #signAs(owner: Address, hash: Hex): Hex {
-    const key = ownerKey(owner, this);
-    if (!key) throw new Error(`${owner} is not an owner of this key`);
-    const digest = ownerDigest(owner, hash);
-    const signature = (key.scheme === 'legacy' ? this.#legacySigner : this.#signer).sign(digest);
-    if (!verifyWith(key.scheme, key.publicKey, digest, signature)) throw new Error('signature self-check failed');
+  #sign(hash: Hex): Hex {
+    const digest = ownerDigest(this.owner, hash);
+    const signature = this.#signer.sign(digest);
+    if (!verify(this.publicKey, digest, signature)) throw new Error('signature self-check failed');
     return signature;
   }
 }

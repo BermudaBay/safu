@@ -14,12 +14,12 @@ export function keyProofTypedData(publicKey: Hex) {
   } as const;
 }
 
-/** The message the key signs: ownerDigest(its current owner, hash(KeyProof)). */
+/** The message the key signs: ownerDigest(its SafuOwner, hash(KeyProof)). */
 export function keyProofDigest(publicKey: Hex): Hex {
   return ownerDigest(ownerAddress(publicKey), hashTypedData(keyProofTypedData(publicKey)));
 }
 
-/** eth_call to the current (pure) verifier, so the owner need not be deployed: whether `signature` is the key's KeyProof. False on any failure. */
+/** eth_call to the (pure) LeanSphincsVerifier, so the owner need not be deployed: whether `signature` is the key's KeyProof. False on any failure. */
 export async function verifyKeyProof(client: PublicClient, publicKey: Hex, signature: Hex): Promise<boolean> {
   try {
     return await client.readContract({

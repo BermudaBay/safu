@@ -2,12 +2,11 @@ import { dispatch, ModuleWorker } from './browser.ts';
 import assert from 'node:assert/strict';
 import { beforeEach, mock, test } from 'node:test';
 import {
-  deployments, earlierDeployments, ethTransfer, keyProofDigest, legacyVerify, LocalSigner, open, ownerAddress, ownerDigest, publicKeysOf, safeTxHash, seedToWords,
-  toSafeTx, verify, type SealedSeed,
+  ethTransfer, keyProofDigest, LocalSigner, open, ownerDigest, publicKeyOf, safeTxHash, seal, seedToWords, toSafeTx, verify, type SealedSeed,
 } from '@safu/sdk';
-import type { Address, Hex, PublicClient } from 'viem';
-import { browserVault, IDLE_MS } from '../src/lib/vault.ts';
-import { safeClient, sealV1, v1Password, v1Record, v1Seed } from './fixtures.ts';
+import type { Address, Hex } from 'viem';
+import { browserVault, IDLE_MS, type BrowserVault } from '../src/lib/vault.ts';
+import { oldPassword, oldSeed, safuClient, sealedV2, v1Record } from './fixtures.ts';
 
 mock.timers.enable({ apis: ['setInterval', 'Date'] });
 
@@ -15,73 +14,87 @@ const KEY = 'safu:vault';
 const seed = Uint8Array.from({ length: 32 }, (_, i) => 255 - i);
 const words = seedToWords(seed);
 const pw = 'correct horse battery';
-const keys = await publicKeysOf(seed);
+const publicKey = await publicKeyOf(seed);
 const local = await LocalSigner.create(seed);
-const other = await publicKeysOf(new Uint8Array(32).fill(9));
-const SAFU_204 = earlierDeployments.find((d) => d.version === '2.0.4')!;
 const safe: Address = '0x1111111111111111111111111111111111111111';
 const bob: Address = '0x2222222222222222222222222222222222222222';
-const legacyOwner = ownerAddress(keys.legacyPublicKey, SAFU_204.factory);
-const coOwner = ownerAddress(other.legacyPublicKey, SAFU_204.factory);
-const legacyKeys = new Map([[legacyOwner, keys.legacyPublicKey], [coOwner, other.legacyPublicKey]]);
-const rekeySafe = safeClient({ safe, singleton: SAFU_204.singleton, owners: [coOwner, legacyOwner], legacyKeys });
+const client = safuClient(safe);
+const tx = toSafeTx(ethTransfer(bob, 1n), 0n);
 
-let client: PublicClient;
 let prompts = 0;
 const record = () => JSON.parse(localStorage.getItem(KEY) ?? 'null') as (SealedSeed & { proof: Hex }) | null;
-const make = () => browserVault({ client: () => client, relay: async () => undefined, prompt: async () => (prompts++, false) });
+/** A vault whose password prompt unlocks with `password`, else is dismissed. */
+const make = (password?: string) => {
+  const vault: BrowserVault = browserVault({
+    client: () => client,
+    relay: async () => undefined,
+    async prompt() {
+      prompts++;
+      if (password) await vault.unlock(password);
+      return !!password;
+    },
+  });
+  return vault;
+};
 const worker = () => ModuleWorker.spawned.at(-1)!;
 
 beforeEach(() => {
   localStorage.clear();
   prompts = 0;
-  client = rekeySafe;
 });
 
-test('a new key is sealed as version 2 with both public keys and its KeyProof, and stays unlocked in a worker', async () => {
+test('a new key is sealed as version 3 with its public key and KeyProof, and stays unlocked in a worker', async () => {
   const vault = make();
   assert.deepEqual(await vault.state(), { status: 'none' });
-  assert.equal(vault.stored(), false);
   assert.equal(vault.account(), null);
   await assert.rejects(vault.save(words, 'short'), /Password too short/);
   await vault.save(words, pw);
   const rec = record()!;
-  assert.deepEqual({ v: rec.v, publicKey: rec.publicKey, legacyPublicKey: rec.legacyPublicKey, iterations: rec.iterations }, { v: 2, ...keys, iterations: 600_000 });
+  assert.deepEqual(Object.keys(rec).sort(), ['ct', 'iterations', 'iv', 'kdf', 'proof', 'publicKey', 'salt', 'v']);
+  assert.deepEqual({ v: rec.v, publicKey: rec.publicKey, iterations: rec.iterations }, { v: 3, publicKey, iterations: 600_000 });
   assert.deepEqual(await open(rec, pw), seed);
-  assert.ok(verify(keys.publicKey, keyProofDigest(keys.publicKey), rec.proof));
+  assert.ok(verify(publicKey, keyProofDigest(publicKey), rec.proof));
   assert.equal(rec.proof, local.keyProof());
-  assert.deepEqual(vault.account(), { ...keys, owner: ownerAddress(keys.publicKey), proof: rec.proof });
-  assert.deepEqual(await vault.state(), { status: 'unlocked', publicKey: keys.publicKey });
-  assert.equal(vault.stored(), true);
+  assert.deepEqual(vault.account(), { publicKey, owner: local.owner, proof: rec.proof });
+  assert.deepEqual(await vault.state(), { status: 'unlocked', publicKey });
   assert.equal(worker().terminated, false);
   await assert.rejects(vault.save(words, pw), /already exists/);
 });
 
-test('a key sealed by an earlier app gives no account until its first unlock, which checks its legacy key and seals it again as version 2', async () => {
-  const v1Keys = await publicKeysOf(v1Seed);
-  localStorage.setItem(KEY, JSON.stringify(v1Record));
-  const vault = make();
-  assert.equal(vault.stored(), true);
-  assert.equal(vault.account(), null);
-  assert.deepEqual(await vault.state(), { status: 'locked' });
-  await assert.rejects(vault.signRegistration({ chainId: 100, safe }), /Key locked/);
+test('a version 2 record is the key as it is: its account while locked, and signing unlocks it, never sealing it again', async () => {
+  const signer = await LocalSigner.create(oldSeed);
+  assert.equal(sealedV2.publicKey, signer.publicKey);
+  const stored = { ...sealedV2, proof: signer.keyProof() };
+  localStorage.setItem(KEY, JSON.stringify(stored));
+  const vault = make(oldPassword);
+  const account = { publicKey: signer.publicKey, owner: signer.owner, proof: stored.proof };
+  assert.deepEqual(vault.account(), account);
+  assert.deepEqual(await vault.state(), { status: 'locked', publicKey: signer.publicKey });
   await assert.rejects(vault.unlock('wrong password'), /Wrong password/);
-  assert.deepEqual(record(), v1Record);
 
-  await vault.unlock(v1Password);
-  const rec = record()!;
-  assert.deepEqual({ v: rec.v, publicKey: rec.publicKey, legacyPublicKey: rec.legacyPublicKey, iterations: rec.iterations }, { v: 2, ...v1Keys, iterations: 600_000 });
-  assert.equal(rec.legacyPublicKey, v1Record.publicKey);
-  assert.notEqual(rec.salt, v1Record.salt);
-  assert.deepEqual(await open(rec, v1Password), v1Seed);
-  assert.ok(verify(rec.publicKey, keyProofDigest(rec.publicKey), rec.proof));
-  assert.deepEqual(vault.account(), { ...v1Keys, owner: ownerAddress(v1Keys.publicKey), proof: rec.proof });
-  assert.deepEqual(await vault.state(), { status: 'unlocked', publicKey: v1Keys.publicKey });
-  assert.equal(await vault.backup(v1Password), seedToWords(v1Seed));
+  const sig = await vault.sign({ chainId: 100, safe, owner: signer.owner, tx });
+  assert.equal(sig, signer.signSafeTx({ chainId: 100, safe, tx }).signature);
+  assert.equal(prompts, 1);
+  assert.deepEqual(await vault.state(), { status: 'unlocked', publicKey: signer.publicKey });
+  assert.deepEqual(vault.account(), account);
+  assert.deepEqual(record(), stored);
+  assert.equal(await vault.backup(oldPassword), seedToWords(oldSeed));
 });
 
-test('a key sealed by an earlier app whose key is not its seed\'s legacy key is refused and kept, and its worker is terminated', async () => {
-  const rec = await sealV1(Uint8Array.from(seed), other.legacyPublicKey, pw);
+test('a version 1 record is no key, so a key can be added or restored over it', async () => {
+  localStorage.setItem(KEY, JSON.stringify(v1Record));
+  const vault = make(oldPassword);
+  assert.equal(vault.account(), null);
+  assert.deepEqual(await vault.state(), { status: 'none' });
+  await assert.rejects(vault.unlock(oldPassword), /No key/);
+  await assert.rejects(vault.sign({ chainId: 100, safe, owner: local.owner, tx }), /No key/);
+  assert.equal(prompts, 0);
+  await vault.save(words, pw);
+  assert.deepEqual(vault.account(), { publicKey, owner: local.owner, proof: record()!.proof });
+});
+
+test('a record whose public key is not its seed\'s is refused and kept, and its worker is terminated', async () => {
+  const rec = { ...(await seal(seed, await publicKeyOf(oldSeed), pw, 1000)), proof: local.keyProof() };
   localStorage.setItem(KEY, JSON.stringify(rec));
   const vault = make();
   const spawned = ModuleWorker.spawned.length;
@@ -89,8 +102,7 @@ test('a key sealed by an earlier app whose key is not its seed\'s legacy key is 
   assert.equal(ModuleWorker.spawned.length, spawned + 1);
   assert.equal(worker().terminated, true);
   assert.deepEqual(record(), rec);
-  assert.deepEqual(await vault.state(), { status: 'locked' });
-  assert.equal(vault.account(), null);
+  assert.equal((await vault.state()).status, 'locked');
 });
 
 test('lock, page hide, idle, erase and a key changed in another tab each terminate the worker', async () => {
@@ -115,50 +127,32 @@ test('lock, page hide, idle, erase and a key changed in another tab each termina
   }
 });
 
-test('signing uses the key of the owner\'s scheme and asks for the password only while locked', async () => {
+test('signing checks the owner and the signing policy, and asks for the password only while locked', async () => {
   const vault = make();
   await vault.save(words, pw);
-  const tx = toSafeTx(ethTransfer(bob, 1n), 0n);
   const hash = safeTxHash({ chainId: 100, safe, tx });
-
-  client = safeClient({ safe, singleton: deployments.Safu, owners: [local.owner] });
   const sig = await vault.sign({ chainId: 100, safe, owner: local.owner, tx });
-  assert.ok(verify(keys.publicKey, ownerDigest(local.owner, hash), sig));
+  assert.ok(verify(publicKey, ownerDigest(local.owner, hash), sig));
   assert.equal(sig, local.signSafeTx({ chainId: 100, safe, tx }).signature);
-
-  client = rekeySafe;
-  const legacySig = await vault.sign({ chainId: 100, safe, owner: legacyOwner, tx });
-  assert.ok(legacyVerify(keys.legacyPublicKey, ownerDigest(legacyOwner, hash), legacySig));
-  assert.equal(legacySig, local.signSafeTx({ chainId: 100, safe, tx, owner: legacyOwner }).signature);
-
-  for (const owner of [coOwner, ownerAddress(keys.publicKey, SAFU_204.factory), ownerAddress(keys.legacyPublicKey)]) {
-    await assert.rejects(vault.sign({ chainId: 100, safe, owner, tx }), /not an owner of this key/);
-  }
+  assert.equal(await vault.signMessage({ chainId: 100, safe, owner: local.owner, hash }), local.signSafeMessage({ chainId: 100, safe, hash }).signature);
+  await assert.rejects(vault.sign({ chainId: 100, safe, owner: bob, tx }), /not an owner of this key/);
+  await assert.rejects(vault.signMessage({ chainId: 100, safe, owner: bob, hash }), /not an owner of this key/);
+  await assert.rejects(vault.sign({ chainId: 100, safe, owner: local.owner, tx: { ...tx, gasPrice: 1n } }), /without a relayer/);
   assert.equal(prompts, 0);
 
   await vault.lock();
-  await assert.rejects(vault.sign({ chainId: 100, safe, owner: legacyOwner, tx }), /Key locked/);
+  await assert.rejects(vault.sign({ chainId: 100, safe, owner: local.owner, tx }), /Key locked/);
   assert.equal(prompts, 1);
 });
 
-test('a registration is signed only while unlocked, without asking, and only for a rekey Safe the legacy key\'s owner owns', async () => {
-  const vault = make();
-  await assert.rejects(vault.signRegistration({ chainId: 100, safe }), /No key/);
+test('a locked key keeps its account, and signing unlocks it through the password prompt', async () => {
+  const vault = make(pw);
   await vault.save(words, pw);
-  assert.deepEqual(await vault.signRegistration({ chainId: 100, safe }), local.signRegistration({ chainId: 100, safe, owner: legacyOwner }));
-
-  const refused = [
-    safeClient({ safe, singleton: deployments.Safu, owners: [local.owner] }),
-    safeClient({ safe, singleton: SAFU_204.singleton, owners: [coOwner], legacyKeys }),
-    safeClient({ safe, singleton: SAFU_204.singleton, owners: [ownerAddress(keys.publicKey, SAFU_204.factory)], legacyKeys: new Map([[ownerAddress(keys.publicKey, SAFU_204.factory), keys.publicKey]]) }),
-  ];
-  for (const c of refused) {
-    client = c;
-    await assert.rejects(vault.signRegistration({ chainId: 100, safe }), /not an owner of this Safe/);
-  }
-
-  client = rekeySafe;
   await vault.lock();
-  await assert.rejects(vault.signRegistration({ chainId: 100, safe }), /Key locked/);
-  assert.equal(prompts, 0);
+  assert.deepEqual(vault.account(), { publicKey, owner: local.owner, proof: record()!.proof });
+  assert.deepEqual(await vault.state(), { status: 'locked', publicKey });
+  const hash = safeTxHash({ chainId: 100, safe, tx });
+  assert.equal(await vault.signMessage({ chainId: 100, safe, owner: local.owner, hash }), local.signSafeMessage({ chainId: 100, safe, hash }).signature);
+  assert.equal(prompts, 1);
+  assert.deepEqual(await vault.state(), { status: 'unlocked', publicKey });
 });

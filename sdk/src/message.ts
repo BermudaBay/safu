@@ -1,7 +1,4 @@
-import { encodeAbiParameters, encodeFunctionData, hashMessage, hashTypedData, parseAbi, type Address, type Hex, type PublicClient, type TypedDataDefinition } from 'viem';
-import { signMessageLibAbi } from './abi.ts';
-import { deployments } from './deployments.ts';
-import type { Call } from './safe.ts';
+import { encodeAbiParameters, hashMessage, hashTypedData, parseAbi, type Address, type Hex, type PublicClient, type TypedDataDefinition } from 'viem';
 
 /** What a dapp asks the Safe to sign: personal_sign text (EIP-191) or EIP-712 typed data. */
 export type SafeMessage = { kind: 'text'; text: string } | { kind: 'typed'; typedData: TypedDataDefinition };
@@ -42,14 +39,6 @@ export function parseTypedData(json: string): TypedDataDefinition | undefined {
   const td = v as TypedDataDefinition;
   hashTypedData(td);
   return td;
-}
-
-/**
- * The Safe signs `hash` on chain: a delegatecall to SignMessageLib records it, and the Safe's
- * CompatibilityFallbackHandler then answers isValidSignature(hash, 0x) with the ERC-1271 magic value.
- */
-export function signMessageCall(hash: Hex): Call {
-  return { to: deployments.SignMessageLib, value: 0n, data: encodeFunctionData({ abi: signMessageLibAbi, functionName: 'signMessage', args: [hash] }), operation: 1 };
 }
 
 /** Whether `safe` has signed `hash` on chain (false too when it has no fallback handler to ask). */
