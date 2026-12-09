@@ -5,7 +5,7 @@ import {Base, CountingGuard, Safe} from "../Base.sol";
 import {SafeProxyFactory} from "../../src/safe/proxies/SafeProxyFactory.sol";
 import {SafuMigration} from "../../src/SafuMigration.sol";
 
-/// Runs against a mainnet fork: forge test --match-path 'test/fork/*' --fork-url <rpc> --fork-block-number 26566000
+/// Runs against a mainnet fork: forge test --match-path 'test/fork/*' --fork-url <rpc> --fork-block-number 26590000
 contract ForkTest is Base {
     /// Checks every official Safe v1.5.0 deployment listed in deployments.json, deploys the 4 safu payloads exactly
     /// as scripts/deploy.sh does, and checks all codehashes.
