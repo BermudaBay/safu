@@ -1,11 +1,30 @@
 // SPDX-License-Identifier: MIT
 //! Deterministic leanSPHINCS keys, signatures and verdicts on hex arguments for forge's `vm.ffi`, for test keys only.
 
-use lean_sphincs_signer::{Signer, key_gen, verify};
+use lean_sphincs_signer::{Error, n16, n18};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: lean-sphincs-signer keygen <seed32> | sign <seed32> <message32> \
-| verify <publicKey32> <message32> <signature7740>";
+const USAGE: &str = "usage: lean-sphincs-signer [--scheme n18|n16] keygen <seed32> | sign <seed32> <message> \
+| verify <publicKey> <message> <signature>";
+
+/// One parameter set's calls.
+struct Scheme {
+    key_gen: fn(&[u8]) -> Result<Vec<u8>, Error>,
+    sign: fn(&[u8], &[u8]) -> Result<Vec<u8>, Error>,
+    verify: fn(&[u8], &[u8], &[u8]) -> Result<bool, Error>,
+}
+
+const N18: Scheme = Scheme {
+    key_gen: |seed| n18::key_gen(seed).map(Vec::from),
+    sign: |seed, message| n18::Signer::new(seed)?.sign(message).map(Vec::from),
+    verify: n18::verify,
+};
+
+const N16: Scheme = Scheme {
+    key_gen: |seed| n16::key_gen(seed).map(Vec::from),
+    sign: |seed, message| n16::Signer::new(seed)?.sign(message).map(Vec::from),
+    verify: n16::verify,
+};
 
 fn hex(bytes: &[u8]) -> String {
     bytes
@@ -28,16 +47,23 @@ fn unhex(name: &str, text: &str) -> Result<Vec<u8>, String> {
 }
 
 fn run(args: &[&str]) -> Result<String, String> {
-    match args {
-        ["keygen", seed] => Ok(hex(&key_gen(&unhex("seed", seed)?).map_err(|e| e.to_string())?)),
+    let (scheme, args) = match args {
+        ["--scheme", "n18", rest @ ..] => (&N18, rest),
+        ["--scheme", "n16", rest @ ..] => (&N16, rest),
+        ["--scheme", ..] => return Err(USAGE.into()),
+        rest => (&N18, rest),
+    };
+    let failed = |error: Error| error.to_string();
+    match *args {
+        ["keygen", seed] => Ok(hex(&(scheme.key_gen)(&unhex("seed", seed)?).map_err(failed)?)),
         ["sign", seed, message] => {
-            let signer = Signer::new(&unhex("seed", seed)?).map_err(|e| e.to_string())?;
-            let signature = signer.sign(&unhex("message", message)?).map_err(|e| e.to_string())?;
-            Ok(hex(&signature))
+            let (seed, message) = (unhex("seed", seed)?, unhex("message", message)?);
+            Ok(hex(&(scheme.sign)(&seed, &message).map_err(failed)?))
         }
         ["verify", public_key, message, signature] => {
             let (public_key, message) = (unhex("publicKey", public_key)?, unhex("message", message)?);
-            let valid = verify(&public_key, &message, &unhex("signature", signature)?).map_err(|e| e.to_string())?;
+            let signature = unhex("signature", signature)?;
+            let valid = (scheme.verify)(&public_key, &message, &signature).map_err(failed)?;
             Ok(valid.to_string())
         }
         _ => Err(USAGE.into()),

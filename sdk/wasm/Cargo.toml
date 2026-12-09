@@ -1,5 +1,11 @@
 [workspace]
-members = ["signer", "vendor/leanvm/keccak256", "vendor/leanvm/lean_sphincs"]
+members = [
+  "signer",
+  "vendor/leanvm/keccak256",
+  "vendor/leanvm/lean_sphincs",
+  "vendor/leanvm-b813e67/keccak256",
+  "vendor/leanvm-b813e67/lean_sphincs",
+]
 resolver = "3"
 
 [profile.release]

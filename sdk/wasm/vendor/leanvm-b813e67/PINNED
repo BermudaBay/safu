@@ -1,0 +1,35 @@
+The leanSPHINCS of Safu 2.0.5's owners (scheme n16: 32-byte public keys and messages, 7,740-byte signatures), kept
+so that 2.0.5 owners can sign their Safe's upgrade to 2.0.6. ../leanvm is the current scheme.
+
+leanVM     https://github.com/leanEthereum/leanVM
+commit     b813e6792f81be77b6b6bef8baae539a0426fe48 (2026-12-07, ci(formal): retain Lean build profiles (#1044))
+crates     the last commit to crates/lean_sphincs and crates/keccak256 is 2af6d8f490ec198bed25d87948c89bd896b87832
+vectors    lean_sphincs/tests/lean_sphincs/ethlib is EthLib's tests/cryptography/sphincs at
+           https://github.com/ethereum/EthLib commit c4474ed422d83b6b735ef802ee43960abe1b788f (ethlib/COMMIT)
+licence    LICENSE-MIT and LICENSE-APACHE, the leanVM repository's own
+
+Copied byte for byte (SHA256SUMS holds leanVM's hash of every copied file, so lib.rs and scheme.rs check only after
+patch -R, as below):
+  LICENSE-MIT, LICENSE-APACHE   <- LICENSE-MIT, LICENSE-APACHE
+  keccak256/src/                <- crates/keccak256/src/
+  lean_sphincs/src/             <- crates/lean_sphincs/src/
+  lean_sphincs/tests/           <- crates/lean_sphincs/tests/, without tests/lean_sphincs/ethlib/sync.sh
+
+Patched: lean_sphincs/src/lib.rs and lean_sphincs/src/scheme.rs carry signing-key.patch, the only change to leanVM's
+source. It adds SigningKey, which builds the top tree once and keeps it for later signatures (signing about 2x
+faster) and wipes its copies of SK.seed and SK.prf on drop; sign is SigningKey::new(sk).sign(m), so every signature
+is byte-identical to leanVM's, as EthLib's sign vectors and the known answer check.
+
+Rewritten: keccak256/Cargo.toml and lean_sphincs/Cargo.toml. The workspace's version (0.1.0), edition (2024) and
+[lints] are written out and keccak256 is a path dependency. The packages are named keccak256_b813e67 and
+lean_sphincs_b813e67, so they sit in one workspace with ../leanvm, but their libraries keep leanVM's names.
+keccak256 drops its dev-dependencies and its bench, and its library's unit tests are off (they need those
+dev-dependencies). lean_sphincs's std feature adds zeroize (SigningKey's drop).
+
+Check:
+  cp -R . <copy> && cd <copy> && patch -R -p1 < signing-key.patch && shasum -a 256 -c SHA256SUMS
+  diff -r <leanVM>/crates/keccak256/src keccak256/src
+  diff -ru <leanVM>/crates/lean_sphincs/src lean_sphincs/src   (exactly signing-key.patch)
+  diff -r <leanVM>/crates/lean_sphincs/tests lean_sphincs/tests
+  cargo test --locked -p lean_sphincs_b813e67   (from sdk/wasm: EthLib's key_gen, sign and verify cases, the known
+  answer)

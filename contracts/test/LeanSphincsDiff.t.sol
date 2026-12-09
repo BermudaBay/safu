@@ -314,9 +314,9 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
         private
         returns (bool rejected, bool accepted)
     {
-        string[] memory args = new string[](5);
-        (args[0], args[1], args[2], args[3], args[4]) =
-        (SIGNER, "verify", vm.toString(publicKey), vm.toString(message), vm.toString(sig));
+        string[] memory args = new string[](7);
+        (args[0], args[1], args[2], args[3], args[4], args[5], args[6]) =
+        (SIGNER, "--scheme", "n16", "verify", vm.toString(publicKey), vm.toString(message), vm.toString(sig));
         Vm.FfiResult memory result = vm.tryFfi(args);
         if (result.exitCode == SIGNER_REJECTS) return (true, false);
         assertEq(result.exitCode, 0);
@@ -325,14 +325,15 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
     }
 
     function signerKeyGen(bytes memory seed) private returns (Vm.FfiResult memory) {
-        string[] memory args = new string[](3);
-        (args[0], args[1], args[2]) = (SIGNER, "keygen", vm.toString(seed));
+        string[] memory args = new string[](5);
+        (args[0], args[1], args[2], args[3], args[4]) = (SIGNER, "--scheme", "n16", "keygen", vm.toString(seed));
         return vm.tryFfi(args);
     }
 
     function signerSign(bytes memory seed, bytes memory message) private returns (Vm.FfiResult memory) {
-        string[] memory args = new string[](4);
-        (args[0], args[1], args[2], args[3]) = (SIGNER, "sign", vm.toString(seed), vm.toString(message));
+        string[] memory args = new string[](6);
+        (args[0], args[1], args[2], args[3], args[4], args[5]) =
+            (SIGNER, "--scheme", "n16", "sign", vm.toString(seed), vm.toString(message));
         return vm.tryFfi(args);
     }
 

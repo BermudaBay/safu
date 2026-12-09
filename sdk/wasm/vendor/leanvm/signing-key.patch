@@ -1,6 +1,6 @@
 --- a/lean_sphincs/src/lib.rs
 +++ b/lean_sphincs/src/lib.rs
-@@ -40,7 +40,7 @@
+@@ -37,7 +37,7 @@
  
  pub use scheme::{LeanSphincsPublicKey, LeanSphincsSignature, verify};
  #[cfg(feature = "std")]
@@ -11,24 +11,19 @@
  
 --- a/lean_sphincs/src/scheme.rs
 +++ b/lean_sphincs/src/scheme.rs
-@@ -240,38 +240,75 @@
+@@ -233,34 +233,71 @@
  /// and the top path, then the FORS instance and the two trees below.
  #[cfg(feature = "std")]
  pub fn sign(secret_key: &SecretKey, message: &Message) -> LeanSphincsSignature {
 -    let sk = &ExpandedKey::new(secret_key);
 -    let (pk, mut top) = keygen(sk);
 -    let r = prf_msg(&sk.sk_prf, &sk.pk_seed, message);
--    let (idx, leaves) = message_digest(&pk, &r, message);
--    let (mut signed, fors) = fors_open(sk, idx, &leaves);
--    let mut layers = [LayerSignature {
--        counter: 0,
--        wots: [[0; N]; V],
--    }; LAYERS];
+-    let (idx, leaves) = index_and_leaves(&pk, &r, message);
+-    let (mut signed, fors) = fors_open(sk, &OtsKey::of_index(0, idx), &leaves);
 -    let mut paths = [[0; N]; H];
--    for (layer, signature) in layers.iter_mut().enumerate() {
+-    let layers = core::array::from_fn(|layer| {
 -        let key = OtsKey::of_index(layer, idx);
 -        let (counter, wots) = wots_sign(sk, &key, &signed).expect("a codeword within C_max counters (see `sign`)");
--        *signature = LayerSignature { counter, wots };
 -        let levels = if layer == LAYERS - 1 {
 -            core::mem::take(&mut top)
 -        } else {
@@ -36,8 +31,6 @@
 -        };
 -        for (z, node) in paths[path_range(layer)].iter_mut().enumerate() {
 -            *node = levels[z][(key.leaf as usize >> z) ^ 1];
--        }
--        signed = levels[LAYER_HEIGHTS[layer]][0];
 +    SigningKey::new(secret_key).sign(message)
 +}
 +
@@ -56,33 +49,23 @@
 +        let sk = ExpandedKey::new(secret_key);
 +        let (pk, top) = keygen(&sk);
 +        Self { sk, pk, top }
-     }
--    LeanSphincsSignature {
--        randomizer: r,
--        fors,
--        layers,
--        paths,
++    }
 +
 +    /// The public key.
 +    pub fn public_key(&self) -> &LeanSphincsPublicKey {
 +        &self.pk
-     }
++    }
 +
 +    /// [`sign`] with the kept top tree.
 +    pub fn sign(&self, message: &Message) -> LeanSphincsSignature {
 +        let (sk, pk) = (&self.sk, &self.pk);
 +        let r = prf_msg(&sk.sk_prf, &sk.pk_seed, message);
-+        let (idx, leaves) = message_digest(pk, &r, message);
-+        let (mut signed, fors) = fors_open(sk, idx, &leaves);
-+        let mut layers = [LayerSignature {
-+            counter: 0,
-+            wots: [[0; N]; V],
-+        }; LAYERS];
++        let (idx, leaves) = index_and_leaves(pk, &r, message);
++        let (mut signed, fors) = fors_open(sk, &OtsKey::of_index(0, idx), &leaves);
 +        let mut paths = [[0; N]; H];
-+        for (layer, signature) in layers.iter_mut().enumerate() {
++        let layers = core::array::from_fn(|layer| {
 +            let key = OtsKey::of_index(layer, idx);
 +            let (counter, wots) = wots_sign(sk, &key, &signed).expect("a codeword within C_max counters (see `sign`)");
-+            *signature = LayerSignature { counter, wots };
 +            let below;
 +            let levels = if layer == LAYERS - 1 {
 +                &self.top
@@ -94,14 +77,23 @@
 +                *node = levels[z][(key.leaf as usize >> z) ^ 1];
 +            }
 +            signed = levels[LAYER_HEIGHTS[layer]][0];
-+        }
++            LayerSignature { counter, wots }
++        });
 +        LeanSphincsSignature {
 +            randomizer: r,
 +            fors,
 +            layers,
 +            paths,
-+        }
-+    }
+         }
+-        signed = levels[LAYER_HEIGHTS[layer]][0];
+-        LayerSignature { counter, wots }
+-    });
+-    LeanSphincsSignature {
+-        randomizer: r,
+-        fors,
+-        layers,
+-        paths,
+     }
  }
  
 +#[cfg(feature = "std")]
@@ -112,6 +104,6 @@
 +    }
 +}
 +
- /// `Tree.fold`: the root a key's leaf and its path reach, showing `visit` the two
- /// children of every node on the way up.
- pub fn tree_fold(
+ /// `Tree.fold`: the root a key's leaf and its path reach.
+ pub fn tree_fold(pk_seed: &PkSeed, key: &OtsKey, leaf: Digest, path: &[Digest]) -> Digest {
+     keccak256::path_fold(leaf, key.leaf as usize, path, |z, i, pair| {

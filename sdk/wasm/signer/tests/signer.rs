@@ -1,10 +1,91 @@
 // SPDX-License-Identifier: MIT
 
-use lean_sphincs_signer::{Error, PUB_KEY_SIZE, SIG_SIZE, Signer, key_gen, verify};
+use lean_sphincs_signer::{Error, n16, n18};
 use std::process::{Command, Output};
 
-const KNOWN_ANSWER: &str = include_str!("../../vendor/leanvm/lean_sphincs/tests/lean_sphincs/known_answer.hex");
-const TOP_PATH_LEN: usize = 10 * 16;
+/// One parameter set: its name for the CLI, its lengths, its calls and leanVM's known answer.
+struct Scheme {
+    name: &'static str,
+    known_answer: &'static str,
+    public_key_len: usize,
+    message_len: usize,
+    signature_len: usize,
+    /// Bytes of a node, `n`.
+    n: usize,
+    /// Signature bytes worth a flipped bit: the randomizer, a FORS secret, the last FORS node, then each layer's
+    /// counter (first and last byte), first chain value and first path node, and the last byte.
+    tampered: &'static [usize],
+    key_gen: fn(&[u8]) -> Result<Vec<u8>, Error>,
+    sign: fn(&[u8], &[u8]) -> Result<Vec<u8>, Error>,
+    upstream_sign: fn(&[u8], &[u8]) -> Vec<u8>,
+    held: fn(&[u8]) -> Box<dyn Fn(&[u8]) -> Result<Vec<u8>, Error>>,
+    verify: fn(&[u8], &[u8], &[u8]) -> Result<bool, Error>,
+}
+
+const N18: Scheme = Scheme {
+    name: "n18",
+    known_answer: include_str!("../../vendor/leanvm/lean_sphincs/tests/lean_sphincs/known_answer.hex"),
+    public_key_len: 36,
+    message_len: 36,
+    signature_len: 9930,
+    n: 18,
+    tampered: &[
+        0, 18, 5561, 5562, 5565, 5566, 6862, 7006, 7009, 7010, 8306, 8450, 8453, 8454, 9750, 9929,
+    ],
+    key_gen: |seed| n18::key_gen(seed).map(Vec::from),
+    sign: |seed, message| n18::Signer::new(seed)?.sign(message).map(Vec::from),
+    upstream_sign: |seed, message| {
+        lean_sphincs::sign(seed.try_into().unwrap(), message.try_into().unwrap())
+            .to_bytes()
+            .to_vec()
+    },
+    held: |seed| {
+        let signer = n18::Signer::new(seed).unwrap();
+        Box::new(move |message| signer.sign(message).map(Vec::from))
+    },
+    verify: n18::verify,
+};
+
+const N16: Scheme = Scheme {
+    name: "n16",
+    known_answer: include_str!("../../vendor/leanvm-b813e67/lean_sphincs/tests/lean_sphincs/known_answer.hex"),
+    public_key_len: 32,
+    message_len: 32,
+    signature_len: 7740,
+    n: 16,
+    tampered: &[
+        0, 16, 4239, 4240, 4243, 4244, 5268, 5396, 5399, 5400, 6424, 6552, 6555, 6556, 7580, 7739,
+    ],
+    key_gen: |seed| n16::key_gen(seed).map(Vec::from),
+    sign: |seed, message| n16::Signer::new(seed)?.sign(message).map(Vec::from),
+    upstream_sign: |seed, message| {
+        lean_sphincs_n16::sign(seed.try_into().unwrap(), message.try_into().unwrap())
+            .to_bytes()
+            .to_vec()
+    },
+    held: |seed| {
+        let signer = n16::Signer::new(seed).unwrap();
+        Box::new(move |message| signer.sign(message).map(Vec::from))
+    },
+    verify: n16::verify,
+};
+
+const SCHEMES: [&Scheme; 2] = [&N18, &N16];
+
+impl Scheme {
+    fn message(&self) -> Vec<u8> {
+        (0..self.message_len).map(|i| (7 * i + 3) as u8).collect()
+    }
+
+    fn known_answer(&self) -> (Vec<u8>, Vec<u8>) {
+        let mut lines = self.known_answer.lines();
+        (unhex(lines.next().unwrap()), unhex(lines.next().unwrap()))
+    }
+
+    fn cli(&self, args: &[&str]) -> Output {
+        cli(&[&["--scheme", self.name], args].concat())
+    }
+}
 
 fn unhex(text: &str) -> Vec<u8> {
     (0..text.len())
@@ -23,13 +104,8 @@ fn seed() -> [u8; 32] {
     std::array::from_fn(|i| (37 * i + 11) as u8)
 }
 
-fn message() -> [u8; 32] {
-    std::array::from_fn(|i| (7 * i + 3) as u8)
-}
-
-fn known_answer() -> (Vec<u8>, Vec<u8>) {
-    let mut lines = KNOWN_ANSWER.lines();
-    (unhex(lines.next().unwrap()), unhex(lines.next().unwrap()))
+fn length(input: &'static str, expected: usize, got: usize) -> Error {
+    Error::Length { input, expected, got }
 }
 
 fn cli(args: &[&str]) -> Output {
@@ -51,150 +127,252 @@ fn stderr(output: Output) -> String {
 }
 
 #[test]
+fn the_crate_root_is_n18() {
+    assert_eq!(
+        (
+            lean_sphincs_signer::PUB_KEY_SIZE,
+            lean_sphincs_signer::MESSAGE_LEN,
+            lean_sphincs_signer::SIG_SIZE
+        ),
+        (36, 36, 9930)
+    );
+    assert_eq!((n16::PUB_KEY_SIZE, n16::MESSAGE_LEN, n16::SIG_SIZE), (32, 32, 7740));
+    let message = N18.message();
+    let signature = lean_sphincs_signer::Signer::new(&seed())
+        .unwrap()
+        .sign(&message)
+        .unwrap();
+    assert_eq!(signature[..], N18.known_answer().1[..]);
+    let public_key = lean_sphincs_signer::key_gen(&seed()).unwrap();
+    assert_eq!(lean_sphincs_signer::verify(&public_key, &message, &signature), Ok(true));
+}
+
+#[test]
 fn signer_reproduces_the_leanvm_known_answer() {
-    let (public_key, signature) = known_answer();
-    let signer = Signer::new(&seed()).unwrap();
-    assert_eq!(signer.public_key()[..], public_key[..]);
-    assert_eq!(signer.sign(&message()).unwrap()[..], signature[..]);
-    assert_eq!(key_gen(&seed()).unwrap()[..], public_key[..]);
+    for scheme in SCHEMES {
+        let (public_key, signature) = scheme.known_answer();
+        assert_eq!(
+            (public_key.len(), signature.len()),
+            (scheme.public_key_len, scheme.signature_len)
+        );
+        assert_eq!((scheme.key_gen)(&seed()).unwrap(), public_key, "{}", scheme.name);
+        assert_eq!(
+            (scheme.sign)(&seed(), &scheme.message()).unwrap(),
+            signature,
+            "{}",
+            scheme.name
+        );
+        assert_eq!(
+            (scheme.held)(&seed())(&scheme.message()).unwrap(),
+            signature,
+            "{}",
+            scheme.name
+        );
+    }
+}
+
+#[test]
+fn one_seed_has_a_different_key_in_each_scheme() {
+    for seed in [seed(), [0; 32], [0xff; 32]] {
+        let (key18, key16) = ((N18.key_gen)(&seed).unwrap(), (N16.key_gen)(&seed).unwrap());
+        assert_eq!((key18.len(), key16.len()), (36, 32));
+        assert_ne!(key18[..18], key16[..16]);
+    }
 }
 
 #[test]
 fn a_held_signer_signs_every_message_as_a_fresh_key_does() {
-    let signer = Signer::new(&seed()).unwrap();
-    let messages = [message(), [0; 32], [0xff; 32], message()];
-    let signatures = messages.map(|message| signer.sign(&message).unwrap());
-    for (message, signature) in messages.iter().zip(&signatures) {
-        assert_eq!(signature[..], Signer::new(&seed()).unwrap().sign(message).unwrap()[..]);
-        assert_eq!(signature[..], lean_sphincs::sign(&seed(), message).to_bytes()[..]);
-        assert_eq!(verify(&signer.public_key(), message, signature), Ok(true));
+    for scheme in SCHEMES {
+        let held = (scheme.held)(&seed());
+        let public_key = (scheme.key_gen)(&seed()).unwrap();
+        let messages = [
+            scheme.message(),
+            vec![0; scheme.message_len],
+            vec![0xff; scheme.message_len],
+            scheme.message(),
+        ];
+        let signatures: Vec<_> = messages.iter().map(|message| held(message).unwrap()).collect();
+        for (message, signature) in messages.iter().zip(&signatures) {
+            assert_eq!(*signature, (scheme.sign)(&seed(), message).unwrap());
+            assert_eq!(*signature, (scheme.upstream_sign)(&seed(), message));
+            assert_eq!((scheme.verify)(&public_key, message, signature), Ok(true));
+        }
+        let top_path = |signature: &Vec<u8>| signature[scheme.signature_len - 10 * scheme.n..].to_vec();
+        assert_ne!(top_path(&signatures[0]), top_path(&signatures[1]), "{}", scheme.name);
+        assert_ne!(top_path(&signatures[0]), top_path(&signatures[2]), "{}", scheme.name);
+        assert_ne!(top_path(&signatures[1]), top_path(&signatures[2]), "{}", scheme.name);
     }
-    let top_path = |signature: &[u8; SIG_SIZE]| signature[SIG_SIZE - TOP_PATH_LEN..].to_vec();
-    assert_ne!(top_path(&signatures[0]), top_path(&signatures[1]));
-    assert_ne!(top_path(&signatures[0]), top_path(&signatures[2]));
-    assert_ne!(top_path(&signatures[1]), top_path(&signatures[2]));
 }
 
 #[test]
-fn known_answer_verifies() {
-    let (public_key, signature) = known_answer();
-    assert_eq!(verify(&public_key, &message(), &signature), Ok(true));
-}
-
-#[test]
-fn signature_verifies_only_under_its_key_and_message() {
-    let signer = Signer::new(&[7; 32]).unwrap();
-    let signature = signer.sign(&[9; 32]).unwrap();
-    assert_eq!(verify(&signer.public_key(), &[9; 32], &signature), Ok(true));
-    assert_eq!(verify(&signer.public_key(), &[8; 32], &signature), Ok(false));
-    assert_eq!(verify(&key_gen(&[6; 32]).unwrap(), &[9; 32], &signature), Ok(false));
+fn signature_verifies_only_under_its_key_message_and_scheme() {
+    for scheme in SCHEMES {
+        let (message, other) = (vec![9; scheme.message_len], vec![8; scheme.message_len]);
+        let public_key = (scheme.key_gen)(&[7; 32]).unwrap();
+        let signature = (scheme.sign)(&[7; 32], &message).unwrap();
+        assert_eq!((scheme.verify)(&public_key, &message, &signature), Ok(true));
+        assert_eq!((scheme.verify)(&public_key, &other, &signature), Ok(false));
+        let other_key = (scheme.key_gen)(&[6; 32]).unwrap();
+        assert_eq!((scheme.verify)(&other_key, &message, &signature), Ok(false));
+    }
+    let (key16, sig16) = ((N16.key_gen)(&seed()).unwrap(), (N16.sign)(&seed(), &[1; 32]).unwrap());
+    assert_eq!(n18::verify(&key16, &[1; 32], &sig16), Err(length("publicKey", 36, 32)));
 }
 
 #[test]
 fn tampered_signature_or_public_key_is_rejected() {
-    let (public_key, signature) = known_answer();
-    for at in [0, 16, 4239, 4240, 4244, 5268, 5396, 6552, 6556, 7580, SIG_SIZE - 1] {
-        let mut tampered = signature.clone();
-        tampered[at] ^= 1;
-        assert_eq!(
-            verify(&public_key, &message(), &tampered),
-            Ok(false),
-            "signature byte {at}"
-        );
+    for scheme in SCHEMES {
+        let (public_key, signature) = scheme.known_answer();
+        let message = scheme.message();
+        for &at in scheme.tampered {
+            let mut tampered = signature.clone();
+            tampered[at] ^= 1;
+            assert_eq!(
+                (scheme.verify)(&public_key, &message, &tampered),
+                Ok(false),
+                "{} signature byte {at}",
+                scheme.name
+            );
+        }
+        for at in [0, scheme.public_key_len / 2, scheme.public_key_len - 1] {
+            let mut tampered = public_key.clone();
+            tampered[at] ^= 1;
+            assert_eq!(
+                (scheme.verify)(&tampered, &message, &signature),
+                Ok(false),
+                "{} public key byte {at}",
+                scheme.name
+            );
+        }
     }
-    for at in [0, PUB_KEY_SIZE / 2, PUB_KEY_SIZE - 1] {
-        let mut tampered = public_key.clone();
-        tampered[at] ^= 1;
-        assert_eq!(
-            verify(&tampered, &message(), &signature),
-            Ok(false),
-            "public key byte {at}"
-        );
+}
+
+#[test]
+fn n18_rejects_leanvms_reject_cases() {
+    let cases = include_str!("../../vendor/leanvm/lean_sphincs/tests/lean_sphincs/known_answer_rejects.hex");
+    assert_eq!(cases.lines().count(), 21);
+    for line in cases.lines() {
+        let mut fields = line.split(' ');
+        let name = fields.next().unwrap();
+        let [public_key, message, signature] = [(); 3].map(|_| unhex(fields.next().unwrap()));
+        assert_eq!(n18::verify(&public_key, &message, &signature), Ok(false), "{name}");
     }
 }
 
 #[test]
 fn inputs_of_the_wrong_length_are_errors() {
-    let (public_key, signature) = known_answer();
-    assert_eq!(Signer::new(&[0; 31]).err(), Some(Error::SeedLength(31)));
-    assert_eq!(key_gen(&[0; 33]), Err(Error::SeedLength(33)));
-    assert_eq!(
-        Signer::new(&seed()).unwrap().sign(&[0; 31]),
-        Err(Error::MessageLength(31))
-    );
-    assert_eq!(
-        verify(&public_key[1..], &message(), &signature),
-        Err(Error::PublicKeyLength(31))
-    );
-    assert_eq!(verify(&public_key, &[0; 33], &signature), Err(Error::MessageLength(33)));
-    assert_eq!(
-        verify(&public_key, &message(), &signature[1..]),
-        Err(Error::SignatureLength(SIG_SIZE - 1))
-    );
-    assert_eq!(
-        verify(&public_key, &message(), &[&signature[..], &[0]].concat()),
-        Err(Error::SignatureLength(SIG_SIZE + 1))
-    );
+    for scheme in SCHEMES {
+        let (public_key, signature) = scheme.known_answer();
+        let message = scheme.message();
+        let (pk_len, m_len, sig_len) = (scheme.public_key_len, scheme.message_len, scheme.signature_len);
+        assert_eq!((scheme.key_gen)(&[0; 31]), Err(length("seed", 32, 31)));
+        assert_eq!((scheme.key_gen)(&[0; 33]), Err(length("seed", 32, 33)));
+        assert_eq!((scheme.sign)(&[0; 31], &message).err(), Some(length("seed", 32, 31)));
+        assert_eq!(
+            (scheme.held)(&seed())(&message[1..]),
+            Err(length("message", m_len, m_len - 1))
+        );
+        assert_eq!(
+            (scheme.verify)(&public_key[1..], &message, &signature),
+            Err(length("publicKey", pk_len, pk_len - 1))
+        );
+        assert_eq!(
+            (scheme.verify)(&public_key, &[&message[..], &[0]].concat(), &signature),
+            Err(length("message", m_len, m_len + 1))
+        );
+        assert_eq!(
+            (scheme.verify)(&public_key, &message, &signature[1..]),
+            Err(length("signature", sig_len, sig_len - 1))
+        );
+        assert_eq!(
+            (scheme.verify)(&public_key, &message, &[&signature[..], &[0]].concat()),
+            Err(length("signature", sig_len, sig_len + 1))
+        );
+    }
 }
 
 #[test]
 fn errors_name_the_input_and_both_lengths_or_the_failed_verification() {
-    assert_eq!(Error::SeedLength(31).to_string(), "seed: expected 32 bytes, got 31");
-    assert_eq!(Error::MessageLength(0).to_string(), "message: expected 32 bytes, got 0");
+    assert_eq!(length("seed", 32, 31).to_string(), "seed: expected 32 bytes, got 31");
     assert_eq!(
-        Error::PublicKeyLength(64).to_string(),
-        "publicKey: expected 32 bytes, got 64"
+        length("message", 36, 0).to_string(),
+        "message: expected 36 bytes, got 0"
     );
     assert_eq!(
-        Error::SignatureLength(7739).to_string(),
-        "signature: expected 7740 bytes, got 7739"
+        length("signature", 9930, 7740).to_string(),
+        "signature: expected 9930 bytes, got 7740"
     );
     assert_eq!(Error::Unverified.to_string(), "signature does not verify");
 }
 
 #[test]
 fn cli_keygen_and_sign_print_the_known_answer() {
-    let (public_key, signature) = known_answer();
+    for scheme in SCHEMES {
+        let (public_key, signature) = scheme.known_answer();
+        assert_eq!(stdout(scheme.cli(&["keygen", &hex(&seed())])), hex(&public_key));
+        assert_eq!(stdout(scheme.cli(&["keygen", &hex(&seed())[2..]])), hex(&public_key));
+        assert_eq!(
+            stdout(scheme.cli(&["sign", &hex(&seed()), &hex(&scheme.message())])),
+            hex(&signature)
+        );
+    }
+    let (public_key, signature) = N18.known_answer();
     assert_eq!(stdout(cli(&["keygen", &hex(&seed())])), hex(&public_key));
-    assert_eq!(stdout(cli(&["keygen", &hex(&seed())[2..]])), hex(&public_key));
-    assert_eq!(stdout(cli(&["sign", &hex(&seed()), &hex(&message())])), hex(&signature));
+    assert_eq!(
+        stdout(cli(&["sign", &hex(&seed()), &hex(&N18.message())])),
+        hex(&signature)
+    );
 }
 
 #[test]
 fn cli_verify_prints_the_verdict() {
-    let (public_key, mut signature) = known_answer();
-    assert_eq!(
-        stdout(cli(&["verify", &hex(&public_key), &hex(&message()), &hex(&signature)])),
-        "true"
-    );
-    signature[100] ^= 1;
-    assert_eq!(
-        stdout(cli(&["verify", &hex(&public_key), &hex(&message()), &hex(&signature)])),
-        "false"
-    );
+    for scheme in SCHEMES {
+        let (public_key, mut signature) = scheme.known_answer();
+        let message = hex(&scheme.message());
+        assert_eq!(
+            stdout(scheme.cli(&["verify", &hex(&public_key), &message, &hex(&signature)])),
+            "true"
+        );
+        signature[100] ^= 1;
+        assert_eq!(
+            stdout(scheme.cli(&["verify", &hex(&public_key), &message, &hex(&signature)])),
+            "false"
+        );
+    }
 }
 
 #[test]
 fn cli_rejects_bad_arguments_with_exit_code_2() {
-    let usage = "usage: lean-sphincs-signer keygen <seed32> | sign <seed32> <message32> \
-| verify <publicKey32> <message32> <signature7740>\n";
+    let usage = "usage: lean-sphincs-signer [--scheme n18|n16] keygen <seed32> | sign <seed32> <message> \
+| verify <publicKey> <message> <signature>\n";
     assert_eq!(stderr(cli(&[])), usage);
     assert_eq!(stderr(cli(&["keygen"])), usage);
     assert_eq!(stderr(cli(&["sign", &hex(&seed())])), usage);
+    assert_eq!(stderr(cli(&["--scheme", "n17", "keygen", &hex(&seed())])), usage);
+    assert_eq!(stderr(cli(&["--scheme"])), usage);
+    assert_eq!(stderr(cli(&["--scheme", "n16"])), usage);
     assert_eq!(stderr(cli(&["keygen", "0x0"])), "seed: not hex\n");
     assert_eq!(stderr(cli(&["keygen", "0xzz"])), "seed: not hex\n");
     assert_eq!(stderr(cli(&["sign", &hex(&seed()), "0x0g"])), "message: not hex\n");
     assert_eq!(
-        stderr(cli(&["verify", &hex(&message()), &hex(&message()), "0x1"])),
+        stderr(cli(&["verify", &hex(&seed()), &hex(&seed()), "0x1"])),
         "signature: not hex\n"
     );
     assert_eq!(stderr(cli(&["keygen", "0x00"])), "seed: expected 32 bytes, got 1\n");
     assert_eq!(
-        stderr(cli(&["sign", &hex(&seed()), "0x00"])),
-        "message: expected 32 bytes, got 1\n"
+        stderr(cli(&["sign", &hex(&seed()), &hex(&[0; 32])])),
+        "message: expected 36 bytes, got 32\n"
     );
     assert_eq!(
-        stderr(cli(&["verify", "0x00", &hex(&message()), "0x"])),
+        stderr(N16.cli(&["sign", &hex(&seed()), &hex(&[0; 36])])),
+        "message: expected 32 bytes, got 36\n"
+    );
+    assert_eq!(
+        stderr(cli(&["verify", "0x00", &hex(&N18.message()), "0x"])),
+        "publicKey: expected 36 bytes, got 1\n"
+    );
+    assert_eq!(
+        stderr(N16.cli(&["verify", "0x00", &hex(&N16.message()), "0x"])),
         "publicKey: expected 32 bytes, got 1\n"
     );
 }

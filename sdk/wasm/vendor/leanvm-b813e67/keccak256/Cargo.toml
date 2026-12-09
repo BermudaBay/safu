@@ -1,0 +1,20 @@
+[package]
+name = "keccak256_b813e67"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "keccak256"
+test = false
+
+[features]
+# Pick the batched hashes' backend from the CPU, not only the target.
+std = []
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(leanvm_tier)"] }
+
+[lints.clippy]
+needless_range_loop = "allow"
+too_many_arguments = "allow"
