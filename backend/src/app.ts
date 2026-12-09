@@ -8,8 +8,8 @@ import {
 import { privateKeyToAccount } from 'viem/accounts';
 import {
   applyRelayQuote, chainFor, chains as knownChains, checkSigningPolicy, deleteProposalHash, deployments, encodeExecTransaction, hasRelayFees, isPQSingleton, maxGasRefund, migrationAbi,
-  ownerPublicKey, packEcdsaSignatures, packPqSignatures, PolicyError, PQ_SIGNATURE_BYTES, quoteToJson, RELAY_GAS, registrationTypedData, relayBaseGas,
-  relayFees, safeAbi, safeMessageHash, safeTxFromJson, safeTxHash, safeTxToJson, safuOwnerAbi, simulateCall, toSafeTx, verifyKeyProof,
+  ownerFactory, ownerPublicKey, packEcdsaSignatures, packPqSignatures, PolicyError, quoteToJson, RELAY_GAS, registrationTypedData, relayBaseGas, relayFees, safeAbi,
+  safeMessageHash, safeTxFromJson, safeTxHash, safeTxToJson, safuOwnerAbi, safuScheme, SCHEMES, simulateCall, singletonScheme, toSafeTx, verifyKeyProof,
   type Call, type QueuedTx, type RelayInfo, type SafeTx, type TxSignature,
 } from '@safu/sdk';
 import { openDb } from './db.ts';
@@ -135,6 +135,11 @@ const SINGLETONS: Address[] = [
 type Body = Record<string, unknown>;
 const address = (v: unknown, what: string): Address => (typeof v === 'string' && isAddress(v, { strict: false }) ? getAddress(v) : bad(`bad ${what}`));
 const bytes32 = (v: unknown, what: string): Hex => (typeof v === 'string' && /^0x[0-9a-fA-F]{64}$/.test(v) ? (v.toLowerCase() as Hex) : bad(`bad ${what}`));
+/** A public key of the current scheme (n18, 36 bytes): the only keys KeyProofs and registrations take. */
+const KEY_HEX = new RegExp(`^0x[0-9a-fA-F]{${2 * SCHEMES[safuScheme].publicKeyLength}}$`);
+const publicKey = (v: unknown, what: string): Hex => (typeof v === 'string' && KEY_HEX.test(v) ? (v.toLowerCase() as Hex) : bad(`bad ${what}`));
+/** A PQ signature is as long as one of its scheme's; the owner's isValidSignature decides. */
+const pqSignatureLength = (signature: Hex) => Object.values(SCHEMES).some((s) => s.signatureLength === size(signature));
 const hex = (v: unknown, what: string): Hex => (typeof v === 'string' && /^0x(?:[0-9a-fA-F]{2})*$/.test(v) ? (v.toLowerCase() as Hex) : bad(`bad ${what}`));
 const uint = (v: unknown, what: string): string =>
   typeof v === 'string' && /^\d{1,78}$/.test(v) && BigInt(v) < 1n << 256n ? BigInt(v).toString() : bad(`bad ${what}`);
@@ -234,7 +239,7 @@ export function createApp(config: Config): Server {
       client.getStorageAt({ address: safe, slot: toHex(0, { size: 32 }) }),
     ]), 'not a Safe');
     const master = getAddress(slice(singleton ?? toHex(0, { size: 32 }), 12));
-    return { owners, nonce, threshold: Number(threshold), master, isPQ: isPQSingleton(master) };
+    return { owners, nonce, threshold: Number(threshold), master, isPQ: isPQSingleton(master), scheme: singletonScheme(master) };
   }
   /** Only official SafeProxy code with an official Safe or Safu singleton enters the Safe index. */
   async function genuineOwners(client: PublicClient, safe: Address, state: { owners: readonly Address[]; master: Address }) {
@@ -246,15 +251,16 @@ export function createApp(config: Config): Server {
   }
   const isOwner = (owners: readonly Address[], a: Address) => owners.some((o) => isAddressEqual(o, a));
 
-  /** A current owner's signature over safeTxHash: PQ by isValidSignature on a SafuOwner of SafuOwnerFactory, ECDSA as the
-   *  Safe reads it (65 bytes, v 27 or 28, ecrecover equals the owner). */
-  async function checkSignature(client: PublicClient, chainId: number, safe: Address, tx: SafeTx, owners: readonly Address[], sig: TxSignature) {
-    if (!isOwner(owners, sig.owner)) bad('not an owner');
+  /** A current owner's signature over safeTxHash: PQ by isValidSignature on a SafuOwner of the owner factory the Safe's
+   *  singleton checks (Safu 2.0.5's n16 owners until the Safe upgrades), ECDSA as the Safe reads it (65 bytes, v 27 or 28,
+   *  ecrecover equals the owner). */
+  async function checkSignature(client: PublicClient, chainId: number, safe: Address, tx: SafeTx, state: Awaited<ReturnType<typeof safeState>>, sig: TxSignature) {
+    if (!isOwner(state.owners, sig.owner)) bad('not an owner');
     let valid = false;
     if (sig.kind === 'pq') {
-      if (size(sig.signature) !== PQ_SIGNATURE_BYTES) bad('bad signature');
+      if (size(sig.signature) !== SCHEMES[state.scheme].signatureLength) bad('bad signature');
       const [publicKey, magic] = await onChain(Promise.all([
-        ownerPublicKey(client, sig.owner),
+        ownerPublicKey(client, sig.owner, ownerFactory(state.master)),
         client.readContract({ address: sig.owner, abi: safuOwnerAbi, functionName: 'isValidSignature', args: [safeTxHash({ chainId, safe, tx }), sig.signature] }),
       ]), 'bad signature');
       valid = !!publicKey && magic === MAGIC_VALUE;
@@ -308,7 +314,7 @@ export function createApp(config: Config): Server {
 
   async function quote(chainId: number, client: PublicClient, relay: RelayInfo, safe: Address, t: SafeTx) {
     const call: Call = { to: t.to, value: t.value, data: t.data, operation: t.operation };
-    const [{ nonce, threshold, isPQ }, { ceiling }] = await Promise.all([safeState(client, safe), gasPrices(client)]);
+    const [{ nonce, threshold, isPQ, scheme }, { ceiling }] = await Promise.all([safeState(client, safe), gasPrices(client)]);
     if (t.nonce < nonce) bad('nonce already used');
     const fees = relayFees(safe, call, relay);
     const draft = applyRelayQuote(toSafeTx(call, t.nonce), { safeTxGas: 1n, baseGas: 0n, gasPrice: ceiling, refundReceiver: relay.receiver, fees });
@@ -318,7 +324,7 @@ export function createApp(config: Config): Server {
     // The margin keeps the inner call from being starved by a submitter-chosen gas limit.
     const safeTxGas = (inner * 6n) / 5n + 40_000n;
     if (safeTxGas > MAX_RELAY_SAFE_TX_GAS) bad('call too heavy to relay: execute from your wallet');
-    const baseGas = relayBaseGas({ ...draft, safeTxGas }, threshold, isPQ, inner);
+    const baseGas = relayBaseGas({ ...draft, safeTxGas }, threshold, isPQ, inner, scheme);
     return quoteToJson({ safeTxGas, baseGas, gasPrice: ceiling, refundReceiver: relay.receiver, fees });
   }
 
@@ -350,7 +356,7 @@ export function createApp(config: Config): Server {
     }
     if (!hasRelayFees(q.safe, tx, relay, true)) bad('fee transfers below the relayer fee');
     const c = { address: q.safe, abi: safeAbi } as const;
-    const [{ owners, nonce, threshold, isPQ }, balance, { baseFee, tip }, guard, moduleGuard, [modules]] = await Promise.all([
+    const [{ owners, nonce, threshold, isPQ, scheme }, balance, { baseFee, tip }, guard, moduleGuard, [modules]] = await Promise.all([
       safeState(client, q.safe), client.getBalance({ address: q.safe }), gasPrices(client),
       client.getStorageAt({ address: q.safe, slot: GUARD_SLOT }), client.getStorageAt({ address: q.safe, slot: MODULE_GUARD_SLOT }),
       onChain(client.readContract({ ...c, functionName: 'getModulesPaginated', args: [SENTINEL, 1n] }), 'not a Safe'),
@@ -366,7 +372,7 @@ export function createApp(config: Config): Server {
     if (tx.gasPrice < (baseFee * 81n) / 64n + tip) fail(409, 'gas above quote: re-quote or execute from your wallet');
     const [inner] = await innerGas(client, q.safe, tx);
     if (tx.safeTxGas > inner * 3n + 50_000n || tx.safeTxGas > MAX_RELAY_SAFE_TX_GAS) bad('safeTxGas above the relayer limit');
-    if (tx.baseGas + RELAY_GAS.cushion < relayBaseGas(tx, threshold, isPQ, inner)) fail(409, 'baseGas below the relayer cost: re-quote');
+    if (tx.baseGas + RELAY_GAS.cushion < relayBaseGas(tx, threshold, isPQ, inner, scheme)) fail(409, 'baseGas below the relayer cost: re-quote');
     const pack = isPQ ? packPqSignatures : packEcdsaSignatures;
     const data = encodeExecTransaction(tx, pack(sigs.map(({ owner, signature }) => ({ owner, signature }))));
     const from = relayer!.account.address;
@@ -474,7 +480,7 @@ export function createApp(config: Config): Server {
         if (tx.nonce < nonce) bad('nonce already used');
         if (tx.nonce > nonce + MAX_NONCE_AHEAD) bad('nonce too far ahead');
         // An owner's valid signature first: the policy's on-chain reads are for owners only.
-        await checkSignature(client, chainId, safe, tx, owners, sig);
+        await checkSignature(client, chainId, safe, tx, state, sig);
         requireProvenKeys(tx);
         await genuineOwners(client, safe, state);
         await policy(client, chainId, safe, tx);
@@ -499,9 +505,9 @@ export function createApp(config: Config): Server {
         const q = db.tx(chainId, hash) ?? fail(404, 'unknown tx');
         const sig = parseSignature(body);
         if (q.executed) fail(409, 'already executed');
-        const { owners, nonce } = await safeState(client, q.safe);
-        if (BigInt(q.tx.nonce) < nonce) fail(409, 'nonce already used');
-        await checkSignature(client, chainId, q.safe, safeTxFromJson(q.tx), owners, sig);
+        const state = await safeState(client, q.safe);
+        if (BigInt(q.tx.nonce) < state.nonce) fail(409, 'nonce already used');
+        await checkSignature(client, chainId, q.safe, safeTxFromJson(q.tx), state, sig);
         db.putSignature(chainId, hash, sig);
         return db.tx(chainId, hash);
       }
@@ -514,7 +520,7 @@ export function createApp(config: Config): Server {
         if (!q.proposer || !isAddressEqual(sig.owner, q.proposer)) fail(403, 'only the proposer can delete');
         const digest = deleteProposalHash({ chainId, safe: q.safe, safeTxHash: hash });
         const valid = sig.kind === 'pq'
-          ? size(sig.signature) === PQ_SIGNATURE_BYTES && await client.readContract({
+          ? pqSignatureLength(sig.signature) && await client.readContract({
             address: sig.owner, abi: safuOwnerAbi, functionName: 'isValidSignature', args: [safeMessageHash({ chainId, safe: q.safe, hash: digest }), sig.signature],
           }).then((m) => m === MAGIC_VALUE, () => false)
           : size(sig.signature) === 65 && await recoverAddress({ hash: digest, signature: sig.signature }).then((a) => isAddressEqual(a, sig.owner), () => false);
@@ -524,7 +530,7 @@ export function createApp(config: Config): Server {
       }
       case 'PUT registrations': {
         const reg = {
-          safe: address(body.safe, 'safe'), publicKey: bytes32(body.publicKey, 'publicKey'), signer: address(body.signer, 'signer'),
+          safe: address(body.safe, 'safe'), publicKey: publicKey(body.publicKey, 'publicKey'), signer: address(body.signer, 'signer'),
           signature: hex(body.signature, 'signature'),
         };
         if (!db.hasKey(reg.publicKey)) bad('key not proven');
@@ -588,17 +594,17 @@ export function createApp(config: Config): Server {
     }
     if (first === 'keys') {
       if (method === 'GET' && rest.length === 1) {
-        const proof = db.keyProof(bytes32(rest[0], 'publicKey'));
+        const proof = db.keyProof(publicKey(rest[0], 'publicKey'));
         return proof ? { proven: true, proof } : { proven: false };
       }
       if (method === 'PUT' && !rest.length) {
-        const publicKey = bytes32(body.publicKey, 'publicKey');
+        const key = publicKey(body.publicKey, 'publicKey');
         const proof = hex(body.proof, 'proof');
-        if (db.hasKey(publicKey)) return { proven: true };
-        if (size(proof) !== PQ_SIGNATURE_BYTES) bad('bad proof');
+        if (db.hasKey(key)) return { proven: true };
+        if (size(proof) !== SCHEMES[safuScheme].signatureLength) bad('bad proof');
         const client = (await keyClient()) ?? fail(503, 'no served chain has the verifier');
-        if (!(await verifyKeyProof(client, publicKey, proof))) bad('bad proof');
-        db.putKey(publicKey, proof);
+        if (!(await verifyKeyProof(client, key, proof))) bad('bad proof');
+        db.putKey(key, proof);
         return { proven: true };
       }
     }

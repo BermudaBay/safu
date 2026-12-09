@@ -70,7 +70,7 @@ test('relay fee math: bps per asset rounded up, min fee without volume, none for
     [{ asset: token, amount: 501n }, { asset: zeroAddress, amount: 1n }]);
   const approve = contractCall(token, encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [safe, 1n] }));
   assert.deepEqual(relayFees(safe, approve, terms), [{ asset: zeroAddress, amount: 6_300_000_000_000n }]);
-  assert.deepEqual(relayFees(safe, editOwners([`0x${'01'.repeat(32)}`], 1), terms), []);
+  assert.deepEqual(relayFees(safe, editOwners([`0x${'01'.repeat(36)}`], 1), terms), []);
 });
 
 test('key proofs', { skip: fork }, async () => {
