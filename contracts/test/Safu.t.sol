@@ -51,6 +51,17 @@ contract SafuTest is Base {
 
     // ---------------------------------------------------------------- deployment
 
+    /// The 4 contracts deploy to the addresses and codehashes of deployments.json, which the payloads and the SDK use.
+    function test_deploymentIsCanonical() public view {
+        address[4] memory deployed = [verifier, address(factory), address(singleton), address(migration)];
+        string[4] memory names = ["LeanSphincsVerifier", "SafuOwnerFactory", "Safu", "SafuMigration"];
+        for (uint256 i = 0; i < 4; ++i) {
+            (address addr, bytes32 codehash) = deployment(names[i]);
+            assertEq(deployed[i], addr, names[i]);
+            assertEq(addr.codehash, codehash, names[i]);
+        }
+    }
+
     /// The SDK predicts owner and Safe addresses from the artifacts' creation code.
     function test_creationCodeMatchesArtifacts() public {
         bytes memory pk = publicKey(0);
