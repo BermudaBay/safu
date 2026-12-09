@@ -4,10 +4,12 @@ pragma solidity 0.8.39;
 import {Base, CountingGuard, Safe} from "./Base.sol";
 import {Safu} from "../src/Safu.sol";
 import {SafuMigration} from "../src/SafuMigration.sol";
+import {SafuOwner as SafuOwner205} from "./legacy/v2.0.5/SafuOwner.sol";
 
 contract MigrationTest is Base {
     function setUp() public {
         deployAll();
+        deploy205();
     }
 
     function migrateData(uint256[] memory keys, uint256 threshold) internal returns (bytes memory) {
@@ -69,6 +71,11 @@ contract MigrationTest is Base {
     /// A Safe on Safu 2.0.4 migrates the same way.
     function test_migrate_fromSafu204() public {
         migrateFromEarlierSafu("Safu204", "2.0.4");
+    }
+
+    /// Safu's code reporting 2.0.5 migrates the same way; the deployed Safu 2.0.5 is covered by the upgrade tests below.
+    function test_migrate_fromSafu205() public {
+        migrateFromEarlierSafu("Safu205", "2.0.5");
     }
 
     /// A 1-of-2 Safe on the singleton `name`, which reports `version`, with a guard, a module guard and a module,
@@ -197,6 +204,95 @@ contract MigrationTest is Base {
         execute(safe, address(migration), 0, data, DELEGATECALL, signatures);
         assertEq(Safu(payable(safe)).nonce(), 0);
     }
+
+    // ---------------------------------------------------------------- upgrade from the deployed Safu 2.0.5
+
+    /// A 2-of-3 Safu 2.0.5 Safe (n16 owners of the 2.0.5 factory) with guards, a module guard and a module upgrades to
+    /// 2.0.6 on its owners' n16 signatures, installing the n18 keys of the same seeds. Its extras are cleared, its
+    /// balance stays, the old owners can no longer sign and the new ones can.
+    function test_upgrade_from205() public {
+        address safe = createSafe205(list(0, 1, 2), 2);
+        assertEq(Safe(payable(safe)).VERSION(), "2.0.5");
+        assertEq(singletonOf(safe), SAFU_205);
+        address[] memory old = Safe(payable(safe)).getOwners();
+        for (uint256 i = 0; i < 3; ++i) {
+            assertEq(old[i], ownerOf205(i));
+            assertTrue(FACTORY_205.isSafuOwner(old[i]));
+        }
+        address[] memory guards = new address[](1);
+        guards[0] = address(new CountingGuard());
+        assertTrue(executePQ205(safe, list(0, 1), safe, 0, abi.encodeWithSignature("setGuards(address[])", guards), CALL));
+        assertTrue(executePQ205(safe, list(1, 2), safe, 0, abi.encodeWithSignature("setModuleGuards(address[])", guards), CALL));
+        assertTrue(executePQ205(safe, list(0, 2), safe, 0, abi.encodeWithSignature("enableModule(address)", RECIPIENT), CALL));
+        uint256 nonce = Safe(payable(safe)).nonce();
+        bytes memory queued = pqSignatures205(list(0, 1), txHash(safe, RECIPIENT, 1, "", CALL));
+
+        assertTrue(executePQ205(safe, list(2, 0), address(migration), 0, migrateData(list(0, 1, 2), 2), DELEGATECALL));
+        assertMigrated(safe, list(0, 1, 2), 2, true);
+        assertEq(Safe(payable(safe)).nonce(), nonce + 1);
+        assertEq(safe.balance, 10 ether);
+        assertEq(Safu(payable(safe)).SAFU_OWNER_FACTORY(), address(factory));
+        for (uint256 i = 0; i < 3; ++i) assertFalse(Safe(payable(safe)).isOwner(old[i]), "2.0.5 owner removed");
+        assertEq(CountingGuard(guards[0]).pre(), 3);
+
+        // The 2.0.5 owners are not owners of the 2.0.6 factory.
+        bytes memory signatures = pqSignatures205(list(0, 1), txHash(safe, RECIPIENT, 1, "", CALL));
+        vm.expectRevert(bytes("GS029"));
+        execute(safe, RECIPIENT, 1, "", CALL, signatures);
+        vm.expectRevert(bytes("GS029"));
+        execute(safe, RECIPIENT, 1, "", CALL, queued);
+        assertTrue(executePQ(safe, list(2, 1), RECIPIENT, 1, "", CALL));
+        assertEq(CountingGuard(guards[0]).pre(), 3, "guard cleared");
+    }
+
+    /// An owner who has not registered an n18 key is left out, with a lower threshold; that key's n18 owner cannot sign.
+    function test_upgrade_from205_leavesAnOwnerOut() public {
+        address safe = createSafe205(list(0, 1, 2), 2);
+        assertTrue(executePQ205(safe, list(0, 1), address(migration), 0, migrateData(list(0, 2), 1), DELEGATECALL));
+        assertMigrated(safe, list(0, 2), 1, true);
+        factory.deploy(publicKey(1));
+        bytes memory signatures = pqSignatures(list(1), txHash(safe, RECIPIENT, 1, "", CALL));
+        vm.expectRevert(bytes("GS026"));
+        execute(safe, RECIPIENT, 1, "", CALL, signatures);
+        assertTrue(executePQ(safe, list(2), RECIPIENT, 1, "", CALL));
+    }
+
+    /// The 2.0.5 (n16, 32-byte) keys cannot be installed on 2.0.6: the upgrade reverts and the Safe stays on 2.0.5.
+    function test_upgrade_from205_refusesN16Keys() public {
+        address safe = createSafe205(list(0, 1), 1);
+        bytes[] memory keys = new bytes[](2);
+        (keys[0], keys[1]) = (abi.encode(publicKey205(0)), abi.encode(publicKey205(1)));
+        bytes memory data = abi.encodeCall(SafuMigration.migrate, (keys, 1));
+        bytes memory signatures = pqSignatures205(list(0), txHash(safe, address(migration), 0, data, DELEGATECALL));
+        vm.expectRevert(bytes("Public key length"));
+        execute(safe, address(migration), 0, data, DELEGATECALL, signatures);
+        assertEq(singletonOf(safe), SAFU_205);
+        assertEq(Safe(payable(safe)).nonce(), 0);
+    }
+
+    /// Before the upgrade the Safe takes only its 2.0.5 owners' n16 signatures; n18 signatures of the same seeds fail.
+    function test_upgrade_from205_requiresTheOldOwners() public {
+        address safe = createSafe205(list(0, 1), 1);
+        bytes memory data = migrateData(list(0, 1), 1);
+        bytes32 hash = txHash(safe, address(migration), 0, data, DELEGATECALL);
+        factory.deploy(publicKey(0));
+        bytes memory signatures = pqSignatures(list(0), hash);
+        vm.expectRevert(bytes("GS029"));
+        execute(safe, address(migration), 0, data, DELEGATECALL, signatures);
+
+        // A 2.0.5 owner whose signature is an n18 one, or another seed's n16 one, is rejected.
+        address owner = ownerOf205(0);
+        bytes memory n18 = sign(0, keccak256(abi.encode(owner, hash)));
+        bytes memory otherSeed = sign205(1, keccak256(abi.encode(owner, hash)));
+        assertEq(SafuOwner205(owner).isValidSignature(hash, n18), bytes4(0xffffffff));
+        assertEq(SafuOwner205(owner).isValidSignature(hash, otherSeed), bytes4(0xffffffff));
+        address[] memory signers = new address[](1);
+        bytes[] memory sigs = new bytes[](1);
+        (signers[0], sigs[0]) = (owner, n18);
+        vm.expectRevert(bytes("GS024"));
+        execute(safe, address(migration), 0, data, DELEGATECALL, packContractSignatures(signers, sigs));
+        assertEq(singletonOf(safe), SAFU_205);
+    }
 }
 
 /// Safu's code reporting 1.5.0, as SafePQ, the first PQ singleton, does.
@@ -250,6 +346,15 @@ contract Safu204 is Safu {
 
     function VERSION() public pure override returns (string memory) {
         return "2.0.4";
+    }
+}
+
+/// Safu's code reporting 2.0.5, as Safu 2.0.5 does.
+contract Safu205 is Safu {
+    constructor(address factory) Safu(factory) {}
+
+    function VERSION() public pure override returns (string memory) {
+        return "2.0.5";
     }
 }
 

@@ -24,7 +24,7 @@ interface IMigratingSafe {
 
 /**
  * @title SafuMigration
- * @notice DELEGATECALL-only. `migrate` switches a Safe 1.3.0 / 1.4.1 / 1.5.0 or Safu 2.0.0 to 2.0.4 proxy (L1 or L2
+ * @notice DELEGATECALL-only. `migrate` switches a Safe 1.3.0 / 1.4.1 / 1.5.0 or Safu 2.0.0 to 2.0.5 proxy (L1 or L2
  *         singleton) in place to Safu, or edits the owners of a Safu. `deployOwners` is the `setup` hook of new Safu Safes.
  * @dev Only for the standard proxy that keeps the singleton in slot 0. Owner, module and handler changes are self-calls
  *      (`msg.sender == address(this)`), so they run the current singleton's checks and emit its events.
@@ -67,7 +67,7 @@ contract SafuMigration is SafeStorage {
             require(
                 version == keccak256("1.3.0") || version == keccak256("1.4.1") || version == keccak256("1.5.0")
                     || version == keccak256("2.0.0") || version == keccak256("2.0.1") || version == keccak256("2.0.2")
-                    || version == keccak256("2.0.3") || version == keccak256("2.0.4"),
+                    || version == keccak256("2.0.3") || version == keccak256("2.0.4") || version == keccak256("2.0.5"),
                 "Unsupported Safe version"
             );
         }
