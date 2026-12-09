@@ -1,6 +1,7 @@
 import { encodeFunctionData, isHex, size, type Address, type Hex } from 'viem';
 import { erc20Abi, migrationAbi } from './abi.ts';
 import { deployments } from './deployments.ts';
+import { SCHEMES } from './lean-sphincs.ts';
 import { encodeMultiSend, MAX_THRESHOLD, type Call } from './safe.ts';
 
 export function ethTransfer(to: Address, value: bigint): Call {
@@ -25,7 +26,7 @@ export function batch(calls: Call[]): Call {
 
 export function checkOwners(publicKeys: Hex[], threshold: number): void {
   if (publicKeys.length === 0) throw new Error('no owners');
-  for (const k of publicKeys) if (!isHex(k) || size(k) !== 32) throw new Error(`bad public key ${k}`);
+  for (const k of publicKeys) if (!isHex(k) || size(k) !== SCHEMES.n18.publicKeyLength) throw new Error(`bad public key ${k}`);
   if (new Set(publicKeys.map((k) => k.toLowerCase())).size !== publicKeys.length) throw new Error('duplicate public key');
   if (!Number.isInteger(threshold) || threshold < 1 || threshold > publicKeys.length) throw new Error('bad threshold');
   if (threshold > MAX_THRESHOLD) throw new Error(`threshold > ${MAX_THRESHOLD}`);

@@ -4,17 +4,17 @@ import { ownerAddress } from './create.ts';
 import { deployments } from './deployments.ts';
 import { ownerDigest } from './safe.ts';
 
-/** Proof of key possession: EIP-712 KeyProof(bytes32 publicKey), not bound to a chain. */
+/** Proof of key possession: EIP-712 KeyProof(bytes publicKey) of a 36-byte n18 key, not bound to a chain. */
 export function keyProofTypedData(publicKey: Hex) {
   return {
     domain: { name: 'safu', version: '1' },
-    types: { KeyProof: [{ name: 'publicKey', type: 'bytes32' }] },
+    types: { KeyProof: [{ name: 'publicKey', type: 'bytes' }] },
     primaryType: 'KeyProof',
     message: { publicKey },
   } as const;
 }
 
-/** The message the key signs: ownerDigest(its SafuOwner, hash(KeyProof)). */
+/** The 36-byte message the key signs: ownerDigest(its SafuOwner, hash(KeyProof)). */
 export function keyProofDigest(publicKey: Hex): Hex {
   return ownerDigest(ownerAddress(publicKey), hashTypedData(keyProofTypedData(publicKey)));
 }

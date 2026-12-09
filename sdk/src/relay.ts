@@ -1,8 +1,9 @@
 import { decodeFunctionData, getAddress, isAddressEqual, size, zeroAddress, type Address, type Hex } from 'viem';
 import { erc20Abi, multiSendAbi } from './abi.ts';
 import type { Api } from './api.ts';
-import { deployments } from './deployments.ts';
-import { decodeMultiSend, encodeExecTransaction, encodeMultiSend, isMultiSend, PQ_SIGNATURE_BYTES, type Call, type SafeTx } from './safe.ts';
+import { deployments, safuScheme } from './deployments.ts';
+import { SCHEMES, type Scheme } from './lean-sphincs.ts';
+import { decodeMultiSend, encodeExecTransaction, encodeMultiSend, isMultiSend, type Call, type SafeTx } from './safe.ts';
 import { erc20Transfer, ethTransfer } from './txs.ts';
 
 /** A backend relayer's terms on a chain (GET /api/chains): markup in bps of volume, flat native fee in wei, fee and refund receiver. */
@@ -97,10 +98,12 @@ export function hasRelayFees(safe: Address, tx: Call, relay: RelayInfo, atLeast 
   return false;
 }
 
-/** Relayer gas model, measured on the mainnet fork: verification per signer (a PQ signer adds 96.6K-97.5K up to
- *  threshold 3), execTransaction overhead, the refund transfer, and what the Safe's own call adds on top of safeTxGas
- *  (cold access, value, new account, memory). */
-export const RELAY_GAS = { pqVerify: 110_000n, ecdsaVerify: 10_000n, execOverhead: 60_000n, refund: 15_000n, callOverhead: 40_000n, cushion: 10_000n } as const;
+/** Relayer gas model: verification per signer by scheme (an n16 signer adds 96.6K-97.5K up to threshold 3 on the mainnet
+ *  fork; an n18 signer adds 90.8K-142.0K up to threshold 4 in the forge suite), execTransaction overhead, the refund
+ *  transfer, and what the Safe's own call adds on top of safeTxGas (cold access, value, new account, memory). */
+export const RELAY_GAS = {
+  pqVerify: { n18: 145_000n, n16: 110_000n }, ecdsaVerify: 10_000n, execOverhead: 60_000n, refund: 15_000n, callOverhead: 40_000n, cushion: 10_000n,
+} as const satisfies { pqVerify: Record<Scheme, bigint> } & Record<string, unknown>;
 
 /** EIP-7623 calldata gas: standard (4 per zero byte, 16 per other) and floor (10 per token). */
 function calldataGas(data: Hex) {
@@ -113,10 +116,10 @@ function calldataGas(data: Hex) {
 /** The relayer's baseGas for `tx` with `threshold` signatures and `inner` gas of the call (refunded on its own):
  *  21000 + max(calldata + verification + overhead, EIP-7623 floor - inner) + cushion. With inner 0 it is the most a
  *  relay can cost; the signing policy caps baseGas with that. */
-export function relayBaseGas(tx: SafeTx, threshold: number, isPQ: boolean, inner = 0n): bigint {
-  const sigBytes = threshold * (isPQ ? 65 + 32 + PQ_SIGNATURE_BYTES : 65);
+export function relayBaseGas(tx: SafeTx, threshold: number, isPQ: boolean, inner = 0n, scheme: Scheme = safuScheme): bigint {
+  const sigBytes = threshold * (isPQ ? 65 + 32 + SCHEMES[scheme].signatureLength : 65);
   const { std, floor } = calldataGas(encodeExecTransaction({ ...tx, baseGas: 1n << 24n }, `0x${'ff'.repeat(sigBytes)}`));
-  const exec = BigInt(threshold) * (isPQ ? RELAY_GAS.pqVerify : RELAY_GAS.ecdsaVerify) + RELAY_GAS.execOverhead + RELAY_GAS.refund;
+  const exec = BigInt(threshold) * (isPQ ? RELAY_GAS.pqVerify[scheme] : RELAY_GAS.ecdsaVerify) + RELAY_GAS.execOverhead + RELAY_GAS.refund;
   return 21_000n + (std + exec > floor - inner ? std + exec : floor - inner) + RELAY_GAS.cushion;
 }
 
