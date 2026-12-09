@@ -1,7 +1,8 @@
 /* @ts-self-types="./lean_sphincs_signer.d.ts" */
 
 /**
- * A key in wasm memory, the only copy of SK.seed and SK.prf, which `free()` wipes; values derived in signing may stay.
+ * A key in wasm memory, the only copy of SK.seed and SK.prf, which `free()` wipes; values derived in signing
+ * may stay.
  */
 export class Signer {
     __destroy_into_raw() {
@@ -30,7 +31,7 @@ export class Signer {
         return this;
     }
     /**
-     * The 32-byte public key `PK.seed ‖ PK.root`.
+     * The public key `PK.seed ‖ PK.root`.
      * @returns {Uint8Array}
      */
     publicKey() {
@@ -40,7 +41,7 @@ export class Signer {
         return v1;
     }
     /**
-     * The 7,740-byte signature of a 32-byte message, verified before it is returned.
+     * The signature of a message, verified before it is returned.
      * @param {Uint8Array | number[]} message
      * @returns {Uint8Array}
      */
@@ -59,7 +60,66 @@ export class Signer {
 if (Symbol.dispose) Signer.prototype[Symbol.dispose] = Signer.prototype.free;
 
 /**
- * The 32-byte public key `PK.seed ‖ PK.root` of a 32-byte seed, leaving no copy of the seed in wasm memory.
+ * A key in wasm memory, the only copy of SK.seed and SK.prf, which `free()` wipes; values derived in signing
+ * may stay.
+ */
+export class SignerN16 {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        SignerN16Finalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_signern16_free(ptr, 0);
+    }
+    /**
+     * The key of a 32-byte seed, the whole secret key; the seed's copy in wasm memory is wiped.
+     * @param {Uint8Array | number[]} seed
+     */
+    constructor(seed) {
+        const ptr0 = passArray8ToWasm0(seed, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.signern16_new(ptr0, len0);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        this.__wbg_ptr = ret[0];
+        SignerN16Finalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * The public key `PK.seed ‖ PK.root`.
+     * @returns {Uint8Array}
+     */
+    publicKey() {
+        const ret = wasm.signern16_publicKey(this.__wbg_ptr);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
+     * The signature of a message, verified before it is returned.
+     * @param {Uint8Array | number[]} message
+     * @returns {Uint8Array}
+     */
+    sign(message) {
+        const ptr0 = passArray8ToWasm0(message, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.signern16_sign(this.__wbg_ptr, ptr0, len0);
+        if (ret[3]) {
+            throw takeFromExternrefTable0(ret[2]);
+        }
+        var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v2;
+    }
+}
+if (Symbol.dispose) SignerN16.prototype[Symbol.dispose] = SignerN16.prototype.free;
+
+/**
+ * The public key `PK.seed ‖ PK.root` of a 32-byte seed, leaving no copy of the seed in wasm memory.
  * @param {Uint8Array | number[]} seed
  * @returns {Uint8Array}
  */
@@ -76,7 +136,24 @@ export function keyGen(seed) {
 }
 
 /**
- * Whether a 7,740-byte signature of a 32-byte message verifies under a 32-byte public key; any other length throws.
+ * The public key `PK.seed ‖ PK.root` of a 32-byte seed, leaving no copy of the seed in wasm memory.
+ * @param {Uint8Array | number[]} seed
+ * @returns {Uint8Array}
+ */
+export function keyGenN16(seed) {
+    const ptr0 = passArray8ToWasm0(seed, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.keyGenN16(ptr0, len0);
+    if (ret[3]) {
+        throw takeFromExternrefTable0(ret[2]);
+    }
+    var v2 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+    return v2;
+}
+
+/**
+ * Whether a signature of a message verifies under a public key; an input of any other length throws.
  * @param {Uint8Array | number[]} public_key
  * @param {Uint8Array | number[]} message
  * @param {Uint8Array | number[]} signature
@@ -98,6 +175,35 @@ export function verify(public_key, message, signature) {
         throw e;
     }
     const ret = wasm.verify(ptr0, len0, ptr1, len1, ptr2, len2);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return ret[0] !== 0;
+}
+
+/**
+ * Whether a signature of a message verifies under a public key; an input of any other length throws.
+ * @param {Uint8Array | number[]} public_key
+ * @param {Uint8Array | number[]} message
+ * @param {Uint8Array | number[]} signature
+ * @returns {boolean}
+ */
+export function verifyN16(public_key, message, signature) {
+    let ptr0, len0, ptr1, len1, ptr2, len2;
+    try {
+        ptr0 = passArray8ToWasm0(public_key, wasm.__wbindgen_malloc);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passArray8ToWasm0(message, wasm.__wbindgen_malloc);
+        len1 = WASM_VECTOR_LEN;
+        ptr2 = passArray8ToWasm0(signature, wasm.__wbindgen_malloc);
+        len2 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 1, 1); }
+        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+        if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 1, 1); }
+        throw e;
+    }
+    const ret = wasm.verifyN16(ptr0, len0, ptr1, len1, ptr2, len2);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
@@ -131,6 +237,9 @@ function __wbg_get_imports() {
 const SignerFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_signer_free(ptr, 1));
+const SignerN16Finalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_signern16_free(ptr, 1));
 
 function getArrayU8FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
