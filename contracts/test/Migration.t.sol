@@ -16,9 +16,9 @@ contract MigrationTest is Base {
 
     function test_onlyDelegateCall() public {
         vm.expectRevert(bytes("Only delegatecall"));
-        migration.migrate(new bytes32[](1), 1);
+        migration.migrate(new bytes[](1), 1);
         vm.expectRevert(bytes("Only delegatecall"));
-        migration.deployOwners(new bytes32[](1));
+        migration.deployOwners(new bytes[](1));
     }
 
     function test_createSafe_deploysOwners() public {
@@ -26,17 +26,17 @@ contract MigrationTest is Base {
         assertOwners(address(safe), list(2, 0, 1));
         assertEq(safe.getThreshold(), 2);
         assertEq(singletonOf(address(safe)), address(singleton));
-        assertEq(safe.VERSION(), "2.0.5");
+        assertEq(safe.VERSION(), "2.0.6");
     }
 
     function test_createSafe_requiresTheOwnersKeys() public {
         address[] memory owners = new address[](2);
         (owners[0], owners[1]) = (ownerOf(0), ownerOf(1));
-        bytes32[] memory swapped = publicKeys(list(1, 0));
+        bytes[] memory swapped = publicKeys(list(1, 0));
         // setup reports a failed setup call as GS000; deployOwners reverts with "Key is not the next owner".
         vm.expectRevert(bytes("GS000"));
         createProxy(address(singleton), owners, 1, address(migration), abi.encodeCall(SafuMigration.deployOwners, (swapped)));
-        bytes32[] memory missing = publicKeys(list(0));
+        bytes[] memory missing = publicKeys(list(0));
         vm.expectRevert(bytes("GS000"));
         createProxy(address(singleton), owners, 1, address(migration), abi.encodeCall(SafuMigration.deployOwners, (missing)));
     }
@@ -138,7 +138,7 @@ contract MigrationTest is Base {
         assertTrue(executePQ(safe, list(1, 2), RECIPIENT, 1, "", CALL));
     }
 
-    /// A Safe of a version outside the list, or a Safu 2.0.5 other than this deployment's, is not migrated.
+    /// A Safe of a version outside the list, or a Safu 2.0.6 other than this deployment's, is not migrated.
     function test_migrate_rejectsUnsupportedVersions() public {
         address[] memory eoas = new address[](1);
         eoas[0] = vm.addr(0xa1);
@@ -152,7 +152,7 @@ contract MigrationTest is Base {
         owners[0] = ownerOf(0);
         bytes memory setupData = abi.encodeCall(SafuMigration.deployOwners, (publicKeys(list(0))));
         safe = createProxy(deployCode("src/Safu.sol:Safu", abi.encode(factory)), owners, 1, address(migration), setupData);
-        assertEq(Safe(payable(safe)).VERSION(), "2.0.5");
+        assertEq(Safe(payable(safe)).VERSION(), "2.0.6");
         signatures = pqSignatures(list(0), txHash(safe, address(migration), 0, data, DELEGATECALL));
         vm.expectRevert(bytes("Unsupported Safe version"));
         execute(safe, address(migration), 0, data, DELEGATECALL, signatures);
@@ -191,7 +191,7 @@ contract MigrationTest is Base {
         vm.expectRevert(bytes("GS201"));
         execute(safe, address(migration), 0, data, DELEGATECALL, signatures);
 
-        data = abi.encodeCall(SafuMigration.migrate, (new bytes32[](0), 1));
+        data = abi.encodeCall(SafuMigration.migrate, (new bytes[](0), 1));
         signatures = pqSignatures(list(0), txHash(safe, address(migration), 0, data, DELEGATECALL));
         vm.expectRevert(bytes("No owners"));
         execute(safe, address(migration), 0, data, DELEGATECALL, signatures);

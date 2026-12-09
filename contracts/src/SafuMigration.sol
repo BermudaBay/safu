@@ -57,9 +57,9 @@ contract SafuMigration is SafeStorage {
     /**
      * @notice Makes the owners of `publicKeys` the only owners, sets `threshold` and sets the fallback handler. On a
      *         non-PQ Safe it also disables all modules, clears the guards and switches the singleton to Safu.
-     * @param publicKeys The owners' public keys, in the order `getOwners()` lists the added owners.
+     * @param publicKeys The owners' 36-byte public keys, in the order `getOwners()` lists the added owners.
      */
-    function migrate(bytes32[] calldata publicKeys, uint256 threshold) external onlyDelegateCall {
+    function migrate(bytes[] calldata publicKeys, uint256 threshold) external onlyDelegateCall {
         IMigratingSafe safe = IMigratingSafe(address(this));
         bool isPQ = singleton == SAFU;
         if (!isPQ) {
@@ -109,7 +109,7 @@ contract SafuMigration is SafeStorage {
     /**
      * @notice Deploys the owners of `publicKeys`, which must be exactly this Safe's owners, in order.
      */
-    function deployOwners(bytes32[] calldata publicKeys) external onlyDelegateCall {
+    function deployOwners(bytes[] calldata publicKeys) external onlyDelegateCall {
         address owner = owners[SENTINEL];
         for (uint256 i = 0; i < publicKeys.length; ++i) {
             require(SafuOwnerFactory(FACTORY).deploy(publicKeys[i]) == owner, "Key is not the next owner");

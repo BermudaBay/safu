@@ -13,6 +13,8 @@ bytes32 constant MODULE_GUARD_STORAGE_SLOT = 0xb104e0b93118902c651344349b610029d
 import {Safu} from "../src/Safu.sol";
 import {SafuMigration} from "../src/SafuMigration.sol";
 import {SafuOwnerFactory} from "../src/SafuOwnerFactory.sol";
+import {SafuMigration as SafuMigration205} from "./legacy/v2.0.5/SafuMigration.sol";
+import {SafuOwnerFactory as SafuOwnerFactory205} from "./legacy/v2.0.5/SafuOwnerFactory.sol";
 
 /// Counts its calls; accepts every interface, so it serves as transaction and module guard of every Safe version.
 contract CountingGuard {
@@ -57,7 +59,11 @@ abstract contract Base is Test {
     address internal constant ARACHNID = 0x4e59b44847b379578588920cA78FbF26c0B4956C;
     bytes internal constant ARACHNID_CODE =
         hex"7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe03601600081602082378035828234f58015156039578182fd5b8082525050506014600cf3";
-    address internal constant VERIFIER = 0x920115EeEDc9CF2A6F0f3E169FDd921090ee7931;
+    // Safu 2.0.5 (leanSPHINCS n16), whose Safes upgrade to this Safu: test/fixtures/deployments-2.0.5.json.
+    address internal constant VERIFIER_205 = 0x920115EeEDc9CF2A6F0f3E169FDd921090ee7931;
+    SafuOwnerFactory205 internal constant FACTORY_205 = SafuOwnerFactory205(0x3f4Aa8446D2BcA8B3A7D80fA7696e06AFafcd695);
+    address internal constant SAFU_205 = 0x55d142b5b04289EC9d70ffA91CA71A1ce9c96366;
+    address internal constant MIGRATION_205 = 0xdC1D82c91521aaC92ab3FB8E0bC4112D2C8C5D04;
     // The official Safe v1.5.0 canonical deployments, which safu reuses.
     address internal constant SAFE_PROXY_FACTORY = 0x14F2982D601c9458F93bd70B218933A6f8165e7b;
     address internal constant COMPATIBILITY_FALLBACK_HANDLER = 0x3EfCBb83A4A7AfcB4F68D501E2c2203a38be77f4;
@@ -71,6 +77,7 @@ abstract contract Base is Test {
     Enum.Operation internal constant CALL = Enum.Operation.Call;
     Enum.Operation internal constant DELEGATECALL = Enum.Operation.DelegateCall;
 
+    address internal verifier;
     SafuOwnerFactory internal factory;
     Safu internal singleton;
     CompatibilityFallbackHandler internal handler;
@@ -97,12 +104,40 @@ abstract contract Base is Test {
         multiSendCallOnly = MultiSendCallOnly(MULTI_SEND_CALL_ONLY);
 
         addresses = new address[](4);
-        addresses[0] = create2(vm.getCode("src/verifier/LeanSphincsVerifier.sol:LeanSphincsVerifier"));
-        factory = SafuOwnerFactory(addresses[1] = create2(bytes.concat(type(SafuOwnerFactory).creationCode, abi.encode(VERIFIER))));
+        verifier = addresses[0] = create2(vm.getCode("src/verifier/LeanSphincsVerifier.sol:LeanSphincsVerifier"));
+        factory = SafuOwnerFactory(addresses[1] = create2(bytes.concat(type(SafuOwnerFactory).creationCode, abi.encode(verifier))));
         singleton = Safu(payable(addresses[2] = create2(bytes.concat(type(Safu).creationCode, abi.encode(factory)))));
         migration = SafuMigration(
             addresses[3] = create2(bytes.concat(type(SafuMigration).creationCode, abi.encode(singleton, factory, handler)))
         );
+    }
+
+    /// Deploys Safu 2.0.5 from its exact payloads where it is missing, after `deployAll`, and checks its codehashes.
+    function deploy205() internal {
+        string memory json = vm.readFile("test/fixtures/deployments-2.0.5.json");
+        address[4] memory expected = [VERIFIER_205, address(FACTORY_205), SAFU_205, MIGRATION_205];
+        string[4] memory names = ["LeanSphincsVerifier", "SafuOwnerFactory", "Safu", "SafuMigration"];
+        for (uint256 i = 0; i < 4; ++i) {
+            string memory key = string.concat("$[", vm.toString(i + 7), "]");
+            assertEq(vm.parseJsonString(json, string.concat(key, ".name")), names[i]);
+            assertEq(vm.parseJsonAddress(json, string.concat(key, ".address")), expected[i], names[i]);
+            if (expected[i].code.length == 0) {
+                (bool ok, ) = ARACHNID.call(vm.parseJsonBytes(json, string.concat(key, ".data")));
+                require(ok && expected[i].code.length != 0, "2.0.5 payload failed");
+            }
+            assertEq(expected[i].codehash, vm.parseJsonBytes32(json, string.concat(key, ".codehash")), names[i]);
+        }
+    }
+
+    /// The address and codehash deployments.json lists for the safu contract `name`.
+    function deployment(string memory name) internal view returns (address addr, bytes32 codehash) {
+        string memory json = vm.readFile("deployments.json");
+        for (uint256 i = 0; vm.keyExistsJson(json, string.concat("$[", vm.toString(i), "]")); ++i) {
+            string memory key = string.concat("$[", vm.toString(i), "]");
+            if (keccak256(bytes(vm.parseJsonString(json, string.concat(key, ".name")))) != keccak256(bytes(name))) continue;
+            return (vm.parseJsonAddress(json, string.concat(key, ".address")), vm.parseJsonBytes32(json, string.concat(key, ".codehash")));
+        }
+        revert(string.concat("not in deployments.json: ", name));
     }
 
     function official(string memory artifact, address where) internal {
@@ -122,14 +157,13 @@ abstract contract Base is Test {
         return keccak256(abi.encode("safu test key", key));
     }
 
-    function publicKey(uint256 key) internal returns (bytes32) {
-        string[] memory args = new string[](5);
-        (args[0], args[1], args[2], args[3], args[4]) = (SIGNER, "--scheme", "n16", "keygen", vm.toString(seed(key)));
-        return bytes32(vm.ffi(args));
+    /// The leanSPHINCS n18 public key of `key` (36 bytes, real signer over FFI).
+    function publicKey(uint256 key) internal returns (bytes memory) {
+        return signer("n18", "keygen", seed(key), "");
     }
 
-    function publicKeys(uint256[] memory keys) internal returns (bytes32[] memory pks) {
-        pks = new bytes32[](keys.length);
+    function publicKeys(uint256[] memory keys) internal returns (bytes[] memory pks) {
+        pks = new bytes[](keys.length);
         for (uint256 i = 0; i < keys.length; ++i) pks[i] = publicKey(keys[i]);
     }
 
@@ -137,12 +171,21 @@ abstract contract Base is Test {
         return factory.ownerOf(publicKey(key));
     }
 
-    /// The leanSPHINCS signature of `digest` by `key` (real signer, over FFI).
+    /// The n18 signature by `key` of the owner message `0x00000000 ‖ digest`.
     function sign(uint256 key, bytes32 digest) internal returns (bytes memory) {
-        string[] memory args = new string[](6);
-        (args[0], args[1], args[2], args[3], args[4], args[5]) =
-            (SIGNER, "--scheme", "n16", "sign", vm.toString(seed(key)), vm.toString(digest));
-        return vm.ffi(args);
+        return signer("n18", "sign", seed(key), bytes.concat(bytes4(0), digest));
+    }
+
+    /// `PK.seed` and `PK.root` of the 36-byte public key `pk`.
+    function halves(bytes memory pk) internal pure returns (bytes18 pkSeed, bytes18 pkRoot) {
+        require(pk.length == 36, "not an n18 key");
+        bytes32 first;
+        bytes32 second;
+        assembly ("memory-safe") {
+            first := mload(add(pk, 0x20))
+            second := mload(add(pk, 0x32))
+        }
+        return (bytes18(first), bytes18(second));
     }
 
     /// v = 0 signatures of the owners of `keys` over `hash`, sorted by owner.
@@ -155,6 +198,48 @@ abstract contract Base is Test {
             sigs[i] = sign(keys[i], keccak256(abi.encode(owners[i], hash)));
         }
         return packContractSignatures(owners, sigs);
+    }
+
+    /// The Safu 2.0.5 (n16) public key of `key`: the same seed as `publicKey(key)`.
+    function publicKey205(uint256 key) internal returns (bytes32) {
+        return bytes32(signer("n16", "keygen", seed(key), ""));
+    }
+
+    function publicKeys205(uint256[] memory keys) internal returns (bytes32[] memory pks) {
+        pks = new bytes32[](keys.length);
+        for (uint256 i = 0; i < keys.length; ++i) pks[i] = publicKey205(keys[i]);
+    }
+
+    function ownerOf205(uint256 key) internal returns (address) {
+        return FACTORY_205.ownerOf(publicKey205(key));
+    }
+
+    /// The n16 signature by `key` of the 32-byte owner message `digest`, as Safu 2.0.5 owners verify.
+    function sign205(uint256 key, bytes32 digest) internal returns (bytes memory) {
+        return signer("n16", "sign", seed(key), abi.encode(digest));
+    }
+
+    /// v = 0 signatures of the Safu 2.0.5 owners of `keys` over `hash`, sorted by owner.
+    function pqSignatures205(uint256[] memory keys, bytes32 hash) internal returns (bytes memory) {
+        uint256 n = keys.length;
+        address[] memory owners = new address[](n);
+        bytes[] memory sigs = new bytes[](n);
+        for (uint256 i = 0; i < n; ++i) {
+            owners[i] = ownerOf205(keys[i]);
+            sigs[i] = sign205(keys[i], keccak256(abi.encode(owners[i], hash)));
+        }
+        return packContractSignatures(owners, sigs);
+    }
+
+    /// Runs the signer of `scheme` (n18 or n16); `message` is left out when empty.
+    function signer(string memory scheme, string memory command, bytes32 secret, bytes memory message)
+        internal
+        returns (bytes memory)
+    {
+        string[] memory args = new string[](message.length == 0 ? 5 : 6);
+        (args[0], args[1], args[2], args[3], args[4]) = (SIGNER, "--scheme", scheme, command, vm.toString(secret));
+        if (message.length != 0) args[5] = vm.toString(message);
+        return vm.ffi(args);
     }
 
     function packContractSignatures(address[] memory owners, bytes[] memory sigs) internal pure returns (bytes memory head) {
@@ -218,6 +303,14 @@ abstract contract Base is Test {
         safe = Safu(payable(createProxy(address(singleton), owners, threshold, address(migration), setupData)));
     }
 
+    /// A new Safu 2.0.5 owned by the 2.0.5 owners of `keys`, set up through its own migration, as the 2.0.5 SDK did.
+    function createSafe205(uint256[] memory keys, uint256 threshold) internal returns (address) {
+        address[] memory owners = new address[](keys.length);
+        for (uint256 i = 0; i < keys.length; ++i) owners[i] = ownerOf205(keys[i]);
+        bytes memory setupData = abi.encodeCall(SafuMigration205.deployOwners, (publicKeys205(keys)));
+        return createProxy(SAFU_205, owners, threshold, MIGRATION_205, setupData);
+    }
+
     function createProxy(address impl, address[] memory owners, uint256 threshold, address to, bytes memory data)
         internal
         returns (address safe)
@@ -246,6 +339,13 @@ abstract contract Base is Test {
         returns (bool)
     {
         return execute(safe, to, value, data, op, pqSignatures(keys, txHash(safe, to, value, data, op)));
+    }
+
+    function executePQ205(address safe, uint256[] memory keys, address to, uint256 value, bytes memory data, Enum.Operation op)
+        internal
+        returns (bool)
+    {
+        return execute(safe, to, value, data, op, pqSignatures205(keys, txHash(safe, to, value, data, op)));
     }
 
     function executeECDSA(address safe, uint256[] memory keys, address to, uint256 value, bytes memory data, Enum.Operation op)
@@ -277,7 +377,7 @@ abstract contract Base is Test {
         assertEq(singletonOf(safe), address(singleton), "singleton");
         assertOwners(safe, keys);
         assertEq(pq.getThreshold(), threshold, "threshold");
-        assertEq(pq.VERSION(), "2.0.5", "version");
+        assertEq(pq.VERSION(), "2.0.6", "version");
         assertEq(address(uint160(uint256(vm.load(safe, FALLBACK_HANDLER_STORAGE_SLOT)))), address(handler), "handler");
         if (legacyCleared) {
             (address[] memory modules, ) = pq.getModulesPaginated(address(1), 10);
@@ -297,7 +397,7 @@ abstract contract Base is Test {
         vm.cool(safe);
         vm.cool(singletonOf(safe));
         vm.cool(address(factory));
-        vm.cool(VERIFIER);
+        vm.cool(verifier);
         vm.cool(RECIPIENT);
         GasMeter meter = new GasMeter();
         uint256 balance = RECIPIENT.balance;
