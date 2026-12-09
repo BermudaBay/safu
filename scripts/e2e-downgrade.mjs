@@ -1,5 +1,5 @@
 // Back to ECDSA owners, proven on an anvil fork of Ethereum (block 26566000) or Gnosis (block 49640000), where the
-// official Safe 1.5.0 contracts and SafeMigration are deployed: deploys Safu 2.0.5 from the payloads, then a 2-of-3 Safu
+// official Safe 1.5.0 contracts and SafeMigration are deployed: deploys Safu 2.0.6 from the payloads, then a 2-of-3 Safu
 // signs one downgrade batch with two leanSPHINCS keys, ends up a standard Safe 1.5.0 (SafeL2 1.5.0 off Ethereum) owned
 // 2-of-2 by two ECDSA keys, which then move funds, while the old keys no longer can.
 // Usage: node scripts/e2e-downgrade.mjs [ethereum|gnosis]   (FORK_URL must serve that block)
