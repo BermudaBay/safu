@@ -97,7 +97,7 @@ abstract contract Base is Test {
         multiSendCallOnly = MultiSendCallOnly(MULTI_SEND_CALL_ONLY);
 
         addresses = new address[](4);
-        addresses[0] = create2(vm.getCode("LeanSphincsVerifier.sol:LeanSphincsVerifier"));
+        addresses[0] = create2(vm.getCode("src/verifier/LeanSphincsVerifier.sol:LeanSphincsVerifier"));
         factory = SafuOwnerFactory(addresses[1] = create2(bytes.concat(type(SafuOwnerFactory).creationCode, abi.encode(VERIFIER))));
         singleton = Safu(payable(addresses[2] = create2(bytes.concat(type(Safu).creationCode, abi.encode(factory)))));
         migration = SafuMigration(

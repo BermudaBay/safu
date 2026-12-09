@@ -151,7 +151,7 @@ contract MigrationTest is Base {
         address[] memory owners = new address[](1);
         owners[0] = ownerOf(0);
         bytes memory setupData = abi.encodeCall(SafuMigration.deployOwners, (publicKeys(list(0))));
-        safe = createProxy(deployCode("Safu.sol:Safu", abi.encode(factory)), owners, 1, address(migration), setupData);
+        safe = createProxy(deployCode("src/Safu.sol:Safu", abi.encode(factory)), owners, 1, address(migration), setupData);
         assertEq(Safe(payable(safe)).VERSION(), "2.0.5");
         signatures = pqSignatures(list(0), txHash(safe, address(migration), 0, data, DELEGATECALL));
         vm.expectRevert(bytes("Unsupported Safe version"));
