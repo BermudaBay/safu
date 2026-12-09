@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.97.1"
 license = "MIT"
-description = "leanSPHINCS keys, signatures and verification over byte slices: wasm bindings and a CLI"
+description = "leanSPHINCS keys, signatures and verification over byte slices, in two parameter sets: wasm bindings and a CLI"
 publish = false
 
 [lib]
@@ -16,6 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 lean_sphincs = { path = "../vendor/leanvm/lean_sphincs" }
+lean_sphincs_n16 = { package = "lean_sphincs_b813e67", path = "../vendor/leanvm-b813e67/lean_sphincs" }
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

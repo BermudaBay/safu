@@ -123,8 +123,8 @@ abstract contract Base is Test {
     }
 
     function publicKey(uint256 key) internal returns (bytes32) {
-        string[] memory args = new string[](3);
-        (args[0], args[1], args[2]) = (SIGNER, "keygen", vm.toString(seed(key)));
+        string[] memory args = new string[](5);
+        (args[0], args[1], args[2], args[3], args[4]) = (SIGNER, "--scheme", "n16", "keygen", vm.toString(seed(key)));
         return bytes32(vm.ffi(args));
     }
 
@@ -139,8 +139,9 @@ abstract contract Base is Test {
 
     /// The leanSPHINCS signature of `digest` by `key` (real signer, over FFI).
     function sign(uint256 key, bytes32 digest) internal returns (bytes memory) {
-        string[] memory args = new string[](4);
-        (args[0], args[1], args[2], args[3]) = (SIGNER, "sign", vm.toString(seed(key)), vm.toString(digest));
+        string[] memory args = new string[](6);
+        (args[0], args[1], args[2], args[3], args[4], args[5]) =
+            (SIGNER, "--scheme", "n16", "sign", vm.toString(seed(key)), vm.toString(digest));
         return vm.ffi(args);
     }
 
