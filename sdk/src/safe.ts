@@ -46,6 +46,8 @@ export type SafeTx = Call & {
 export type OwnerSignature = { owner: Address; signature: Hex };
 
 export const MAX_THRESHOLD = 12;
+/** Most bytes of a tx the signing policy accepts (execTxBytes). At MAX_THRESHOLD a call without data takes 121,040 of
+ *  them with n18 signatures, leaving about 10 KB for its data (about 36 KB with n16). */
 export const MAX_TX_BYTES = 128 * 1024;
 /** Most distinct call targets with data per tx (one getCode each). */
 export const MAX_TARGETS = 64;
