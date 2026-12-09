@@ -25,7 +25,7 @@ contract Safu is Safe {
      *         SafuMigration.migrate.
      */
     function VERSION() public pure virtual override returns (string memory) {
-        return "2.0.5";
+        return "2.0.6";
     }
 
     /**

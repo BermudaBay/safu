@@ -11,7 +11,8 @@ contract ForkTest is Base {
     /// as scripts/deploy.sh does, and checks all codehashes.
     function setUp() public {
         vm.skip(block.chainid != 1, "mainnet fork only");
-        assertEq(VERIFIER.code.length, 0, "verifier not yet on mainnet");
+        (address listed, ) = deployment("LeanSphincsVerifier");
+        assertEq(listed.code.length, 0, "verifier not yet on mainnet");
         string memory json = vm.readFile("deployments.json");
         address[] memory deployed = new address[](4);
         uint256 n;
@@ -32,7 +33,6 @@ contract ForkTest is Base {
         }
         assertEq(i, 11);
         assertEq(n, 4);
-        assertEq(deployed[0], VERIFIER);
         assertEq(deployAll(), deployed);
     }
 
@@ -49,8 +49,8 @@ contract ForkTest is Base {
     }
 
     function test_canonicalDeployment() public view {
-        assertEq(VERIFIER.codehash, 0x0daf3c48a4cee4aaf96af39e7ed648921187627b63f434ef512f2c478bae9508);
         assertEq(migration.FALLBACK_HANDLER(), COMPATIBILITY_FALLBACK_HANDLER);
+        assertEq(factory.VERIFIER(), verifier);
         assertEq(address(proxyFactory), SAFE_PROXY_FACTORY);
         // The SDK predicts Safu proxy addresses from this creation code (sdk/src/deployments.ts).
         assertEq(keccak256(proxyFactory.proxyCreationCode()), 0x941b3e88811b2f33b8e26783c7407d2e978404581a21c9f07abf2cad9cb87e12);

@@ -8,11 +8,14 @@ import {SafuOwner} from "./SafuOwner.sol";
  * @notice Deploys one {SafuOwner} per public key (CREATE2, salt 0) and registers only owners it deployed itself.
  */
 contract SafuOwnerFactory {
+    /// @notice The bytes of a public key, `PK.seed ‖ PK.root`.
+    uint256 public constant PUBLIC_KEY_LENGTH = 36;
+
     address public immutable VERIFIER;
 
     mapping(address => bool) public isSafuOwner;
 
-    event OwnerDeployed(address indexed owner, bytes32 publicKey);
+    event OwnerDeployed(address indexed owner, bytes publicKey);
 
     constructor(address verifier) {
         require(verifier.code.length != 0, "No verifier");
@@ -20,21 +23,27 @@ contract SafuOwnerFactory {
     }
 
     /**
-     * @notice The owner address of `publicKey`, deployed or not.
+     * @notice The owner address of `publicKey`, deployed or not. Reverts unless the key is 36 bytes.
      */
-    function ownerOf(bytes32 publicKey) public view returns (address) {
-        bytes32 initCodeHash = keccak256(abi.encodePacked(type(SafuOwner).creationCode, abi.encode(VERIFIER, publicKey)));
+    function ownerOf(bytes calldata publicKey) public view returns (address) {
+        bytes32 initCodeHash = keccak256(abi.encodePacked(type(SafuOwner).creationCode, constructorArgs(publicKey)));
         return address(uint160(uint256(keccak256(abi.encodePacked(bytes1(0xff), address(this), bytes32(0), initCodeHash)))));
     }
 
     /**
      * @notice Deploys and registers the owner of `publicKey`. Idempotent: returns the owner if it already exists.
+     *         Reverts unless the key is 36 bytes.
      */
-    function deploy(bytes32 publicKey) external returns (address owner) {
+    function deploy(bytes calldata publicKey) external returns (address owner) {
         owner = ownerOf(publicKey);
         if (isSafuOwner[owner]) return owner;
-        new SafuOwner{salt: 0}(VERIFIER, publicKey);
+        new SafuOwner{salt: 0}(VERIFIER, bytes18(publicKey[:18]), bytes18(publicKey[18:]));
         isSafuOwner[owner] = true;
         emit OwnerDeployed(owner, publicKey);
+    }
+
+    function constructorArgs(bytes calldata publicKey) private view returns (bytes memory) {
+        require(publicKey.length == PUBLIC_KEY_LENGTH, "Public key length");
+        return abi.encode(VERIFIER, bytes18(publicKey[:18]), bytes18(publicKey[18:]));
     }
 }

@@ -2,111 +2,18 @@
 pragma solidity 0.8.39;
 
 import {Test} from "forge-std/Test.sol";
-import {
-    KeyGenCase,
-    KnownAnswer,
-    LeanSphincsFixtures,
-    SignCase,
-    VerifyCase
-} from "./fixtures/leansphincs/LeanSphincsFixtures.sol";
+import {KnownAnswer, LeanSphincsFixtures, RejectCase} from "./fixtures/leansphincs/LeanSphincsFixtures.sol";
 
-/// Checks the leanSPHINCS fixtures: case names, input and output lengths, rejections, verdicts and the known answer.
+/// Checks the leanSPHINCS fixtures: the known answer's inputs and lengths, and how each reject case departs from it.
 contract LeanSphincsFixturesTest is Test, LeanSphincsFixtures {
     uint256 private constant SEED_LENGTH = 32;
-    uint256 private constant MESSAGE_LENGTH = 32;
-    uint256 private constant PUBLIC_KEY_LENGTH = 32;
-    uint256 private constant SIGNATURE_LENGTH = 7740;
-
-    function test_keyGenCases_namesAndLengths() public view {
-        string[4] memory names =
-            ["key_gen_known_answer", "key_gen_long_seed", "key_gen_short_seed", "key_gen_zero_seed"];
-        KeyGenCase[] memory cases = keyGenCases();
-        assertEq(cases.length, names.length);
-        uint256 rejected;
-        for (uint256 i; i < cases.length; ++i) {
-            KeyGenCase memory c = cases[i];
-            assertEq(c.name, names[i]);
-            assertEq(c.rejected, c.seed.length != SEED_LENGTH, c.name);
-            assertEq(c.publicKey.length, c.rejected ? 0 : PUBLIC_KEY_LENGTH, c.name);
-            if (c.rejected) ++rejected;
-        }
-        assertEq(rejected, 2);
-    }
-
-    function test_signCases_namesAndLengths() public view {
-        string[5] memory names =
-            ["sign_known_answer", "sign_short_message", "sign_short_seed", "sign_zero_message", "sign_zero_seed"];
-        SignCase[] memory cases = signCases();
-        assertEq(cases.length, names.length);
-        uint256 rejected;
-        for (uint256 i; i < cases.length; ++i) {
-            SignCase memory c = cases[i];
-            assertEq(c.name, names[i]);
-            assertEq(c.rejected, c.seed.length != SEED_LENGTH || c.message.length != MESSAGE_LENGTH, c.name);
-            assertEq(c.signature.length, c.rejected ? 0 : SIGNATURE_LENGTH, c.name);
-            if (c.rejected) ++rejected;
-        }
-        assertEq(rejected, 2);
-    }
-
-    function test_verifyCases_namesLengthsAndVerdicts() public view {
-        string[26] memory names = [
-            "verify_long_signature",
-            "verify_other_key",
-            "verify_short_message",
-            "verify_short_public_key",
-            "verify_short_signature",
-            "verify_tampered_bottom_chain_value",
-            "verify_tampered_bottom_counter",
-            "verify_tampered_bottom_sibling",
-            "verify_tampered_fors_path_node",
-            "verify_tampered_fors_secret",
-            "verify_tampered_middle_chain_value",
-            "verify_tampered_middle_counter",
-            "verify_tampered_middle_sibling",
-            "verify_tampered_randomizer",
-            "verify_tampered_top_chain_value",
-            "verify_tampered_top_counter",
-            "verify_tampered_top_last_sibling",
-            "verify_tampered_top_sibling",
-            "verify_valid_known_answer",
-            "verify_valid_zero_message",
-            "verify_valid_zero_seed",
-            "verify_wrong_message",
-            "verify_wrong_pk_seed",
-            "verify_wrong_root",
-            "verify_zeroed_fors_secret",
-            "verify_zeroed_top_last_sibling"
-        ];
-        VerifyCase[] memory cases = verifyCases();
-        assertEq(cases.length, names.length);
-        uint256 rejected;
-        uint256 verifying;
-        for (uint256 i; i < cases.length; ++i) {
-            VerifyCase memory c = cases[i];
-            assertEq(c.name, names[i]);
-            assertEq(
-                c.rejected,
-                c.publicKey.length != PUBLIC_KEY_LENGTH || c.message.length != MESSAGE_LENGTH
-                    || c.signature.length != SIGNATURE_LENGTH,
-                c.name
-            );
-            assertFalse(c.rejected && c.verifies, c.name);
-            if (c.rejected) ++rejected;
-            if (c.verifies) ++verifying;
-        }
-        assertEq(rejected, 4);
-        assertEq(verifying, 3);
-    }
-
-    function test_verifyingCases_comeFromSignAndKeyGenCases() public view {
-        KeyGenCase[] memory keyGen = keyGenCases();
-        SignCase[] memory sign = signCases();
-        VerifyCase[] memory verify = verifyCases();
-        for (uint256 i; i < verify.length; ++i) {
-            if (verify[i].verifies) assertTrue(isSigned(verify[i], sign, keyGen), verify[i].name);
-        }
-    }
+    uint256 private constant MESSAGE_LENGTH = 36;
+    uint256 private constant PUBLIC_KEY_LENGTH = 36;
+    uint256 private constant SIGNATURE_LENGTH = 9930;
+    uint256 private constant N = 18;
+    uint256 private constant COUNTER_LENGTH = 4;
+    uint256 private constant CHAINS = 72;
+    uint256 private constant FORS_END = 5562;
 
     function test_knownAnswer_inputsAndLengths() public view {
         KnownAnswer memory answer = knownAnswer();
@@ -114,46 +21,107 @@ contract LeanSphincsFixturesTest is Test, LeanSphincsFixtures {
         assertEq(answer.message.length, MESSAGE_LENGTH);
         for (uint256 i; i < SEED_LENGTH; ++i) {
             assertEq(uint8(answer.seed[i]), uint8(37 * i + 11));
+        }
+        for (uint256 i; i < MESSAGE_LENGTH; ++i) {
             assertEq(uint8(answer.message[i]), uint8(7 * i + 3));
         }
         assertEq(answer.publicKey.length, PUBLIC_KEY_LENGTH);
         assertEq(answer.signature.length, SIGNATURE_LENGTH);
     }
 
-    function test_knownAnswer_equalsTheEthLibKnownAnswerCases() public view {
-        KnownAnswer memory answer = knownAnswer();
-        KeyGenCase memory keyGen = keyGenCases()[0];
-        SignCase memory sign = signCases()[0];
-        VerifyCase memory verify = verifyCases()[18];
-        assertEq(keyGen.name, "key_gen_known_answer");
-        assertEq(keyGen.seed, answer.seed);
-        assertEq(keyGen.publicKey, answer.publicKey);
-        assertEq(sign.name, "sign_known_answer");
-        assertEq(sign.seed, answer.seed);
-        assertEq(sign.message, answer.message);
-        assertEq(sign.signature, answer.signature);
-        assertEq(verify.name, "verify_valid_known_answer");
-        assertEq(verify.publicKey, answer.publicKey);
-        assertEq(verify.message, answer.message);
-        assertEq(verify.signature, answer.signature);
-        assertTrue(verify.verifies);
+    function test_rejectCases_namesAndLengths() public view {
+        string[21] memory names = [
+            "pk_seed",
+            "pk_root",
+            "message",
+            "randomizer",
+            "first_fors_secret",
+            "last_fors_path_node",
+            "counter_0",
+            "last_chain_value_0",
+            "last_path_node_0",
+            "counter_1",
+            "last_chain_value_1",
+            "last_path_node_1",
+            "counter_2",
+            "last_chain_value_2",
+            "last_path_node_2",
+            "digit_sum_141_0",
+            "digit_sum_143_0",
+            "digit_sum_141_1",
+            "digit_sum_143_1",
+            "digit_sum_141_2",
+            "digit_sum_143_2"
+        ];
+        RejectCase[] memory cases = rejectCases();
+        assertEq(cases.length, names.length);
+        for (uint256 i; i < cases.length; ++i) {
+            RejectCase memory c = cases[i];
+            assertEq(c.name, names[i]);
+            assertEq(c.publicKey.length, PUBLIC_KEY_LENGTH, c.name);
+            assertEq(c.message.length, MESSAGE_LENGTH, c.name);
+            assertEq(c.signature.length, SIGNATURE_LENGTH, c.name);
+        }
     }
 
-    function isSigned(VerifyCase memory verify, SignCase[] memory sign, KeyGenCase[] memory keyGen)
-        private
-        pure
-        returns (bool)
-    {
-        for (uint256 i; i < sign.length; ++i) {
-            if (keccak256(sign[i].message) != keccak256(verify.message)) continue;
-            if (keccak256(sign[i].signature) != keccak256(verify.signature)) continue;
-            for (uint256 j; j < keyGen.length; ++j) {
-                if (
-                    keccak256(keyGen[j].seed) == keccak256(sign[i].seed)
-                        && keccak256(keyGen[j].publicKey) == keccak256(verify.publicKey)
-                ) return true;
-            }
+    /// Every case but digit_sum is the known answer with one bit flipped, at the byte its name gives.
+    function test_rejectCases_flipOneBitOfTheKnownAnswer() public view {
+        uint256[15] memory flippedAt = [
+            uint256(0),
+            N,
+            PUBLIC_KEY_LENGTH,
+            PUBLIC_KEY_LENGTH + MESSAGE_LENGTH,
+            PUBLIC_KEY_LENGTH + MESSAGE_LENGTH + N,
+            PUBLIC_KEY_LENGTH + MESSAGE_LENGTH + FORS_END - 1,
+            signatureByte(5562 + COUNTER_LENGTH - 1),
+            signatureByte(5562 + COUNTER_LENGTH + CHAINS * N - 1),
+            signatureByte(7006 - 1),
+            signatureByte(7006 + COUNTER_LENGTH - 1),
+            signatureByte(7006 + COUNTER_LENGTH + CHAINS * N - 1),
+            signatureByte(8450 - 1),
+            signatureByte(8450 + COUNTER_LENGTH - 1),
+            signatureByte(8450 + COUNTER_LENGTH + CHAINS * N - 1),
+            signatureByte(SIGNATURE_LENGTH - 1)
+        ];
+        bytes memory known = joined(knownAnswer());
+        RejectCase[] memory cases = rejectCases();
+        for (uint256 i; i < flippedAt.length; ++i) {
+            bytes memory flipped = bytes.concat(known);
+            flipped[flippedAt[i]] ^= 0x01;
+            assertEq(joined(cases[i]), flipped, cases[i].name);
         }
-        return false;
+    }
+
+    /// A digit_sum case changes only one layer's counter and chain values.
+    function test_rejectCases_digitSumChangesOneLayersCounterAndChains() public view {
+        KnownAnswer memory answer = knownAnswer();
+        RejectCase[] memory cases = rejectCases();
+        uint256[3] memory starts = [uint256(5562), 7006, 8450];
+        for (uint256 i = 15; i < cases.length; ++i) {
+            RejectCase memory c = cases[i];
+            assertEq(c.publicKey, answer.publicKey, c.name);
+            assertEq(c.message, answer.message, c.name);
+            uint256 start = starts[(i - 15) / 2];
+            uint256 end = start + COUNTER_LENGTH + CHAINS * N;
+            bool changed;
+            for (uint256 j; j < SIGNATURE_LENGTH; ++j) {
+                if (c.signature[j] == answer.signature[j]) continue;
+                assertTrue(j >= start && j < end, c.name);
+                changed = true;
+            }
+            assertTrue(changed, c.name);
+        }
+    }
+
+    function signatureByte(uint256 offset) private pure returns (uint256) {
+        return PUBLIC_KEY_LENGTH + MESSAGE_LENGTH + offset;
+    }
+
+    function joined(KnownAnswer memory answer) private pure returns (bytes memory) {
+        return bytes.concat(answer.publicKey, answer.message, answer.signature);
+    }
+
+    function joined(RejectCase memory c) private pure returns (bytes memory) {
+        return bytes.concat(c.publicKey, c.message, c.signature);
     }
 }
