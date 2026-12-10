@@ -2,6 +2,7 @@ import { hashTypedData, type Hex, type PublicClient } from 'viem';
 import { verifierAbi } from './abi.ts';
 import { ownerAddress } from './create.ts';
 import { deployments } from './deployments.ts';
+import { verifierArgs } from './lean-sphincs.ts';
 import { ownerDigest } from './safe.ts';
 
 /** Proof of key possession: EIP-712 KeyProof(bytes publicKey) of a 36-byte n18 key, not bound to a chain. */
@@ -23,7 +24,7 @@ export function keyProofDigest(publicKey: Hex): Hex {
 export async function verifyKeyProof(client: PublicClient, publicKey: Hex, signature: Hex): Promise<boolean> {
   try {
     return await client.readContract({
-      address: deployments.LeanSphincsVerifier, abi: verifierAbi, functionName: 'verify', args: [publicKey, keyProofDigest(publicKey), signature],
+      address: deployments.LeanSphincsVerifier, abi: verifierAbi, functionName: 'verify', args: verifierArgs(publicKey, keyProofDigest(publicKey), signature),
     });
   } catch {
     return false;

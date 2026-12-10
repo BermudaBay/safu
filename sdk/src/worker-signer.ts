@@ -56,7 +56,7 @@ export class WorkerSigner {
     });
   }
 
-  /** The signature by the key of `scheme`: 9,930 bytes of a 36-byte message (n18), 7,740 bytes of a 32-byte one (n16). */
+  /** The signature by the key of `scheme`: 5,646 bytes of a 36-byte message (n18), 7,740 bytes of a 32-byte one (n16). */
   sign(message: Hex, scheme: Scheme): Promise<Hex> {
     return this.#call('sign', [message, scheme]) as Promise<Hex>;
   }

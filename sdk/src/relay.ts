@@ -99,10 +99,10 @@ export function hasRelayFees(safe: Address, tx: Call, relay: RelayInfo, atLeast 
 }
 
 /** Relayer gas model: verification per signer by scheme (an n16 signer adds 96.6K-97.5K up to threshold 3 on the mainnet
- *  fork; an n18 signer adds 90.8K-142.0K up to threshold 4 in the forge suite), execTransaction overhead, the refund
+ *  fork; an n18 signer adds 116.5K-121.7K up to threshold 12 in the forge suite), execTransaction overhead, the refund
  *  transfer, and what the Safe's own call adds on top of safeTxGas (cold access, value, new account, memory). */
 export const RELAY_GAS = {
-  pqVerify: { n18: 145_000n, n16: 110_000n }, ecdsaVerify: 10_000n, execOverhead: 60_000n, refund: 15_000n, callOverhead: 40_000n, cushion: 10_000n,
+  pqVerify: { n18: 125_000n, n16: 110_000n }, ecdsaVerify: 10_000n, execOverhead: 60_000n, refund: 15_000n, callOverhead: 40_000n, cushion: 10_000n,
 } as const satisfies { pqVerify: Record<Scheme, bigint> } & Record<string, unknown>;
 
 /** EIP-7623 calldata gas: standard (4 per zero byte, 16 per other) and floor (10 per token). */

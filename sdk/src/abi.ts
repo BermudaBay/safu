@@ -61,8 +61,9 @@ export const ownerFactoryAbiN16 = parseAbi([
   'event OwnerDeployed(address indexed owner, bytes32 publicKey)',
 ]);
 
+/** Safu 2.0.6's LeanSphincsVerifier, ethereum/lean-sphincs' LeanSphincs: its arguments come from verifierArgs. */
 export const verifierAbi = parseAbi([
-  'function verify(bytes publicKey, bytes message, bytes sig) pure returns (bool)',
+  'function verify(bytes32 P, bytes32 root, bytes32 m0, bytes32 m1, bytes sig) pure returns (bool)',
 ]);
 
 export const migrationAbi = parseAbi([
