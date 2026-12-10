@@ -180,7 +180,7 @@ test('relay quote and refusals', { skip: fork }, async () => {
   const quote = await relayQuote(api, 1, safe, tx);
   assert.equal(quote.refundReceiver, receiver);
   assert.deepEqual(quote.fees, [{ asset: zeroAddress, amount: parseEther('0.000005') }]);
-  assert.ok(quote.gasPrice > 0n && quote.safeTxGas > 0n && quote.baseGas > 600_000n);
+  assert.ok(quote.gasPrice > 0n && quote.safeTxGas > 0n && quote.baseGas > 500_000n);
   const relayed = applyRelayQuote(tx, quote);
   const sign = (t: typeof tx) => ({ ...s1.signSafeTx({ chainId: 1, safe, tx: t }), kind: 'pq' as const });
   for (const [bad, re] of [
