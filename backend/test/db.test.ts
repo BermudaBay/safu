@@ -5,17 +5,18 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import type { Address, Hex } from 'viem';
-import { deployments } from '@safu/sdk';
+import { deployments, earlierDeployments } from '@safu/sdk';
 import { openDb } from '../src/db.ts';
 
-const OLD_VERIFIER: Address = '0x9999999999999999999999999999999999999999';
+/** Safu 2.0.5's verifier, under which its backend stored n16 KeyProofs. */
+const OLD_VERIFIER: Address = earlierDeployments.find((d) => d.version === '2.0.5')!.verifier;
 const SAFE: Address = '0x5afe5afe5afe5afe5afe5afe5afe5afe5afe5afe';
 const SIGNER_A: Address = '0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
 const SIGNER_B: Address = '0xb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0';
 const oldKey: Hex = `0x${'aa'.repeat(32)}`;
 const oldProof: Hex = `0x${'a1'.repeat(7740)}`;
-const newKey: Hex = `0x${'bb'.repeat(32)}`;
-const newProof: Hex = `0x${'b1'.repeat(7740)}`;
+const newKey: Hex = `0x${'bb'.repeat(36)}`;
+const newProof: Hex = `0x${'b1'.repeat(5646)}`;
 
 const dbPath = () => join(mkdtempSync(join(tmpdir(), 'safu-db-')), 'safu.sqlite');
 

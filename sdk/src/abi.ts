@@ -30,11 +30,30 @@ export const proxyFactoryAbi = parseAbi([
 
 export const safuOwnerAbi = parseAbi([
   'function VERIFIER() view returns (address)',
+  'function PK_SEED() view returns (bytes18)',
+  'function PK_ROOT() view returns (bytes18)',
+  'function publicKey() view returns (bytes)',
+  'function isValidSignature(bytes32 hash, bytes signature) view returns (bytes4)',
+]);
+
+/** The owners of Safu 2.0.5 (n16 keys). */
+export const safuOwnerAbiN16 = parseAbi([
+  'function VERIFIER() view returns (address)',
   'function PUBLIC_KEY() view returns (bytes32)',
   'function isValidSignature(bytes32 hash, bytes signature) view returns (bytes4)',
 ]);
 
 export const ownerFactoryAbi = parseAbi([
+  'function VERIFIER() view returns (address)',
+  'function PUBLIC_KEY_LENGTH() view returns (uint256)',
+  'function deploy(bytes publicKey) returns (address)',
+  'function ownerOf(bytes publicKey) view returns (address)',
+  'function isSafuOwner(address owner) view returns (bool)',
+  'event OwnerDeployed(address indexed owner, bytes publicKey)',
+]);
+
+/** The owner factory of Safu 2.0.5 (n16 keys). */
+export const ownerFactoryAbiN16 = parseAbi([
   'function VERIFIER() view returns (address)',
   'function deploy(bytes32 publicKey) returns (address)',
   'function ownerOf(bytes32 publicKey) view returns (address)',
@@ -42,13 +61,14 @@ export const ownerFactoryAbi = parseAbi([
   'event OwnerDeployed(address indexed owner, bytes32 publicKey)',
 ]);
 
+/** Safu 2.0.6's LeanSphincsVerifier, ethereum/lean-sphincs' LeanSphincs: its arguments come from verifierArgs. */
 export const verifierAbi = parseAbi([
-  'function verify(bytes32 publicKey, bytes32 message, bytes sig) pure returns (bool)',
+  'function verify(bytes32 P, bytes32 root, bytes32 m0, bytes32 m1, bytes sig) pure returns (bool)',
 ]);
 
 export const migrationAbi = parseAbi([
-  'function migrate(bytes32[] publicKeys, uint256 threshold)',
-  'function deployOwners(bytes32[] publicKeys)',
+  'function migrate(bytes[] publicKeys, uint256 threshold)',
+  'function deployOwners(bytes[] publicKeys)',
 ]);
 
 export const multiSendAbi = parseAbi(['function multiSend(bytes transactions) payable']);

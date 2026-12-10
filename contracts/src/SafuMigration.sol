@@ -24,7 +24,7 @@ interface IMigratingSafe {
 
 /**
  * @title SafuMigration
- * @notice DELEGATECALL-only. `migrate` switches a Safe 1.3.0 / 1.4.1 / 1.5.0 or Safu 2.0.0 to 2.0.4 proxy (L1 or L2
+ * @notice DELEGATECALL-only. `migrate` switches a Safe 1.3.0 / 1.4.1 / 1.5.0 or Safu 2.0.0 to 2.0.5 proxy (L1 or L2
  *         singleton) in place to Safu, or edits the owners of a Safu. `deployOwners` is the `setup` hook of new Safu Safes.
  * @dev Only for the standard proxy that keeps the singleton in slot 0. Owner, module and handler changes are self-calls
  *      (`msg.sender == address(this)`), so they run the current singleton's checks and emit its events.
@@ -57,9 +57,9 @@ contract SafuMigration is SafeStorage {
     /**
      * @notice Makes the owners of `publicKeys` the only owners, sets `threshold` and sets the fallback handler. On a
      *         non-PQ Safe it also disables all modules, clears the guards and switches the singleton to Safu.
-     * @param publicKeys The owners' public keys, in the order `getOwners()` lists the added owners.
+     * @param publicKeys The owners' 36-byte public keys, in the order `getOwners()` lists the added owners.
      */
-    function migrate(bytes32[] calldata publicKeys, uint256 threshold) external onlyDelegateCall {
+    function migrate(bytes[] calldata publicKeys, uint256 threshold) external onlyDelegateCall {
         IMigratingSafe safe = IMigratingSafe(address(this));
         bool isPQ = singleton == SAFU;
         if (!isPQ) {
@@ -67,7 +67,7 @@ contract SafuMigration is SafeStorage {
             require(
                 version == keccak256("1.3.0") || version == keccak256("1.4.1") || version == keccak256("1.5.0")
                     || version == keccak256("2.0.0") || version == keccak256("2.0.1") || version == keccak256("2.0.2")
-                    || version == keccak256("2.0.3") || version == keccak256("2.0.4"),
+                    || version == keccak256("2.0.3") || version == keccak256("2.0.4") || version == keccak256("2.0.5"),
                 "Unsupported Safe version"
             );
         }
@@ -109,7 +109,7 @@ contract SafuMigration is SafeStorage {
     /**
      * @notice Deploys the owners of `publicKeys`, which must be exactly this Safe's owners, in order.
      */
-    function deployOwners(bytes32[] calldata publicKeys) external onlyDelegateCall {
+    function deployOwners(bytes[] calldata publicKeys) external onlyDelegateCall {
         address owner = owners[SENTINEL];
         for (uint256 i = 0; i < publicKeys.length; ++i) {
             require(SafuOwnerFactory(FACTORY).deploy(publicKeys[i]) == owner, "Key is not the next owner");

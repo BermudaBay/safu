@@ -1,0 +1,7 @@
+safu backend
+Copyright 2026 Hyperpool AG. Licensed under the Business Source License 1.1 (LICENSE).
+
+Parts under other licenses:
+- test/fixtures/safu-2.0.5.json embeds Safu 2.0.5's compiled Safu and SafuOwnerFactory, LGPL-3.0-only
+  (contracts/LICENSE, contracts/COPYING), and its LeanSphincsVerifier, MIT
+  (contracts/test/legacy/v2.0.5/verifier/LICENSE).

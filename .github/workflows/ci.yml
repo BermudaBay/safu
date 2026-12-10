@@ -31,10 +31,17 @@ jobs:
         run: npm ci && node scripts/build-payloads.mjs && git diff --exit-code contracts/deployments.json sdk/src
       - working-directory: contracts
         run: forge test
+      - name: The verifier and tests copied from ethereum/lean-sphincs are as pinned
+        working-directory: contracts/lean-sphincs
+        run: shasum -a 256 -c SHA256SUMS
+      - name: ethereum/lean-sphincs' own tests of the verifier
+        working-directory: contracts
+        run: FOUNDRY_PROFILE=lean-sphincs forge test
+      # Block 26590000: after the Safu 2.0.5 deployment (block 26582365), so Upgrade.t.sol upgrades a Safe on it.
       - name: Mainnet-fork suite
         if: env.FORK_URL != ''
         working-directory: contracts
-        run: forge test --match-path 'test/fork/*' --fork-url "$FORK_URL" --fork-block-number 26566000
+        run: forge test --match-path 'test/fork/*' --fork-url "$FORK_URL" --fork-block-number 26590000
 
   js:
     runs-on: ubuntu-24.04

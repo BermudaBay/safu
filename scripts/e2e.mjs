@@ -1,23 +1,27 @@
 // End-to-end proof on an anvil fork of Ethereum (block 26566000) or Gnosis (block 49640000): starts anvil (:8603,
-// FORK_URL must serve that block) and the backend (:8788, relayer on with anvil account #1), deploys Safu 2.0.5 from the
-// payloads, then runs the flows through @safu/sdk and the backend HTTP API. On both chains: KeyProofs, a 2-of-3 Safu,
-// proposals, PQ-signed transfers, key rotation and a relayed transfer; on Ethereum also batches through WETH, relayed USDC
-// transfers, approvals and failing calls, and the migration of a Safe 1.4.1 with ECDSA owners. A random anvil-funded EOA
-// stands in for the user's wallet: it sends and pays, with no authority over any Safu.
+// FORK_URL must serve that block) and the backend (:8788, relayer on with anvil account #1), deploys Safu 2.0.6 from the
+// payloads and Safu 2.0.5 from its recorded payloads (contracts/test/fixtures), then runs the flows through @safu/sdk and
+// the backend HTTP API. On both chains: KeyProofs, a 2-of-3 Safu, proposals, PQ-signed transfers, key rotation, a relayed
+// transfer, and the upgrade of Safu 2.0.5 Safes to 2.0.6 with their owners' n18 keys; on Ethereum also batches through
+// WETH, relayed USDC transfers, approvals and failing calls, and the migration of a Safe 1.4.1 with ECDSA owners. A random
+// anvil-funded EOA stands in for the user's wallet: it sends and pays, with no authority over any Safu.
 // Usage: node scripts/e2e.mjs [ethereum|gnosis]
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import {
-  createTestClient, createWalletClient, encodeAbiParameters, encodeFunctionData, http, keccak256, parseAbi, parseEther, parseEventLogs, toHex, zeroAddress,
+  createTestClient, createWalletClient, encodeAbiParameters, encodeFunctionData, getAddress, http, keccak256, parseAbi, parseEther, parseEventLogs, toHex,
+  zeroAddress,
 } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import {
-  apiClient, applyRelayQuote, batch, buildCreateSafe, buildMigrationTx, chainFor, checkSigningPolicy, contractCall, deploymentStatus, editOwners,
-  encodeExecTransaction, erc20Abi, erc20Transfer, ethTransfer, getSafe, init, LocalSigner, maxGasRefund, packEcdsaSignatures, packPqSignatures,
-  PolicyError, prepareExecution, proxyFactoryAbi, publicClient, randomSeed, registrationTypedData, relayQuote, safeAbi, safeTxFromJson, safeTxToJson,
-  safeTxTypedData, safuVersion, toSafeTx,
+  apiClient, applyRelayQuote, batch, buildCreateSafe, buildMigrationTx, chainFor, checkSigningPolicy, contractCall, deploymentStatus, deployments,
+  earlierDeployments, editOwners, encodeExecTransaction, erc20Abi, erc20Transfer, ethTransfer, getSafe, init, LocalSigner, maxGasRefund, migrationAbi,
+  ownerAddress, ownerFactoryAbi, ownerFactoryAbiN16, packEcdsaSignatures, packPqSignatures, PolicyError, prepareExecution, proxyFactoryAbi, publicClient,
+  randomSeed, registrationTypedData, relayQuote, safeAbi, safeTxFromJson, safeTxToJson, safeTxTypedData, safuVersion, toSafeTx, verifyRegistration,
 } from '@safu/sdk';
 import { payloads } from '@safu/sdk/payloads';
+import { attestedKeys, upgradeOwners } from '../frontend/src/lib/registrations.ts';
 
 const CHAINS = {
   ethereum: { chainId: 1, forkUrl: 'https://mainnet.gateway.tenderly.co', forkBlock: '26566000' },
@@ -41,6 +45,11 @@ const USDC_BALANCES_SLOT = 9n;
 const RELAYER_KEY = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d';
 const RELAY_FEE_BPS = 5n;
 const RELAY_MIN_FEE = 6_300_000_000_000n;
+// Safu 2.0.5: its addresses, its recorded deployment payloads, and its migration, whose owners hold 32-byte (n16) keys.
+const SAFU_205 = earlierDeployments.find((d) => d.version === '2.0.5');
+const PAYLOADS_205 = JSON.parse(readFileSync(new URL('../contracts/test/fixtures/deployments-2.0.5.json', import.meta.url), 'utf8')).filter((p) => !p.official);
+const MIGRATION_205_ABI = parseAbi(['function deployOwners(bytes32[] publicKeys)']);
+const ACCEPT_ALL_GUARD_INITCODE = '0x69600160005260206000f3600052600a6016f3';
 const safeEvents = parseAbi(['event ExecutionSuccess(bytes32 indexed txHash, uint256 payment)', 'event ExecutionFailure(bytes32 indexed txHash, uint256 payment)']);
 
 const children = [];
@@ -104,7 +113,8 @@ async function main() {
     await until(`${label} indexed`, async () => (await api.tx(CHAIN_ID, safeTxHash)).executionTxHash === receipt.transactionHash);
     return { tx, safeTxHash };
   }
-  const pq = (signer, safe) => async (tx) => ({ ...signer.signSafeTx({ chainId: CHAIN_ID, safe, tx }), kind: 'pq' });
+  /** `owner`: the signer's owner in the Safe, by default its n18 key's (its n16 key's Safu 2.0.5 owner signs with that key). */
+  const pq = (signer, safe, owner) => async (tx) => ({ ...signer.signSafeTx({ chainId: CHAIN_ID, safe, tx, owner }), kind: 'pq' });
   const ecdsa = (account, safe) => async (tx) =>
     ({ owner: account.address, signature: await account.signTypedData(safeTxTypedData({ chainId: CHAIN_ID, safe, tx })), kind: 'ecdsa' });
 
@@ -118,6 +128,13 @@ async function main() {
   }
   assert.ok((await deploymentStatus(client)).deployed);
   log(`deployed the 4 Safu ${safuVersion} contracts on the official Safe v1.5.0 ones; codehashes match`);
+  assert.deepEqual(PAYLOADS_205.map((p) => p.address), [SAFU_205.verifier, SAFU_205.factory, SAFU_205.singleton, SAFU_205.migration]);
+  for (const p of PAYLOADS_205) {
+    const code = await client.getCode({ address: p.address });
+    if (!code || code === '0x') await send('deploy Safu 2.0.5 (4 contracts)', { to: p.to, data: p.data });
+    assert.equal(keccak256(await client.getCode({ address: p.address })), p.codehash, p.name);
+  }
+  log('Safu 2.0.5 on chain from its recorded payloads; codehashes match');
   await init();
 
   // 2. Three PQ keys with KeyProofs.
@@ -281,13 +298,13 @@ async function main() {
     log(`relayed approve: receiver got refund ${r3.refund} + min fee ${RELAY_MIN_FEE} wei`);
 
     const carolUsdc = await usdcBalance(carol);
-    // The inner call now fails: the relayer re-measures its cost and refuses; the wallet executes it (nonce used, no markup).
+    // The inner call now fails: the relayer re-simulates it and refuses; the wallet executes it (nonce used, no markup).
     const failingTx = toSafeTx(erc20Transfer(USDC, carol, 1_000_000n), await nonceOf(safe));
     const relayedFailing = applyRelayQuote(failingTx, await relayQuote(api, CHAIN_ID, safe, failingTx));
     const fq = await api.proposeTx(CHAIN_ID, safe, relayedFailing, await pq(s1, safe)(relayedFailing));
     const signed = await api.addSignature(CHAIN_ID, fq.safeTxHash, await pq(s2, safe)(relayedFailing));
     await setUsdc(safe, 0n);
-    await assert.rejects(api.relay(CHAIN_ID, fq.safeTxHash), (e) => e.status === 409 && /baseGas below the relayer cost/.test(e.message));
+    await assert.rejects(api.relay(CHAIN_ID, fq.safeTxHash), (e) => e.status === 409 && /the call now fails/.test(e.message));
     const [eth4, usdc4] = [await client.getBalance({ address: receiver }), await usdcBalance(receiver)];
     const exec4 = await prepareExecution(client, { safe, tx: relayedFailing, signatures: packPqSignatures(signed.signatures), from: eoa.address });
     const receipt4 = await send('', exec4);
@@ -307,11 +324,151 @@ async function main() {
   await assert.rejects(api.proposeTx(CHAIN_ID, safe, zeroReceiver, await pq(s1, safe)(zeroReceiver)), /refundReceiver/);
   log('refundReceiver 0 refused by the SDK policy and the backend');
 
+  // 9. Safu 2.0.5 Safes upgrade to 2.0.6: their n16 owners register and sign, and the same seeds' n18 keys take over.
+  await upgradeFlows();
+
   console.log('\ngas used (receipts):');
   for (const [k, v] of Object.entries(gas)) console.log(`  ${k.padEnd(56)} ${v.toLocaleString('en-US')}`);
   console.log('\nrelayed (wei): safeTxGas / baseGas / gasPrice ceiling, refund paid, relayer cost');
   for (const [k, { quote, refund, cost }] of Object.entries(fees)) {
     console.log(`  ${k.padEnd(20)} ${quote.safeTxGas} / ${quote.baseGas} / ${quote.gasPrice}, refund ${refund}, cost ${cost} (+${((Number(refund - cost) / Number(cost)) * 100).toFixed(1)}%)`);
+  }
+
+  async function upgradeFlows() {
+    assert.equal(await client.readContract({ address: SAFU_205.singleton, abi: safeAbi, functionName: 'VERSION' }), '2.0.5');
+    assert.equal(await client.readContract({ address: SAFU_205.factory, abi: ownerFactoryAbiN16, functionName: 'VERIFIER' }), SAFU_205.verifier);
+    const [a, b, c] = [new LocalSigner(randomSeed()), new LocalSigner(randomSeed()), new LocalSigner(randomSeed())];
+    const n16Owner = (s) => ownerAddress(s.legacyPublicKey, SAFU_205.factory);
+    const keysOf = (s) => ({ publicKey: s.publicKey, legacyPublicKey: s.legacyPublicKey });
+    for (const s of [a, b, c]) assert.deepEqual(await api.putKey(s.publicKey, s.keyProof()), { proven: true });
+
+    /** A 2-of-3 Safu 2.0.5 of a, b and c's n16 keys, created as the 2.0.5 app did: its setup deploys the owners through Safu 2.0.5's migration. */
+    const createSafu205 = async () => {
+      const initializer = encodeFunctionData({
+        abi: safeAbi, functionName: 'setup',
+        args: [
+          [a, b, c].map(n16Owner), 2n, SAFU_205.migration,
+          encodeFunctionData({ abi: MIGRATION_205_ABI, functionName: 'deployOwners', args: [[a, b, c].map((s) => s.legacyPublicKey)] }),
+          deployments.CompatibilityFallbackHandler, zeroAddress, 0n, zeroAddress,
+        ],
+      });
+      const args = [SAFU_205.singleton, initializer, BigInt(Date.now())];
+      const { result: safe } = await client.simulateContract({
+        account: eoa.address, address: deployments.SafeProxyFactory, abi: proxyFactoryAbi, functionName: 'createProxyWithNonce', args,
+      });
+      const data = encodeFunctionData({ abi: proxyFactoryAbi, functionName: 'createProxyWithNonce', args });
+      await send('create Safu 2.0.5 (3 n16 owners)', { to: deployments.SafeProxyFactory, data });
+      await send('', { to: safe, value: parseEther('1') });
+      await api.putSafe(CHAIN_ID, safe);
+      const info = await getSafe(client, safe);
+      assert.deepEqual([info.version, info.singleton, info.isPQ, info.outdated, info.rekey, info.threshold], ['2.0.5', SAFU_205.singleton, true, true, true, 2]);
+      assert.deepEqual(info.owners, [a, b, c].map((s) => ({ address: n16Owner(s), publicKey: s.legacyPublicKey })));
+      for (const s of [a, b, c]) assert.ok((await api.safes(CHAIN_ID, n16Owner(s))).includes(safe), 'listed under its n16 owners');
+      return safe;
+    };
+    const register = async (safe, s) => {
+      const reg = s.signRegistration({ chainId: CHAIN_ID, safe, owner: n16Owner(s) });
+      assert.equal(reg.publicKey, s.publicKey);
+      assert.deepEqual(await api.putRegistration(CHAIN_ID, reg), reg);
+    };
+    const registrations = async (info) => {
+      const regs = await api.registrations(CHAIN_ID, info.address);
+      const owners = info.owners.map((o) => o.address);
+      for (const reg of regs) assert.ok(await verifyRegistration({ chainId: CHAIN_ID, safe: info.address, owners, reg, client }), `registration by ${reg.signer}`);
+      return regs;
+    };
+    const unattested = (info, regs, signer, keys) => {
+      const attested = attestedKeys(info, regs, keysOf(signer));
+      return keys.filter((k) => !attested.has(k.toLowerCase()));
+    };
+    const assertUpgraded = async (safe, signers) => {
+      const info = await getSafe(client, safe);
+      assert.deepEqual(
+        [info.version, info.singleton, info.isPQ, info.outdated, info.rekey, info.threshold], [safuVersion, deployments.Safu, true, false, false, 2],
+      );
+      assert.deepEqual(info.owners, signers.map((s) => ({ address: s.owner, publicKey: s.publicKey })));
+      assert.deepEqual([info.modules, info.guards, info.moduleGuards], [[], [], []]);
+    };
+    const newKeys = [a, b, c].map((s) => s.publicKey);
+    const payee = random();
+
+    const relayedSafe = await createSafu205();
+    for (const s of [a, b, c]) await register(relayedSafe, s);
+    const before = await getSafe(client, relayedSafe);
+    const regs = await registrations(before);
+    assert.deepEqual(regs.map((r) => [r.signer, r.publicKey]).sort(), [a, b, c].map((s) => [n16Owner(s), s.publicKey]).sort());
+    assert.deepEqual(upgradeOwners(before, regs, keysOf(a)).map((o) => o.status), ['you', 'registered', 'registered']);
+    log(`Safu 2.0.5 ${relayedSafe}: 3 n16 owners, threshold 2; each owner registered its n18 key through its 2.0.5 SafuOwner (ERC-1271)`);
+
+    // An n16 key cannot own Safu 2.0.6: the SDK will not build such a migrate, so it is encoded by hand.
+    const smuggledKeys = [a.publicKey, b.publicKey, c.legacyPublicKey];
+    assert.throws(() => editOwners(smuggledKeys, 2), /bad public key/);
+    const smuggledCall = { to: deployments.SafuMigration, value: 0n, data: encodeFunctionData({ abi: migrationAbi, functionName: 'migrate', args: [smuggledKeys, 2n] }), operation: 1 };
+    const smuggled = toSafeTx(smuggledCall, await nonceOf(relayedSafe));
+    await assert.rejects(
+      checkSigningPolicy(client, relayedSafe, smuggled), (e) => e instanceof PolicyError && e.message === `bad public key ${c.legacyPublicKey}`,
+    );
+    await assert.rejects(api.relayQuote(CHAIN_ID, relayedSafe, smuggled), (e) => e.status === 400 && e.message === `bad public key ${c.legacyPublicKey}`);
+    await assert.rejects(
+      api.proposeTx(CHAIN_ID, relayedSafe, smuggled, await pq(a, relayedSafe, n16Owner(a))(smuggled)), new RegExp(`key not proven: ${c.legacyPublicKey}`),
+    );
+    assert.deepEqual(unattested(before, regs, a, [c.legacyPublicKey]), [c.legacyPublicKey]);
+    log('a migrate that installs an n16 key: refused by the signing policy, the relayer and the backend; the app flags it');
+
+    for (const s of [a, b]) assert.deepEqual(unattested(before, regs, s, newKeys), []);
+    const upgrade = toSafeTx(editOwners(newKeys, 2), await nonceOf(relayedSafe));
+    await assert.rejects(relayQuote(api, CHAIN_ID, relayedSafe, upgrade), /call too heavy to relay: execute from your wallet/);
+    for (const s of [a, b, c]) {
+      const data = encodeFunctionData({ abi: ownerFactoryAbi, functionName: 'deploy', args: [s.publicKey] });
+      await send(`deploy 3 Safu ${safuVersion} owners`, { to: deployments.SafuOwnerFactory, data });
+    }
+    log('the relayer refuses the upgrade while it deploys 3 owners; anyone may deploy them first');
+    const quote = await relayQuote(api, CHAIN_ID, relayedSafe, upgrade);
+    const relayed = applyRelayQuote(upgrade, quote);
+    await checkSigningPolicy(client, relayedSafe, relayed, terms);
+    const queued = await api.proposeTx(CHAIN_ID, relayedSafe, relayed, await pq(a, relayedSafe, n16Owner(a))(relayed));
+    await api.addSignature(CHAIN_ID, queued.safeTxHash, await pq(b, relayedSafe, n16Owner(b))(relayed));
+    const { txHash } = await api.relay(CHAIN_ID, queued.safeTxHash);
+    const receipt = await client.waitForTransactionReceipt({ hash: txHash, pollingInterval: 100 });
+    assert.equal(receipt.status, 'success');
+    const [event] = parseEventLogs({ abi: safeEvents, logs: receipt.logs.filter((l) => l.address.toLowerCase() === relayedSafe.toLowerCase()) });
+    assert.equal(event.eventName, 'ExecutionSuccess');
+    const cost = receipt.gasUsed * receipt.effectiveGasPrice;
+    assert.ok(event.args.payment >= cost, `upgrade: refund ${event.args.payment} < relayer cost ${cost}`);
+    gas[`relayed: upgrade Safu 2.0.5 -> ${safuVersion}, 3 owners`] = receipt.gasUsed;
+    fees[`upgrade to ${safuVersion}`] = { quote, refund: event.args.payment, cost };
+    await until('upgrade indexed', async () => (await api.tx(CHAIN_ID, queued.safeTxHash)).executionTxHash === txHash);
+    await assertUpgraded(relayedSafe, [a, b, c]);
+    log(`relayed upgrade signed by 2 n16 keys: Safu ${safuVersion}, owned 2-of-3 by the owners of the n18 keys`);
+
+    await execute('ETH send by the n18 keys (relayed upgrade)', relayedSafe, ethTransfer(payee, parseEther('0.1')), [pq(a, relayedSafe), pq(c, relayedSafe)]);
+    assert.equal(await client.getBalance({ address: payee }), parseEther('0.1'));
+    const late = toSafeTx(ethTransfer(payee, 1n), await nonceOf(relayedSafe));
+    await assert.rejects(api.proposeTx(CHAIN_ID, relayedSafe, late, await pq(b, relayedSafe, n16Owner(b))(late)), /not an owner/);
+    log('the n18 keys sign a transfer; the n16 keys no longer can');
+
+    const walletSafe = await createSafu205();
+    const n16Signers = [pq(a, walletSafe, n16Owner(a)), pq(b, walletSafe, n16Owner(b))];
+    const module = random();
+    const guard = getAddress((await send('', { data: ACCEPT_ALL_GUARD_INITCODE })).contractAddress);
+    const self = (functionName, args) => contractCall(walletSafe, encodeFunctionData({ abi: safeAbi, functionName, args }));
+    const extras = batch([self('enableModule', [module]), self('setGuards', [[guard]]), self('setModuleGuards', [[guard]])]);
+    await execute('Safu 2.0.5: module, guard and module guard', walletSafe, extras, n16Signers);
+    for (const s of [a, b]) await register(walletSafe, s);
+    const info = await getSafe(client, walletSafe);
+    assert.deepEqual([info.modules, info.guards, info.moduleGuards], [[module], [guard], [guard]]);
+    const walletRegs = await registrations(info);
+    assert.deepEqual(upgradeOwners(info, walletRegs, keysOf(a)).map((o) => o.status), ['you', 'registered', 'waiting']);
+    for (const s of [a, b]) assert.deepEqual(unattested(info, walletRegs, s, newKeys), [c.publicKey]);
+    const kept = [a.publicKey, b.publicKey];
+    for (const s of [a, b]) assert.deepEqual(unattested(info, walletRegs, s, kept), []);
+    log(`Safu 2.0.5 ${walletSafe} with a module and guards: the owner without a registration for it blocks Sign until it is left out`);
+
+    await execute(`upgrade Safu 2.0.5 -> ${safuVersion}, 2 of 3 owners kept`, walletSafe, editOwners(kept, 2), n16Signers);
+    await assertUpgraded(walletSafe, [a, b]);
+    await execute('ETH send by the n18 keys (wallet upgrade)', walletSafe, ethTransfer(payee, 1n), [pq(a, walletSafe), pq(b, walletSafe)]);
+    assert.equal(await client.getBalance({ address: payee }), parseEther('0.1') + 1n);
+    log(`wallet-executed upgrade: Safu ${safuVersion}, owned 2-of-2 by the owners of the registered n18 keys, which sign a transfer; module and guards cleared`);
   }
 }
 

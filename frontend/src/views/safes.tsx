@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { getAddress, isAddress, slice, type Address, type Hex } from 'viem';
 import { Link, useLocation } from 'wouter';
+import { accountOwners } from '../lib/registrations.ts';
 import { useApp, useLoad } from '../lib/state.tsx';
 import { amount, amountUp, cn, errMsg, sameHex } from '../lib/utils.ts';
 import { GuidePanel, Hint, type StepId } from '../ui/guide.tsx';
@@ -139,7 +140,7 @@ export function Guide({ chooser, more }: { chooser?: boolean; more?: Partial<Rec
 export function Safes() {
   const app = useApp();
   const [, navigate] = useLocation();
-  const owners = [app.account?.owner, app.wallet.address].filter(Boolean) as Address[];
+  const owners = [...(app.account ? accountOwners(app.account) : []), app.wallet.address].filter(Boolean) as Address[];
   const indexed = useLoad(
     async () => (app.served ? (await Promise.all(owners.map((o) => app.api.safes(app.chainId, o)))).flat() : []),
     [app.chainId, app.served, app.backendUrl, ...owners],

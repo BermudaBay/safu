@@ -3,34 +3,36 @@ pragma solidity 0.8.39;
 
 import {Test} from "forge-std/Test.sol";
 import {VmSafe} from "forge-std/Vm.sol";
+import {LeanSphincs} from "../lean-sphincs/src/LeanSphincs.sol";
 import {ILeanSphincsVerifier} from "../src/verifier/ILeanSphincsVerifier.sol";
-import {LeanSphincsVerifier} from "../src/verifier/LeanSphincsVerifier.sol";
-import {KnownAnswer, LeanSphincsFixtures, VerifyCase} from "./fixtures/leansphincs/LeanSphincsFixtures.sol";
+import {KnownAnswer, LeanSphincsFixtures, RejectCase} from "./fixtures/leansphincs/LeanSphincsFixtures.sol";
 
-/// Checks LeanSphincsVerifier against the leanVM vectors, changed inputs, wrong lengths and its gas.
+/// Checks Safu's verifier, ethereum/lean-sphincs' LeanSphincs built with this repository's settings, against leanVM's
+/// vectors, changed inputs, nonzero padding, wrong lengths and its gas. Upstream's own tests are lean-sphincs/test/.
 contract LeanSphincsVerifierTest is Test, LeanSphincsFixtures {
-    uint256 private constant PUBLIC_KEY_LENGTH = 32;
-    uint256 private constant MESSAGE_LENGTH = 32;
-    uint256 private constant SIGNATURE_LENGTH = 7740;
-    uint256 private constant CALLDATA_SIGNATURE_START = 4 + 4 * 32;
-    uint256 private constant BYTES32_VERIFY_CASES = 24;
-    uint256 private constant NODE_LENGTH = 16;
-    uint256 private constant FORS_START = 16;
-    uint256 private constant FORS_TREES = 24;
-    uint256 private constant FORS_TREE_LENGTH = 176;
+    uint256 private constant PUBLIC_KEY_LENGTH = 36;
+    uint256 private constant MESSAGE_LENGTH = 36;
+    uint256 private constant SIGNATURE_LENGTH = 5646;
+    uint256 private constant REJECT_CASES = 21;
+    /// Selector, P, root, m0, m1 and the signature's offset, then its length word.
+    uint256 private constant CALLDATA_SIGNATURE_START = 4 + 5 * 32 + 32;
+    uint256 private constant NODE_LENGTH = 18;
+    uint256 private constant FORS_START = 18;
+    uint256 private constant FORS_TREES = 16;
+    uint256 private constant FORS_TREE_LENGTH = 198;
     uint256 private constant FORS_HEIGHT = 10;
-    uint256 private constant BOTTOM_LAYER_START = 4240;
-    uint256 private constant MIDDLE_LAYER_START = 5396;
-    uint256 private constant TOP_LAYER_START = 6552;
+    uint256 private constant BOTTOM_LAYER_START = 3186;
+    uint256 private constant MIDDLE_LAYER_START = 3928;
+    uint256 private constant TOP_LAYER_START = 4670;
     uint256 private constant COUNTER_LENGTH = 4;
-    uint256 private constant CHAINS = 64;
+    uint256 private constant CHAINS = 36;
     uint256 private constant PATH_START = COUNTER_LENGTH + CHAINS * NODE_LENGTH;
-    uint256 private constant BOTTOM_HEIGHT = 8;
-    uint256 private constant MIDDLE_HEIGHT = 8;
-    uint256 private constant TOP_HEIGHT = 10;
-    uint256 private constant KNOWN_ANSWER_GAS_CEILING = 77_000;
-    uint256 private constant INADMISSIBLE_BOTTOM_COUNTER_GAS_CEILING = 39_000;
-    uint256 private constant WRONG_LENGTH_GAS_CEILING = 500;
+    uint256 private constant BOTTOM_HEIGHT = 5;
+    uint256 private constant MIDDLE_HEIGHT = 5;
+    uint256 private constant TOP_HEIGHT = 18;
+    uint256 private constant KNOWN_ANSWER_GAS_CEILING = 99_000;
+    uint256 private constant INADMISSIBLE_BOTTOM_COUNTER_GAS_CEILING = 57_500;
+    uint256 private constant WRONG_LENGTH_GAS_CEILING = 1_000;
 
     ILeanSphincsVerifier private verifier;
 
@@ -40,27 +42,21 @@ contract LeanSphincsVerifierTest is Test, LeanSphincsFixtures {
     }
 
     function setUp() public {
-        verifier = new LeanSphincsVerifier();
-    }
-
-    function test_verify_matchesEveryVerifyCase() public view {
-        VerifyCase[] memory cases = verifyCases();
-        uint256 checked;
-        for (uint256 i; i < cases.length; ++i) {
-            VerifyCase memory c = cases[i];
-            if (c.publicKey.length != PUBLIC_KEY_LENGTH || c.message.length != MESSAGE_LENGTH) {
-                assertTrue(c.rejected, c.name);
-                continue;
-            }
-            assertEq(verifies(bytes32(c.publicKey), bytes32(c.message), c.signature), c.verifies, c.name);
-            ++checked;
-        }
-        assertEq(checked, BYTES32_VERIFY_CASES);
+        verifier = ILeanSphincsVerifier(address(new LeanSphincs()));
     }
 
     function test_verify_acceptsTheKnownAnswer() public view {
         KnownAnswer memory answer = knownAnswer();
-        assertTrue(verifies(bytes32(answer.publicKey), bytes32(answer.message), answer.signature));
+        assertTrue(verifies(answer.publicKey, answer.message, answer.signature));
+    }
+
+    function test_verify_rejectsEveryRejectCase() public view {
+        RejectCase[] memory cases = rejectCases();
+        assertEq(cases.length, REJECT_CASES);
+        for (uint256 i; i < cases.length; ++i) {
+            RejectCase memory c = cases[i];
+            assertFalse(verifies(c.publicKey, c.message, c.signature), c.name);
+        }
     }
 
     function test_verify_rejectsAChangeToAnyRandomizerByte() public view {
@@ -111,6 +107,7 @@ contract LeanSphincsVerifierTest is Test, LeanSphincsFixtures {
         assertRejectsChangesAt(sectionEnds(MIDDLE_LAYER_START + PATH_START, MIDDLE_HEIGHT, NODE_LENGTH));
     }
 
+    /// The top path: the kept subtree's 10 nodes, then the 8 surrogates.
     function test_verify_rejectsAChangeAtTheEndsOfEveryTopPathNode() public view {
         assertRejectsChangesAt(sectionEnds(TOP_LAYER_START + PATH_START, TOP_HEIGHT, NODE_LENGTH));
     }
@@ -119,57 +116,88 @@ contract LeanSphincsVerifierTest is Test, LeanSphincsFixtures {
         assertRejectsChangesAt(everyByte(SIGNATURE_LENGTH - 1, 1));
     }
 
-    function test_verify_rejectsAChangeToAnyPublicKeyByte() public view {
+    function test_verify_rejectsAChangeToAnyPublicKeySeedByte() public view {
         KnownAnswer memory answer = knownAnswer();
-        for (uint256 i; i < PUBLIC_KEY_LENGTH; ++i) {
-            bytes32 publicKey = bytes32(answer.publicKey) ^ bytes32(uint256(1) << (8 * i));
-            assertFalse(verifier.verify(publicKey, bytes32(answer.message), answer.signature), vm.toString(i));
+        for (uint256 i; i < NODE_LENGTH; ++i) {
+            bytes memory publicKey = bytes.concat(answer.publicKey);
+            publicKey[i] ^= 0x01;
+            assertFalse(verifies(publicKey, answer.message, answer.signature), vm.toString(i));
+        }
+    }
+
+    function test_verify_rejectsAChangeToAnyPublicKeyRootBit() public view {
+        KnownAnswer memory answer = knownAnswer();
+        for (uint256 i = NODE_LENGTH * 8; i < PUBLIC_KEY_LENGTH * 8; ++i) {
+            bytes memory publicKey = bytes.concat(answer.publicKey);
+            publicKey[i / 8] ^= bytes1(uint8(1 << (i % 8)));
+            assertFalse(verifies(publicKey, answer.message, answer.signature), vm.toString(i));
         }
     }
 
     function test_verify_rejectsAChangeToAnyMessageByte() public view {
         KnownAnswer memory answer = knownAnswer();
         for (uint256 i; i < MESSAGE_LENGTH; ++i) {
-            bytes32 message = bytes32(answer.message) ^ bytes32(uint256(1) << (8 * i));
-            assertFalse(verifier.verify(bytes32(answer.publicKey), message, answer.signature), vm.toString(i));
+            bytes memory message = bytes.concat(answer.message);
+            message[i] ^= 0x01;
+            assertFalse(verifies(answer.publicKey, message, answer.signature), vm.toString(i));
         }
     }
 
     function test_verify_rejectsThePublicKeyWithItsHalvesSwapped() public view {
         KnownAnswer memory answer = knownAnswer();
-        bytes32 publicKey = bytes32(answer.publicKey);
-        assertFalse(verifier.verify((publicKey << 128) | (publicKey >> 128), bytes32(answer.message), answer.signature));
+        bytes memory swapped = bytes.concat(bytes18(slice(answer.publicKey, NODE_LENGTH)), bytes18(answer.publicKey));
+        assertFalse(verifies(swapped, answer.message, answer.signature));
     }
 
-    function test_verify_returnsFalseForWrongLengths() public view {
+    /// SafuOwner signs bytes4(0) ‖ keccak256(...): neither a hash alone nor the message moved by those 4 bytes verifies.
+    function test_verify_rejectsTheKnownAnswerUnderItsMessageShiftedOrHashed() public view {
         KnownAnswer memory answer = knownAnswer();
-        uint256[5] memory lengths = [uint256(0), 1, SIGNATURE_LENGTH - 1, SIGNATURE_LENGTH + 1, 20_000];
+        assertFalse(verifies(answer.publicKey, bytes.concat(bytes4(0), bytes32(answer.message)), answer.signature));
+        assertFalse(verifies(answer.publicKey, bytes.concat(bytes32(answer.message), bytes4(0)), answer.signature));
+        assertFalse(verifies(answer.publicKey, bytes.concat(bytes4(0), keccak256(answer.message)), answer.signature));
+    }
+
+    /// P and root are 18 bytes and m1 4 bytes at the start of their words: a nonzero byte after any of them rejects.
+    function test_verify_rejectsANonzeroByteAfterTheKeyHalvesOrTheMessage() public view {
+        KnownAnswer memory answer = knownAnswer();
+        bytes memory data = verifyCalldata(answer.publicKey, answer.message, answer.signature);
+        assertTrue(verdictOf(data));
+        uint256[3] memory words = [uint256(0), 1, 3];
+        uint256[3] memory used = [NODE_LENGTH, NODE_LENGTH, MESSAGE_LENGTH - 32];
+        for (uint256 w; w < words.length; ++w) {
+            for (uint256 i = used[w]; i < 32; ++i) {
+                uint256 offset = 4 + 32 * words[w] + i;
+                data[offset] = 0x01;
+                assertFalse(verdictOf(data), string.concat(vm.toString(words[w]), ":", vm.toString(i)));
+                data[offset] = 0x00;
+            }
+        }
+        assertTrue(verdictOf(data));
+    }
+
+    function test_verify_returnsFalseForWrongSignatureLengths() public view {
+        KnownAnswer memory answer = knownAnswer();
+        uint256[7] memory lengths = [uint256(0), 1, 7740, 9930, SIGNATURE_LENGTH - 1, SIGNATURE_LENGTH + 1, 20_000];
         for (uint256 i; i < lengths.length; ++i) {
             bytes memory sig = resized(answer.signature, lengths[i]);
-            assertFalse(verifies(bytes32(answer.publicKey), bytes32(answer.message), sig), vm.toString(lengths[i]));
+            assertFalse(verifies(answer.publicKey, answer.message, sig), vm.toString(lengths[i]));
         }
     }
 
     function test_verify_ignoresCalldataAfterTheSignature() public view {
         KnownAnswer memory answer = knownAnswer();
         bytes memory data = bytes.concat(
-            abi.encodeCall(
-                ILeanSphincsVerifier.verify, (bytes32(answer.publicKey), bytes32(answer.message), answer.signature)
-            ),
-            bytes32(type(uint256).max)
+            verifyCalldata(answer.publicKey, answer.message, answer.signature), bytes32(type(uint256).max)
         );
         for (uint256 i = CALLDATA_SIGNATURE_START + SIGNATURE_LENGTH; i < data.length; ++i) {
             data[i] = 0xff;
         }
-        (bool success, bytes memory result) = address(verifier).staticcall(data);
-        assertTrue(success);
-        assertEq(result, abi.encode(true));
+        assertTrue(verdictOf(data));
     }
 
     function test_verify_knownAnswerGasIsWithinTheCeiling() public skippedUnderCoverage {
         KnownAnswer memory answer = knownAnswer();
-        assertTrue(verifier.verify(bytes32(answer.publicKey), bytes32(answer.message), answer.signature));
-        uint256 gasUsed = vm.lastFrameGas().gasTotalUsed;
+        uint256 gasUsed = verifyGas(answer.publicKey, answer.message, answer.signature, true);
         emit log_named_uint("known answer verify gas", gasUsed);
         assertLe(gasUsed, KNOWN_ANSWER_GAS_CEILING);
     }
@@ -177,16 +205,14 @@ contract LeanSphincsVerifierTest is Test, LeanSphincsFixtures {
     function test_verify_inadmissibleBottomCounterGasIsWithinTheCeiling() public skippedUnderCoverage {
         KnownAnswer memory answer = knownAnswer();
         answer.signature[BOTTOM_LAYER_START] ^= 0x01;
-        assertFalse(verifier.verify(bytes32(answer.publicKey), bytes32(answer.message), answer.signature));
-        uint256 gasUsed = vm.lastFrameGas().gasTotalUsed;
+        uint256 gasUsed = verifyGas(answer.publicKey, answer.message, answer.signature, false);
         emit log_named_uint("inadmissible bottom counter verify gas", gasUsed);
         assertLe(gasUsed, INADMISSIBLE_BOTTOM_COUNTER_GAS_CEILING);
     }
 
     function test_verify_wrongLengthGasIsWithinTheCeiling() public skippedUnderCoverage {
         KnownAnswer memory answer = knownAnswer();
-        assertFalse(verifier.verify(bytes32(answer.publicKey), bytes32(answer.message), ""));
-        uint256 gasUsed = vm.lastFrameGas().gasTotalUsed;
+        uint256 gasUsed = verifyGas(answer.publicKey, answer.message, "", false);
         emit log_named_uint("wrong length verify gas", gasUsed);
         assertLe(gasUsed, WRONG_LENGTH_GAS_CEILING);
     }
@@ -196,50 +222,72 @@ contract LeanSphincsVerifierTest is Test, LeanSphincsFixtures {
         change = uint8(bound(change, 1, type(uint8).max));
         KnownAnswer memory answer = knownAnswer();
         answer.signature[offset] ^= bytes1(change);
-        assertFalse(verifier.verify(bytes32(answer.publicKey), bytes32(answer.message), answer.signature));
+        assertFalse(verifies(answer.publicKey, answer.message, answer.signature));
     }
 
-    function testFuzz_verify_rejectsAnyOtherPublicKey(bytes32 publicKey) public view {
+    function testFuzz_verify_rejectsAnyOtherPublicKey(bytes32 high, bytes4 low) public view {
         KnownAnswer memory answer = knownAnswer();
-        vm.assume(publicKey != bytes32(answer.publicKey));
-        assertFalse(verifier.verify(publicKey, bytes32(answer.message), answer.signature));
+        bytes memory publicKey = bytes.concat(high, low);
+        vm.assume(keccak256(publicKey) != keccak256(answer.publicKey));
+        assertFalse(verifies(publicKey, answer.message, answer.signature));
     }
 
-    function testFuzz_verify_rejectsAnyOtherMessage(bytes32 message) public view {
+    function testFuzz_verify_rejectsAnyOtherMessage(bytes32 high, bytes4 low) public view {
         KnownAnswer memory answer = knownAnswer();
-        vm.assume(message != bytes32(answer.message));
-        assertFalse(verifier.verify(bytes32(answer.publicKey), message, answer.signature));
+        bytes memory message = bytes.concat(high, low);
+        vm.assume(keccak256(message) != keccak256(answer.message));
+        assertFalse(verifies(answer.publicKey, message, answer.signature));
     }
 
     function testFuzz_verify_returnsFalseForAnyOtherLength(uint256 length) public view {
         length = bound(length, 0, 3 * SIGNATURE_LENGTH);
         vm.assume(length != SIGNATURE_LENGTH);
         KnownAnswer memory answer = knownAnswer();
-        assertFalse(verifies(bytes32(answer.publicKey), bytes32(answer.message), resized(answer.signature, length)));
+        assertFalse(verifies(answer.publicKey, answer.message, resized(answer.signature, length)));
     }
 
-    function testFuzz_verify_returnsFalseForArbitraryInputs(bytes32 publicKey, bytes32 message, bytes memory sig)
-        public
-        view
-    {
-        assertFalse(verifies(publicKey, message, sig));
+    function testFuzz_verify_returnsFalseForArbitraryInputs(
+        bytes32 P,
+        bytes32 root,
+        bytes32 m0,
+        bytes32 m1,
+        bytes memory sig
+    ) public view {
+        assertFalse(verdictOf(abi.encodeCall(ILeanSphincsVerifier.verify, (P, root, m0, m1, sig))));
     }
 
-    function testFuzz_verify_returnsFalseForArbitrarySignatures(bytes32 publicKey, bytes32 message, bytes32 seed)
-        public
-        view
-    {
+    function testFuzz_verify_returnsFalseForArbitrarySignatures(bytes32 high, bytes4 low, bytes32 seed) public view {
         bytes memory sig = new bytes(SIGNATURE_LENGTH);
         for (uint256 i; i < SIGNATURE_LENGTH; ++i) {
             if (i % 32 == 0) seed = keccak256(abi.encode(seed));
             sig[i] = seed[i % 32];
         }
-        assertFalse(verifies(publicKey, message, sig));
+        assertFalse(verifies(bytes.concat(high, low), bytes.concat(low, high), sig));
     }
 
-    function verifies(bytes32 publicKey, bytes32 message, bytes memory sig) private view returns (bool) {
-        (bool success, bytes memory result) =
-            address(verifier).staticcall(abi.encodeCall(ILeanSphincsVerifier.verify, (publicKey, message, sig)));
+    function verifies(bytes memory publicKey, bytes memory message, bytes memory sig) private view returns (bool) {
+        return verdictOf(verifyCalldata(publicKey, message, sig));
+    }
+
+    /// @notice The gas of a typed call of verify, as Safu's owner makes it, after checking its verdict.
+    function verifyGas(bytes memory publicKey, bytes memory message, bytes memory sig, bool verdict)
+        private
+        view
+        returns (uint256 gasUsed)
+    {
+        bool verified = verifier.verify(
+            word(publicKey, 0, NODE_LENGTH),
+            word(publicKey, NODE_LENGTH, NODE_LENGTH),
+            word(message, 0, 32),
+            word(message, 32, MESSAGE_LENGTH - 32),
+            sig
+        );
+        gasUsed = vm.lastFrameGas().gasTotalUsed;
+        assertEq(verified, verdict);
+    }
+
+    function verdictOf(bytes memory data) private view returns (bool) {
+        (bool success, bytes memory result) = address(verifier).staticcall(data);
         assertTrue(success);
         assertEq(result.length, 32);
         return abi.decode(result, (bool));
@@ -247,15 +295,13 @@ contract LeanSphincsVerifierTest is Test, LeanSphincsFixtures {
 
     function assertRejectsChangesAt(uint256[] memory offsets) private view {
         KnownAnswer memory answer = knownAnswer();
-        bytes32 publicKey = bytes32(answer.publicKey);
-        bytes32 message = bytes32(answer.message);
         bytes memory sig = answer.signature;
         for (uint256 i; i < offsets.length; ++i) {
             sig[offsets[i]] ^= 0x01;
-            assertFalse(verifier.verify(publicKey, message, sig), vm.toString(offsets[i]));
+            assertFalse(verifies(answer.publicKey, answer.message, sig), vm.toString(offsets[i]));
             sig[offsets[i]] ^= 0x01;
         }
-        assertTrue(verifier.verify(publicKey, message, sig));
+        assertTrue(verifies(answer.publicKey, answer.message, sig));
     }
 
     function everyByte(uint256 start, uint256 length) private pure returns (uint256[] memory offsets) {
@@ -283,10 +329,17 @@ contract LeanSphincsVerifierTest is Test, LeanSphincsFixtures {
         }
     }
 
-    function resized(bytes memory sig, uint256 length) private pure returns (bytes memory out) {
+    function slice(bytes memory data, uint256 start) private pure returns (bytes memory out) {
+        out = new bytes(data.length - start);
+        for (uint256 i; i < out.length; ++i) {
+            out[i] = data[start + i];
+        }
+    }
+
+    function resized(bytes memory data, uint256 length) private pure returns (bytes memory out) {
         out = new bytes(length);
-        for (uint256 i; i < length && i < sig.length; ++i) {
-            out[i] = sig[i];
+        for (uint256 i; i < length && i < data.length; ++i) {
+            out[i] = data[i];
         }
     }
 }

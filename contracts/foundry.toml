@@ -15,5 +15,17 @@ remappings = ["forge-std/=lib/forge-std/src/"]
 gas_limit = 30000000
 compilation_restrictions = [{ paths = "src/safe/**", version = "=0.8.39" }]
 
+# ethereum/lean-sphincs' own tests of its verifier, copied as is to lean-sphincs/ (see lean-sphincs/PINNED), with
+# upstream's settings that matter to them: via-ir (they are stack-deep) and no gas limit (their vectors make the test
+# contract large). FOUNDRY_PROFILE=lean-sphincs forge test. Its out and cache stay apart from the default profile's,
+# whose build of lean-sphincs/src/LeanSphincs.sol (imported by the tests) is Safu's verifier (scripts/build-payloads.mjs).
+[profile.lean-sphincs]
+src = "lean-sphincs/src"
+test = "lean-sphincs/test"
+out = "lean-sphincs/out"
+cache_path = "lean-sphincs/cache"
+via_ir = true
+gas_limit = "18446744073709551615"
+
 [lint]
 lint_on_build = false

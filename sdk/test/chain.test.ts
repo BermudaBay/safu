@@ -1,21 +1,24 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import {
-  bytesToHex, createPublicClient, createWalletClient, encodeFunctionData, hashTypedData, hexToBytes, http, keccak256, stringToHex, zeroAddress, type Address, type Hex,
+  bytesToHex, concat, createPublicClient, createWalletClient, encodeFunctionData, hexToBytes, http, keccak256, slice, stringToHex, zeroAddress, type Address, type Hex,
   type PublicClient,
 } from 'viem';
 import {
-  deployments, initSync, LocalSigner, ownerAddress, ownerDigest, ownerFactoryAbi, ownerPublicKey, RELAY_GAS, registrationTypedData, safeMessageHash, safeTxHash,
-  safuOwnerAbi, Signer, toSafeTx, verifyKeyProof, verifyRegistration,
+  deployments, earlierDeployments, initSync, LocalSigner, ownerAddress, ownerDigest, ownerFactoryAbi, ownerFactoryAbiN16, ownerPublicKey, RELAY_GAS, registrationHash,
+  safeMessageHash, safeTxHash, safuOwnerAbi, Signer, SignerN16, toSafeTx, verifyKeyProof, verifyRegistration,
 } from '../src/index.ts';
 import { payloads } from '../src/payloads.ts';
 
 type Payload = { name: string; to: Address; data: Hex; address: Address; codehash: Hex };
 
 initSync();
-const ownerPayloads = payloads.filter((p) => p.name === 'LeanSphincsVerifier' || p.name === 'SafuOwnerFactory') as unknown as Payload[];
+const oldPayloads = JSON.parse(readFileSync(new URL('./fixtures/safu-2.0.5-owners.json', import.meta.url), 'utf8')) as Payload[];
+const currentPayloads = payloads.filter((p) => p.name === 'LeanSphincsVerifier' || p.name === 'SafuOwnerFactory') as unknown as Payload[];
+const SAFU_205 = earlierDeployments[0];
 const CHAIN_ID = 31337;
 const SAFE = '0x5afe5afe5afe5afe5afe5afe5afe5afe5afe5afe';
 const EOA = '0xe0a0e0a0e0a0e0a0e0a0e0a0e0a0e0a0e0a0e0a0';
@@ -38,7 +41,9 @@ let client: PublicClient;
 let from: Address;
 let send: (to: Address, data: Hex) => Promise<void>;
 let signer: LocalSigner;
-let owner: Address;
+/** The seed's n18 owner (Safu 2.0.6) and its n16 owner (Safu 2.0.5). */
+let currentOwner: Address;
+let oldOwner: Address;
 
 async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -51,8 +56,8 @@ async function freePort(): Promise<number> {
   });
 }
 
-function signWith(keySeed: Uint8Array, digest: Hex): Hex {
-  const s = new Signer(keySeed);
+function signWith(Scheme: typeof Signer | typeof SignerN16, keySeed: Uint8Array, digest: Hex): Hex {
+  const s = new Scheme(keySeed);
   try {
     return s.sign(digest);
   } finally {
@@ -62,11 +67,12 @@ function signWith(keySeed: Uint8Array, digest: Hex): Hex {
 
 function flip(hex: Hex, at: number): Hex {
   const b = hexToBytes(hex);
+  if (at >= b.length) throw new RangeError(`flip: byte ${at} of ${b.length}`);
   b[at] ^= 1;
   return bytesToHex(b);
 }
 
-const isValidSignature = (hash: Hex, signature: Hex) =>
+const isValidSignature = (owner: Address, hash: Hex, signature: Hex) =>
   client.readContract({ address: owner, abi: safuOwnerAbi, functionName: 'isValidSignature', args: [hash, signature] });
 
 before(async () => {
@@ -90,10 +96,12 @@ before(async () => {
     const hash = await wallet.sendTransaction({ account: from, chain: null, to, data });
     assert.equal((await client.waitForTransactionReceipt({ hash })).status, 'success');
   };
-  for (const p of ownerPayloads) await send(p.to, p.data);
+  for (const p of [...currentPayloads, ...oldPayloads]) await send(p.to, p.data);
   signer = new LocalSigner(seed);
-  owner = ownerAddress(signer.publicKey);
+  currentOwner = ownerAddress(signer.publicKey);
+  oldOwner = ownerAddress(signer.legacyPublicKey, SAFU_205.factory);
   await send(deployments.SafuOwnerFactory, encodeFunctionData({ abi: ownerFactoryAbi, functionName: 'deploy', args: [signer.publicKey] }));
+  await send(SAFU_205.factory, encodeFunctionData({ abi: ownerFactoryAbiN16, functionName: 'deploy', args: [signer.legacyPublicKey] }));
 });
 
 after(() => {
@@ -101,72 +109,107 @@ after(() => {
   anvil?.kill();
 });
 
-test("the payloads deploy Safu 2.0.5's verifier and owner factory at their deployment addresses", { skip }, async () => {
-  assert.deepEqual(ownerPayloads.map((p) => p.address), [deployments.LeanSphincsVerifier, deployments.SafuOwnerFactory]);
-  for (const p of ownerPayloads) assert.equal(keccak256((await client.getCode({ address: p.address }))!), p.codehash, p.name);
+test("the payloads deploy Safu 2.0.6's verifier and owner factory, the fixture Safu 2.0.5's, at their deployment addresses", { skip }, async () => {
+  assert.deepEqual(currentPayloads.map((p) => p.address), [deployments.LeanSphincsVerifier, deployments.SafuOwnerFactory]);
+  assert.deepEqual(oldPayloads.map((p) => [p.name, p.address]), [['LeanSphincsVerifier', SAFU_205.verifier], ['SafuOwnerFactory', SAFU_205.factory]]);
+  for (const p of [...currentPayloads, ...oldPayloads]) assert.equal(keccak256((await client.getCode({ address: p.address }))!), p.codehash, p.name);
   assert.equal(await client.readContract({ address: deployments.SafuOwnerFactory, abi: ownerFactoryAbi, functionName: 'VERIFIER' }), deployments.LeanSphincsVerifier);
+  assert.equal(await client.readContract({ address: SAFU_205.factory, abi: ownerFactoryAbiN16, functionName: 'VERIFIER' }), SAFU_205.verifier);
 });
 
-test('the factory deploys a SafuOwner where the SDK derives it', { skip }, async () => {
-  assert.equal(await client.readContract({ address: deployments.SafuOwnerFactory, abi: ownerFactoryAbi, functionName: 'ownerOf', args: [signer.publicKey] }), owner);
-  assert.equal(await client.readContract({ address: deployments.SafuOwnerFactory, abi: ownerFactoryAbi, functionName: 'isSafuOwner', args: [owner] }), true);
-  assert.equal(await client.readContract({ address: owner, abi: safuOwnerAbi, functionName: 'VERIFIER' }), deployments.LeanSphincsVerifier);
+test('each factory deploys a SafuOwner where the SDK derives it, from its own creation code', { skip }, async () => {
+  assert.equal(await client.readContract({ address: deployments.SafuOwnerFactory, abi: ownerFactoryAbi, functionName: 'ownerOf', args: [signer.publicKey] }), currentOwner);
+  assert.equal(await client.readContract({ address: SAFU_205.factory, abi: ownerFactoryAbiN16, functionName: 'ownerOf', args: [signer.legacyPublicKey] }), oldOwner);
+  for (const [factory, owner, verifier] of [
+    [deployments.SafuOwnerFactory, currentOwner, deployments.LeanSphincsVerifier], [SAFU_205.factory, oldOwner, SAFU_205.verifier],
+  ] as const) {
+    assert.equal(await client.readContract({ address: factory, abi: ownerFactoryAbi, functionName: 'isSafuOwner', args: [owner] }), true);
+    assert.equal(await client.readContract({ address: owner, abi: safuOwnerAbi, functionName: 'VERIFIER' }), verifier);
+  }
+  assert.equal(await client.readContract({ address: deployments.SafuOwnerFactory, abi: ownerFactoryAbi, functionName: 'isSafuOwner', args: [oldOwner] }), false);
+  assert.equal(await client.readContract({ address: SAFU_205.factory, abi: ownerFactoryAbi, functionName: 'isSafuOwner', args: [currentOwner] }), false);
+  // Safu 2.0.6 takes 36-byte keys only.
+  await assert.rejects(client.readContract({ address: deployments.SafuOwnerFactory, abi: ownerFactoryAbi, functionName: 'ownerOf', args: [signer.legacyPublicKey] }));
 });
 
-test('ownerPublicKey reads the key back from a SafuOwner, and none from anything else', { skip }, async () => {
-  assert.equal(await ownerPublicKey(client, owner), signer.publicKey);
+test('ownerPublicKey reads the key back from both owner layouts, with or without the factory', { skip }, async () => {
+  assert.equal(await ownerPublicKey(client, currentOwner), signer.publicKey);
+  assert.equal(await ownerPublicKey(client, currentOwner, deployments.SafuOwnerFactory), signer.publicKey);
+  assert.equal(await ownerPublicKey(client, currentOwner, SAFU_205.factory), undefined);
+  assert.equal(await ownerPublicKey(client, oldOwner), signer.legacyPublicKey);
+  assert.equal(await ownerPublicKey(client, oldOwner, SAFU_205.factory), signer.legacyPublicKey);
+  assert.equal(await ownerPublicKey(client, oldOwner, deployments.SafuOwnerFactory), undefined);
   assert.equal(await ownerPublicKey(client, EOA), undefined);
   assert.equal(await ownerPublicKey(client, deployments.SafuOwnerFactory), undefined);
 });
 
-test("a SafuOwner accepts its key's signatures of the hash it is asked about only", { skip }, async () => {
+test("a SafuOwner accepts signatures of its own scheme's key, of the hash it is asked about, only", { skip }, async () => {
   const tx = toSafeTx({ to: zeroAddress, value: 1n, data: '0x', operation: 0 }, 0n);
   const hash = keccak256(stringToHex('safu'));
   const txHash = safeTxHash({ chainId: CHAIN_ID, safe: SAFE, tx });
-  const { signature } = signer.signSafeTx({ chainId: CHAIN_ID, safe: SAFE, tx });
-  assert.equal(await isValidSignature(txHash, signature), MAGIC);
-  assert.equal(await isValidSignature(hash, signature), INVALID);
-  assert.equal(await isValidSignature(txHash, flip(signature, 4300)), INVALID);
-  assert.equal(await isValidSignature(hash, signWith(seed, ownerDigest(owner, hash))), MAGIC);
-  assert.equal(await isValidSignature(hash, signWith(seed, hash)), INVALID);
-  assert.equal(await isValidSignature(hash, signWith(otherSeed, ownerDigest(owner, hash))), INVALID);
+  for (const owner of [currentOwner, oldOwner]) {
+    const { signature } = signer.signSafeTx({ chainId: CHAIN_ID, safe: SAFE, tx, owner });
+    assert.equal(await isValidSignature(owner, txHash, signature), MAGIC);
+    assert.equal(await isValidSignature(owner, hash, signature), INVALID);
+    assert.equal(await isValidSignature(owner, txHash, flip(signature, 4300)), INVALID);
+  }
+  const n18 = ownerDigest(currentOwner, hash);
+  assert.equal(await isValidSignature(currentOwner, hash, signWith(Signer, seed, n18)), MAGIC);
+  assert.equal(await isValidSignature(currentOwner, hash, signWith(Signer, seed, concat(['0x00000001', slice(n18, 4)]))), INVALID);
+  assert.equal(await isValidSignature(currentOwner, hash, signWith(SignerN16, seed, ownerDigest(currentOwner, hash, 'n16'))), INVALID);
+  assert.equal(await isValidSignature(currentOwner, hash, signWith(Signer, otherSeed, n18)), INVALID);
+  const n16 = ownerDigest(oldOwner, hash, 'n16');
+  assert.equal(await isValidSignature(oldOwner, hash, signWith(SignerN16, seed, n16)), MAGIC);
+  assert.equal(await isValidSignature(oldOwner, hash, signWith(Signer, seed, ownerDigest(oldOwner, hash))), INVALID);
+  assert.equal(await isValidSignature(oldOwner, hash, signWith(SignerN16, otherSeed, n16)), INVALID);
 });
 
-test("verifyKeyProof accepts a key's own KeyProof only", { skip }, async () => {
+test("verifyKeyProof accepts the n18 key's KeyProof under the current verifier only", { skip }, async () => {
   const proof = signer.keyProof();
   assert.equal(await verifyKeyProof(client, signer.publicKey, proof), true);
-  assert.equal(await verifyKeyProof(client, signer.publicKey, flip(proof, 7000)), false);
+  assert.equal(await verifyKeyProof(client, signer.publicKey, flip(proof, 3000)), false);
+  assert.equal(await verifyKeyProof(client, signer.legacyPublicKey, proof), false);
   const other = await LocalSigner.create(otherSeed);
   assert.equal(await verifyKeyProof(client, other.publicKey, proof), false);
   other.dispose();
 });
 
-test("verifyRegistration checks a contract owner's signature on chain by ERC-1271", { skip }, async () => {
-  const publicKey = keccak256(stringToHex('new key'));
-  const signature = signWith(seed, ownerDigest(owner, hashTypedData(registrationTypedData({ chainId: CHAIN_ID, safe: SAFE, publicKey }))));
-  const reg = { safe: SAFE, publicKey, signer: owner, signature } as const;
-  const check = (args: Partial<Parameters<typeof verifyRegistration>[0]>) => verifyRegistration({ chainId: CHAIN_ID, safe: SAFE, owners: [EOA, owner], reg, client, ...args });
+test("a Safu 2.0.5 owner registers its account's n18 key by ERC-1271, and verifyRegistration checks it on chain", { skip }, async () => {
+  const reg = signer.signRegistration({ chainId: CHAIN_ID, safe: SAFE, owner: oldOwner });
+  assert.equal(reg.publicKey, signer.publicKey);
+  const owners = [EOA, oldOwner] as const;
+  const check = (args: Partial<Parameters<typeof verifyRegistration>[0]>) => verifyRegistration({ chainId: CHAIN_ID, safe: SAFE, owners, reg, client, ...args });
   assert.equal(await check({}), true);
   assert.equal(await check({ client: undefined }), false);
   assert.equal(await check({ chainId: 1 }), false);
   assert.equal(await check({ safe: EOA }), false);
   assert.equal(await check({ owners: [EOA] }), false);
-  assert.equal(await check({ reg: { ...reg, publicKey: keccak256(publicKey) } }), false);
-  assert.equal(await check({ reg: { ...reg, signature: flip(signature, 5000) } }), false);
+  assert.equal(await check({ reg: { ...reg, publicKey: signer.legacyPublicKey } }), false);
+  assert.equal(await check({ reg: { ...reg, signature: flip(reg.signature, 5000) } }), false);
+  const other = await LocalSigner.create(otherSeed);
+  const otherOld = ownerAddress(other.legacyPublicKey, SAFU_205.factory);
+  assert.equal(await check({ reg: { ...reg, signature: other.signRegistration({ chainId: CHAIN_ID, safe: SAFE, owner: otherOld }).signature } }), false);
+  other.dispose();
+  // The n18 key cannot sign for its n16 owner.
+  assert.equal(await check({ reg: { ...reg, signature: signWith(Signer, seed, ownerDigest(oldOwner, registrationHash({ chainId: CHAIN_ID, safe: SAFE, publicKey: signer.publicKey }))) } }), false);
+  const current = signer.signRegistration({ chainId: CHAIN_ID, safe: SAFE, owner: currentOwner });
+  assert.equal(await verifyRegistration({ chainId: CHAIN_ID, safe: SAFE, owners: [currentOwner], reg: current, client }), true);
 });
 
-test("RELAY_GAS.pqVerify covers a PQ signer's verifier frame with Safu's per-signer overhead", { skip }, async () => {
-  let most = 0n;
-  for (let i = 0; i < 6; i++) {
-    const hash = keccak256(stringToHex(`message ${i}`));
-    const { signature } = signer.signSafeMessage({ chainId: CHAIN_ID, safe: SAFE, hash });
-    const data = encodeFunctionData({ abi: safuOwnerAbi, functionName: 'isValidSignature', args: [safeMessageHash({ chainId: CHAIN_ID, safe: SAFE, hash }), signature] });
-    const trace = (await client.request({ method: 'debug_traceCall', params: [{ from, to: owner, data }, 'latest', { tracer: 'callTracer' }] } as never)) as {
-      output: Hex; calls: { to: Address; gasUsed: Hex }[];
-    };
-    assert.equal(trace.output.slice(0, 10), MAGIC);
-    assert.equal(trace.calls[0].to.toLowerCase(), deployments.LeanSphincsVerifier.toLowerCase());
-    if (BigInt(trace.calls[0].gasUsed) > most) most = BigInt(trace.calls[0].gasUsed);
+test("RELAY_GAS.pqVerify covers a PQ signer's verifier frame of either scheme with Safu's per-signer overhead", { skip }, async () => {
+  for (const [scheme, owner, verifier] of [['n18', currentOwner, deployments.LeanSphincsVerifier], ['n16', oldOwner, SAFU_205.verifier]] as const) {
+    let most = 0n;
+    for (let i = 0; i < 6; i++) {
+      const hash = keccak256(stringToHex(`message ${i}`));
+      const { signature } = signer.signSafeMessage({ chainId: CHAIN_ID, safe: SAFE, hash, owner });
+      const data = encodeFunctionData({ abi: safuOwnerAbi, functionName: 'isValidSignature', args: [safeMessageHash({ chainId: CHAIN_ID, safe: SAFE, hash }), signature] });
+      const trace = (await client.request({ method: 'debug_traceCall', params: [{ from, to: owner, data }, 'latest', { tracer: 'callTracer' }] } as never)) as {
+        output: Hex; calls: { to: Address; gasUsed: Hex }[];
+      };
+      assert.equal(trace.output.slice(0, 10), MAGIC);
+      assert.equal(trace.calls[0].to.toLowerCase(), verifier.toLowerCase());
+      if (BigInt(trace.calls[0].gasUsed) > most) most = BigInt(trace.calls[0].gasUsed);
+    }
+    assert.ok(most + SAFU_SIGNER_OVERHEAD <= RELAY_GAS.pqVerify[scheme], `${scheme}: ${most}`);
   }
-  assert.ok(most + SAFU_SIGNER_OVERHEAD <= RELAY_GAS.pqVerify, `${most}`);
 });

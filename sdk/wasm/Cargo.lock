@@ -19,10 +19,15 @@ name = "keccak256"
 version = "0.1.0"
 
 [[package]]
+name = "keccak256_b813e67"
+version = "0.1.0"
+
+[[package]]
 name = "lean-sphincs-signer"
 version = "0.1.0"
 dependencies = [
  "lean_sphincs",
+ "lean_sphincs_b813e67",
  "wasm-bindgen",
  "zeroize",
 ]
@@ -32,6 +37,14 @@ name = "lean_sphincs"
 version = "0.1.0"
 dependencies = [
  "keccak256",
+ "zeroize",
+]
+
+[[package]]
+name = "lean_sphincs_b813e67"
+version = "0.1.0"
+dependencies = [
+ "keccak256_b813e67",
  "zeroize",
 ]
 

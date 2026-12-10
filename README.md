@@ -1,16 +1,23 @@
 # safu
 
-Post-quantum Safe accounts: Safu 2.0.5, a Safe built on Safe v1.5.0, whose owners are
-[leanSPHINCS](https://github.com/leanEthereum/leanVM/tree/b813e6792f81be77b6b6bef8baae539a0426fe48/crates/lean_sphincs)
-keys. Each key lives in its own owner contract, which the Safe asks to check signatures (ERC-1271). Existing ECDSA
-Safes migrate in place, keeping their address and assets. Works on today's Ethereum; no new EIPs.
+Post-quantum Safe accounts: Safu 2.0.6, a Safe built on Safe v1.5.0, whose owners are
+[leanSPHINCS](https://github.com/ethereum/lean-sphincs/tree/164608fbb6652e77625b1d024ab85a8c738d808e) keys. Each key
+lives in its own owner contract, which the Safe asks to check signatures (ERC-1271). Existing ECDSA Safes migrate in
+place, keeping their address and assets, and so do Safes on Safu 2.0.5, the earlier deployment. Works on today's
+Ethereum; no new EIPs.
 
-Parameter set: leanSPHINCS as [leanVM](https://github.com/leanEthereum/leanVM) specifies it at
-[`b813e67`](https://github.com/leanEthereum/leanVM/blob/b813e6792f81be77b6b6bef8baae539a0426fe48/doc/lean_sphincs/main.tex),
-FIPS 205 (SLH-DSA) on Keccak-256 with WOTS+C and a three-layer hypertree: n = 16, hypertree 10+8+8, FORS 24×10,
-WOTS+C (64 chains of 4 positions). 32-byte public keys (`PK.seed ‖ PK.root`), 7,740-byte signatures, 127-bit
-classical security up to ~1.18·10⁹ signatures per key (leanVM's Lean proof); never sign more than 2³⁰ messages with
-one key.
+Parameter set: `leanSPHINCS:n18:h5.5.18:k16a10w16v36T340`, as
+[ethereum/lean-sphincs](https://github.com/ethereum/lean-sphincs) specifies it at
+[`164608f`](https://github.com/ethereum/lean-sphincs/blob/164608fbb6652e77625b1d024ab85a8c738d808e/formal/Scheme/Spec.lean)
+(its Lean specification is normative) and leanVM implements it in pull request
+[#1076](https://github.com/leanEthereum/leanVM/pull/1076) at
+[`d0eafcd`](https://github.com/leanEthereum/leanVM/tree/d0eafcdc75e3f71390c8ed137381cb855474ddb1/crates/lean_sphincs),
+a draft that safu re-pins to its merge commit before deploying. FIPS 205 (SLH-DSA) on Keccak-256 with WOTS+C and a
+three-layer hypertree: n = 18, hypertree 18+5+5, FORS 16×10, WOTS+C (36 chains of 16 positions, target sum 340).
+36-byte public keys (`PK.seed ‖ PK.root`) and messages, 5,646-byte signatures, 143-bit classical security (strong
+unforgeability in the random permutation model) for up to 340,000 signatures per key: never sign more than 340,000
+messages with one key. Nothing counts them, neither the contracts nor the signer. ethereum/lean-sphincs marks the
+scheme as under audit.
 
 ## Built from Safe and leanSPHINCS
 
@@ -19,17 +26,18 @@ Mostly published code, joined by a thin layer of safu's own (nSLOC: comments and
 - **[Safe v1.5.0](https://github.com/safe-fndn/safe-smart-account/tree/v1.5.0)** (audited), in `contracts/src/safe/`:
   33 of 39 files byte-identical; 144 nSLOC changed (+92 / −52), only to make `VERSION`, `signedMessages` and
   `checkNSignatures` virtual and to allow up to 8 transaction and module guards (`common/GuardList.sol`).
-- **The verifier**, in `contracts/src/verifier/` (304 nSLOC): a port of
-  [partylikeits1983/leanSPHINCS](https://github.com/partylikeits1983/leanSPHINCS) `8c06e0d`, the gas-optimised version
-  of Nicolas Consigny's verifier, to leanVM's layout.
+- **The verifier**, in `contracts/lean-sphincs/` (628 nSLOC): ethereum/lean-sphincs' reference verifier
+  `LeanSphincs.sol` at 164608f, which its `evm/gen.py` generates, copied byte for byte with its tests (`PINNED`,
+  SHA-256 sums) and built with safu's compiler settings.
 - **[leanVM](https://github.com/leanEthereum/leanVM)'s signer**, in `sdk/wasm/vendor/leanvm`: `lean_sphincs` and
-  `keccak256` at b813e67, byte-identical but for `signing-key.patch` (+66 / −29 lines). `sdk/wasm/signer` builds them
-  for the SDK's wasm and a CLI for forge tests.
-- **safu's own, 159 nSLOC:** `Safu.sol` (36) accepts only registered leanSPHINCS owners, `SafuMigration.sol` (82)
-  upgrades existing Safes, `SafuOwner.sol` and `SafuOwnerFactory.sol` (37) give each key its owner contract, and
+  `keccak256` at d0eafcd, byte-identical but for `signing-key.patch` (+48 / −3 lines). `sdk/wasm/vendor/leanvm-b813e67`
+  keeps the b813e67 crates of Safu 2.0.5's keys (patch +66 / −29), so that those keys can sign their Safe's upgrade.
+  `sdk/wasm/signer` builds both for the SDK's wasm and a CLI for forge tests.
+- **safu's own, 170 nSLOC:** `Safu.sol` (36) accepts only registered leanSPHINCS owners, `SafuMigration.sol` (82)
+  upgrades existing Safes, `SafuOwner.sol` and `SafuOwnerFactory.sol` (48) give each key its owner contract, and
   `ILeanSphincsVerifier.sol` (4) is the verifier's interface.
 
-About 607 nSLOC new or changed in all; the rest is used as published.
+About 942 nSLOC new, changed or copied in all; the rest is used as published.
 
 ## Performance
 
@@ -38,25 +46,49 @@ own (accounts cold; 21,000 intrinsic gas, the EIP-7623 calldata floor and refund
 
 | | Gas |
 |---|---|
-| `LeanSphincsVerifier.verify`, valid signature | 76,555 (76,378–76,729) |
-| `SafuOwner.isValidSignature`, verifier cold | 84,022 |
-| Native transfer from a 1-of-1 Safe | 335,510 |
-| Native transfer from a 2-of-3 Safe | 645,390 |
-| SafuOwner deployment | 244,203 |
-| Upgrade of an ECDSA Safe (v1.4.1), 1-of-1 | 357,717 |
+| `LeanSphincsVerifier.verify`, valid signature | 98,545 (98,437–98,678) |
+| `SafuOwner.isValidSignature`, verifier cold | 105,150 |
+| Native transfer from a 1-of-1 Safe | 265,912 |
+| Native transfer from a 2-of-3 Safe | 478,700 |
+| SafuOwner deployment | 311,609 |
+| Upgrade of an ECDSA Safe (v1.4.1), 1-of-1 | 425,530 |
+| Upgrade of a Safu 2.0.5 Safe, 1-of-1 | 624,286 |
+| Upgrade of a Safu 2.0.5 Safe, 1-of-1, owner deployed beforehand | 340,140 |
 
-Transfers pay the EIP-7623 calldata floor: each signature adds 7,840 bytes of calldata, which the floor prices at about
-310,000 gas, above the about 221,000 its calldata and execution would cost otherwise. Upgrades deploy one owner contract
-per key and pay the standard cost instead.
+Each signature adds about 5,760 bytes of calldata. Up to two signatures, a transaction pays its standard cost, about
+211,000 gas per signature for its calldata and its verification; from three, the EIP-7623 calldata floor, about
+226,000 gas per signature, sets the price. Upgrades deploy one owner contract per key, unless the owners are deployed
+beforehand, as the relayer requires: then an upgrade from Safu 2.0.5 pays the floor of its 2.0.5 owners' 7,740-byte
+signatures.
 
-Signing, with the SDK's wasm in Node 24.9.0 on an Apple M3 Pro MacBook Pro (one thread, mean of 10): key generation
-60 ms, a fresh signer's first signature 121 ms (it builds the top tree first), each later signature 58 ms,
-verification 0.2 ms.
+Signing, with the SDK's wasm in Node 24.15.0 on an Apple M1 Pro MacBook Pro (one thread, mean of 10): key generation
+160 ms, a fresh signer's first signature 181 ms (it builds the top tree first), each later signature 23 ms,
+verification 0.4 ms.
+
+## Upgrading Safu 2.0.5 Safes
+
+Safu 2.0.5 owners hold leanSPHINCS keys of leanVM b813e67 (32-byte public keys, 7,740-byte signatures, 127-bit
+security), which Safu 2.0.6 does not accept. The same seed gives both keys, so a 2.0.5 Safe upgrades in place: its
+2.0.5 owners sign one `SafuMigration.migrate`, which installs the 2.0.6 keys of their seeds and clears the Safe's
+modules and guards. Before that, each owner registers its new key, signed through its 2.0.5 owner contract, so that the
+others can check the keys they install; the app does this when an unlocked owner opens the Safe, and an owner who has
+not registered can be left out.
 
 ## Deployments
 
-Safu 2.0.5 is deployed at the same addresses on Ethereum and Gnosis (CREATE2 through the deterministic deployer, salt
-0; codehashes in `contracts/deployments.json`), verified on Sourcify (both chains) and Blockscout (Ethereum).
+Safu 2.0.6 is not deployed yet: it waits for leanVM's pull request #1076 to merge. Built at the pinned commit, its
+contracts go to the same addresses on every chain (CREATE2 through the deterministic deployer, salt 0; codehashes in
+`contracts/deployments.json`):
+
+| Contract | Address |
+|---|---|
+| LeanSphincsVerifier | `0x5DFCF4eC8c53C430d9b2c7DC39cA8F0A863Ddaee` |
+| SafuOwnerFactory | `0xf3e505ef59Ec3e33D765B1D4710600aa5063E8E0` |
+| Safu | `0xF0361B007b53A08f39E0c0154039fB5A0Bc0ac86` |
+| SafuMigration | `0x9EeFD9Fe18170af196b85a9c12605a681d4Ac5bA` |
+
+Safu 2.0.5 is deployed at the same addresses on Ethereum and Gnosis, verified on Sourcify (both chains) and Blockscout
+(Ethereum); its deployment payloads are in `contracts/test/fixtures/deployments-2.0.5.json`.
 
 | Contract | Ethereum | Gnosis |
 |---|---|---|
@@ -67,13 +99,15 @@ Safu 2.0.5 is deployed at the same addresses on Ethereum and Gnosis (CREATE2 thr
 
 ## Credits
 
+Safu 2.0.6's verifier, the normative leanSPHINCS specification and its Python reference signer come from
+[ethereum/lean-sphincs](https://github.com/ethereum/lean-sphincs). The signer's core and its test vectors come from
+leanEthereum's [leanVM](https://github.com/leanEthereum/leanVM); the b813e67 signer kept for Safu 2.0.5's keys is also
+tested against [EthLib](https://github.com/ethereum/EthLib)'s vectors.
+
 safu stands on the post-quantum signature work of **Nicolas Consigny** in
-[nconsigny/SPHINCS-](https://github.com/nconsigny/SPHINCS-): the verifier in `contracts/src/verifier/` is a port of its
+[nconsigny/SPHINCS-](https://github.com/nconsigny/SPHINCS-): Safu 2.0.5's verifier, still deployed, is a port of its
 gas-optimised version, [partylikeits1983/leanSPHINCS](https://github.com/partylikeits1983/leanSPHINCS) by
 **Alexander John Lee**.
-
-The leanSPHINCS specification and the signer's core come from leanEthereum's
-[leanVM](https://github.com/leanEthereum/leanVM), with test vectors from [EthLib](https://github.com/ethereum/EthLib).
 
 It builds on Safe itself: the Safe v1.5.0 contracts in `contracts/src/safe/` (changes above) are
 [safe-smart-account](https://github.com/safe-fndn/safe-smart-account) by **Stefan George**, **Richard Meissner** and
@@ -81,5 +115,6 @@ the Safe team.
 
 ## License
 
-`contracts/`: LGPL-3.0-only (verifier: MIT) · `sdk/`: MIT (embedded contract bytecode stays LGPL, vendored leanVM
-code keeps leanVM's licences; see `sdk/NOTICE`) · `frontend/`, `backend/`: BUSL-1.1.
+`contracts/`: LGPL-3.0-only (verifier: MIT OR Apache-2.0; Safu 2.0.5's: MIT) · `sdk/`: MIT (embedded contract
+bytecode stays LGPL, vendored leanVM code keeps leanVM's licences; see `sdk/NOTICE`) · `frontend/`, `backend/`:
+BUSL-1.1.

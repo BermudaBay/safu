@@ -3,8 +3,10 @@ Copyright 2026 Hyperpool AG. Licensed under the MIT License (LICENSE).
 
 Parts under other licenses:
 - src/payloads.ts embeds the compiled contracts of contracts/: LGPL-3.0-only (contracts/LICENSE, contracts/COPYING);
-  the LeanSphincsVerifier in it is MIT (contracts/src/verifier/LICENSE).
-- wasm/vendor/leanvm, leanVM's lean_sphincs and keccak256 with safu's signing-key.patch, and what is built from it
-  (src/wasm/lean_sphincs_signer*):
-  leanVM's licences, wasm/vendor/leanvm/LICENSE-MIT (Copyright (c) 2026 leanEthereum) and
-  wasm/vendor/leanvm/LICENSE-APACHE.
+  the LeanSphincsVerifier in it, ethereum/lean-sphincs' LeanSphincs, is MIT OR Apache-2.0
+  (contracts/lean-sphincs/LICENSE-MIT, contracts/lean-sphincs/LICENSE-APACHE).
+- test/fixtures/safu-2.0.5-owners.json embeds Safu 2.0.5's compiled SafuOwnerFactory, LGPL-3.0-only, and its
+  LeanSphincsVerifier, MIT (contracts/test/legacy/v2.0.5/verifier/LICENSE).
+- wasm/vendor/leanvm (leanVM PR #1076 at d0eafcd, n18) and wasm/vendor/leanvm-b813e67 (leanVM b813e67, n16), leanVM's
+  lean_sphincs and keccak256 with safu's signing-key.patch, and what is built from them (src/wasm/lean_sphincs_signer*):
+  leanVM's licences, LICENSE-MIT (Copyright (c) 2026 leanEthereum) and LICENSE-APACHE in each of the two.

@@ -1,52 +1,51 @@
 # leanSPHINCS test vectors
 
-leanVM's leanSPHINCS test vectors as JSON, which forge reads with `vm.readFile` and `vm.parseJson*` (it cannot read
-YAML). `LeanSphincsFixtures.sol` loads them into structs; `test/LeanSphincsFixtures.t.sol` checks them.
+leanVM's leanSPHINCS test vectors as JSON, which forge reads with `vm.readFile` and `vm.parseJson*`.
+`LeanSphincsFixtures.sol` loads them into structs; `test/LeanSphincsFixtures.t.sol` checks them.
 
-`LeanSphincsOneLeafKey.sol` adds a key no vector covers: PK.seed 0 and an all-zero tree around top leaf 677, under
-which only the codeword's target sum can reject a signature. Its randomizer, counters and roots were found by search;
-`test/LeanSphincsSpec.t.sol` and `test/LeanSphincsDiff.t.sol` check each property they rely on.
+The scheme is `leanSPHINCS:n18:h5.5.18:k16a10w16v36T340`: a public key `PK.seed || PK.root` and a message are 36
+bytes, a signature 5646 bytes. ethereum/lean-sphincs specifies the same scheme, and its reference verifier
+(`lean-sphincs/src/LeanSphincs.sol`) accepts the known answer (`test/LeanSphincsVerifier.t.sol`).
 
 ## Pins
 
 | Source | Commit | Path | Licence |
 | --- | --- | --- | --- |
-| [leanVM](https://github.com/leanEthereum/leanVM) | `b813e6792f81be77b6b6bef8baae539a0426fe48` | `crates/lean_sphincs/tests/lean_sphincs/` | LICENSE-MIT and LICENSE-APACHE (no SPDX expression upstream) |
-| [EthLib](https://github.com/ethereum/EthLib) | `c4474ed422d83b6b735ef802ee43960abe1b788f` | `tests/cryptography/sphincs/`, vendored by leanVM as `ethlib/` | CC0-1.0 |
+| [leanVM](https://github.com/leanEthereum/leanVM) pull request #1076 | `d0eafcdc75e3f71390c8ed137381cb855474ddb1` | `crates/lean_sphincs/tests/lean_sphincs/` | LICENSE-MIT and LICENSE-APACHE (no SPDX expression upstream) |
 
 The converter refuses any input that differs from these SHA-256 pins:
 
 | Input (under the leanVM path) | SHA-256 |
 | --- | --- |
-| `ethlib/SHA256SUMS`, which pins every `data.yaml` | `3c19fed9db3c69960817550ad3efac63f67953d1264763258e388b37ad3c5a3e` |
-| `known_answer.hex` | `23b5637e7f8753607b50d673c80de4561eea54c75aea92d2674d2f011a136b81` |
+| `known_answer.hex` | `0a74b0ba492a2f158146ff23e907eccb3a83d1f8a46331f355f1d541c5fe2ad9` |
+| `known_answer_rejects.hex` | `0ab03addfab46c24b4f25390f05145c27e5961a92375d0675882b3e4c138762c` |
 
-It also requires `ethlib/COMMIT` to name EthLib `c4474ed`.
+The same files are vendored, byte for byte, in `sdk/wasm/vendor/leanvm/lean_sphincs/tests/lean_sphincs/`.
 
 ## Files
 
-Byte strings are lowercase hex with a `0x` prefix. Cases are sorted by name, which is the upstream case directory.
-`rejected` is `true` where upstream's `output` is `null`: an input of the wrong length. A rejected case's output is `0x`.
+Byte strings are lowercase hex with a `0x` prefix.
 
-| File | Source | Cases | Shape of each case |
+| File | Source | Cases | Shape |
 | --- | --- | --- | --- |
-| `key_gen.json` | `ethlib/key_gen/*/data.yaml` | 4, 2 rejected | `{ name, seed, rejected, publicKey }` |
-| `sign.json` | `ethlib/sign/*/data.yaml` | 5, 2 rejected | `{ name, seed, message, rejected, signature }` |
-| `verify.json` | `ethlib/verify/*/data.yaml` | 26: 3 verify, 19 do not, 4 rejected | `{ name, publicKey, message, signature, rejected, verifies }` |
 | `known_answer.json` | `known_answer.hex` | 1 | `{ seed, message, publicKey, signature }` |
-
-`key_gen.json`, `sign.json` and `verify.json` hold `{ "cases": [...] }`. `verifies` is `true` only where upstream's
-`output` is `true`. The public key is `PK.seed || PK.root` (32 bytes); a signature is 7740 bytes.
+| `rejects.json` | `known_answer_rejects.hex` | 21, every one rejected | `{ "cases": [{ name, publicKey, message, signature }] }` |
 
 `known_answer.hex` holds two lines, the public key and the signature. Its seed `SK.seed[i] = (37 i + 11) mod 256` and
-message `M[i] = 7 i + 3` are those of leanVM's `known_answer` test (`scheme.rs`); it equals EthLib's `*_known_answer`
-cases.
+message `M[i] = 7 i + 3` are those of leanVM's `known_answer` test (`tests/lean_sphincs/scheme.rs`).
+
+`known_answer_rejects.hex` holds one case a line, in upstream's order: the known answer with one bit flipped in the
+public key's two values, the message, the randomizer, the first FORS secret, the last FORS path node and each layer's
+counter, last chain value and last path node; then `digit_sum_{339,341}_{layer}`, the known answer with one layer's
+counter the first whose codeword sums to one less or one more than the target 340, every chain opened at its digit,
+so the target-sum check alone rejects them. Upstream's own test (`scheme.rs`, `known_answer_rejects`) checks both
+properties; `test/LeanSphincsFixtures.t.sol` and `test/LeanSphincsSpec.t.sol` check them again here.
 
 ## Regenerate
 
 ```sh
 git clone https://github.com/leanEthereum/leanVM leanVM
-git -C leanVM checkout b813e6792f81be77b6b6bef8baae539a0426fe48
+git -C leanVM checkout d0eafcdc75e3f71390c8ed137381cb855474ddb1
 node scripts/leansphincs-fixtures.mjs leanVM
 ```
 

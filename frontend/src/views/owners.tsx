@@ -1,4 +1,4 @@
-import { editOwners, MAX_THRESHOLD, type Call } from '@safu/sdk';
+import { editOwners, keyOwnerOf, MAX_THRESHOLD, safuVersion, type Call } from '@safu/sdk';
 import { Plus, Repeat, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type { Hex } from 'viem';
@@ -8,7 +8,7 @@ import { errMsg, isKey, sameHex, shortAddr } from '../lib/utils.ts';
 import { AddressText, Button, Card, Field, Input, Loading, Notice, Select } from '../ui/kit.tsx';
 import { Review } from './tx.tsx';
 
-/** Editable list of 32-byte PQ public keys. */
+/** Editable list of 36-byte PQ (n18) public keys. */
 export function KeyList({ keys, setKeys }: { keys: string[]; setKeys: (k: string[]) => void }) {
   const { account } = useApp();
   return (
@@ -18,7 +18,7 @@ export function KeyList({ keys, setKeys }: { keys: string[]; setKeys: (k: string
           key={i}
           label={account && sameHex(k, account.publicKey) ? `Owner ${i + 1} (you)` : `Owner ${i + 1}`}
           htmlFor={`key-${i}`}
-          error={k && !isKey(k.trim()) ? '32-byte public key, 0x…' : null}
+          error={k && !isKey(k.trim()) ? '36-byte public key, 0x…' : null}
           aside={<Button variant="ghost" size="icon-sm" aria-label="Remove owner" onClick={() => setKeys(keys.filter((_, j) => j !== i))}><Trash2 /></Button>}
         >
           <Input id={`key-${i}`} mono placeholder="0x… public key" value={k} onChange={(e) => setKeys(keys.map((x, j) => (j === i ? e.target.value : x)))} />
@@ -108,7 +108,7 @@ function OwnerFlow({ flow, keys, threshold, hidden, onCancel, onNext }: {
         <Field
           label="New owner"
           htmlFor="new-owner"
-          error={key && !isKey(key.trim()) ? '32-byte public key, 0x…' : null}
+          error={key && !isKey(key.trim()) ? '36-byte public key, 0x…' : null}
           hint={mine && <Button variant="link" size="sm" onClick={() => setKey(mine)}>Use my key</Button>}
         >
           <Input id="new-owner" mono autoFocus placeholder="0x… public key" value={key} onChange={(e) => setKey(e.target.value)} />
@@ -131,8 +131,8 @@ function OwnerFlow({ flow, keys, threshold, hidden, onCancel, onNext }: {
 
 /**
  * Owners and required confirmations as in Safe{Wallet}'s Setup: read as lists, changed one step at a time (add,
- * replace, remove, change threshold), each a flow that ends in the reviewed transaction. `onFocus` says when a flow is
- * open, so the page can show it alone.
+ * replace, remove, change threshold), each a flow that ends in the reviewed transaction; read-only on a rekey Safe.
+ * `onFocus` says when a flow is open, so the page can show it alone.
  */
 export function Owners({ onFocus }: { onFocus?: (open: boolean) => void }) {
   const app = useApp();
@@ -161,34 +161,41 @@ export function Owners({ onFocus }: { onFocus?: (open: boolean) => void }) {
     );
   }
   const n = keys.length;
+  const me = app.account ? keyOwnerOf(info, app.account) : undefined;
+  const editable = !info.rekey;
   return (
     <>
       <Card title="Owners">
         <p className="text-sm text-body">Owners have full control over this Safe: they propose, sign and execute transactions.</p>
+        {!editable && <Notice tone="warn" title={`Upgrade to Safu ${safuVersion} first`} />}
         <ul className="flex flex-col divide-y divide-border">
           {info.owners.map((o, i) => {
             const name = app.nameOf(o.address);
-            const you = !!app.account && sameHex(keys[i], app.account.publicKey);
+            const you = sameHex(o.address, me);
             return (
               <li key={o.address} className="flex items-center gap-2 py-2.5">
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   {(name || you) && <span className="truncate text-sm font-semibold text-ink">{name ?? 'You'}{name && you && <span className="font-normal text-mute"> (you)</span>}</span>}
-                  <AddressText address={keys[i]} lead={10} tail={8} truncate named={false} />
+                  <AddressText address={editable ? keys[i] : o.address} lead={10} tail={8} truncate named={false} />
                 </span>
-                <Button variant="ghost" size="icon-sm" aria-label="Replace owner" title="Replace owner" onClick={() => setFlow({ kind: 'replace', i })}><Repeat /></Button>
-                <Button variant="ghost" size="icon-sm" aria-label="Remove owner" title={n === 1 ? 'A Safe needs at least one owner' : 'Remove owner'} disabled={n === 1} onClick={() => setFlow({ kind: 'remove', i })}><Trash2 /></Button>
+                {editable && (
+                  <>
+                    <Button variant="ghost" size="icon-sm" aria-label="Replace owner" title="Replace owner" onClick={() => setFlow({ kind: 'replace', i })}><Repeat /></Button>
+                    <Button variant="ghost" size="icon-sm" aria-label="Remove owner" title={n === 1 ? 'A Safe needs at least one owner' : 'Remove owner'} disabled={n === 1} onClick={() => setFlow({ kind: 'remove', i })}><Trash2 /></Button>
+                  </>
+                )}
               </li>
             );
           })}
         </ul>
-        <Button variant="secondary" size="sm" className="self-start" onClick={() => setFlow({ kind: 'add' })}><Plus />Add owner</Button>
+        {editable && <Button variant="secondary" size="sm" className="self-start" onClick={() => setFlow({ kind: 'add' })}><Plus />Add owner</Button>}
       </Card>
       <Card title="Required confirmations">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-body">
             Any transaction requires the confirmation of <b className="text-ink">{info.threshold}</b> out of <b className="text-ink">{n}</b> owner{n === 1 ? '' : 's'}.
           </p>
-          <Button variant="secondary" size="sm" disabled={n === 1} title={n === 1 ? 'Add an owner first' : undefined} onClick={() => setFlow({ kind: 'threshold' })}>Change</Button>
+          {editable && <Button variant="secondary" size="sm" disabled={n === 1} title={n === 1 ? 'Add an owner first' : undefined} onClick={() => setFlow({ kind: 'threshold' })}>Change</Button>}
         </div>
       </Card>
     </>

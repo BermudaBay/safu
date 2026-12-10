@@ -24,7 +24,8 @@ export const nameAndAddr = (address: string, name?: string) => (name ? `${shortA
 
 export const sameHex = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
-export const isKey = (k: string): k is Hex => /^0x[0-9a-fA-F]{64}$/.test(k);
+/** A leanSPHINCS n18 public key, as Safu owners hold. */
+export const isKey = (k: string): k is Hex => /^0x[0-9a-fA-F]{72}$/.test(k);
 
 /** A USD value (8 decimals, as PRICE_DECIMALS) as Safe{Wallet} shows it: $1,234.56, or < $0.01 for dust. */
 export function usd(v: bigint, decimals = 8): string {

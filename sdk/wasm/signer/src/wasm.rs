@@ -7,45 +7,66 @@ fn js_error(error: crate::Error) -> JsError {
     JsError::new(&error.to_string())
 }
 
-/// A key in wasm memory, the only copy of SK.seed and SK.prf, which `free()` wipes; values derived in signing may stay.
-#[wasm_bindgen(js_name = Signer)]
-pub struct WasmSigner(crate::Signer);
+macro_rules! bindings {
+    ($scheme:ident, $signer:ident, $js_signer:literal, $js_key_gen:literal, $key_gen:ident, $js_verify:literal, $verify:ident) => {
+        /// A key in wasm memory, the only copy of SK.seed and SK.prf, which `free()` wipes; values derived in signing
+        /// may stay.
+        #[wasm_bindgen(js_name = $js_signer)]
+        pub struct $signer(crate::$scheme::Signer);
 
-#[wasm_bindgen(js_class = Signer)]
-impl WasmSigner {
-    /// The key of a 32-byte seed, the whole secret key; the seed's copy in wasm memory is wiped.
-    #[wasm_bindgen(constructor)]
-    pub fn new(seed: Vec<u8>) -> Result<WasmSigner, JsError> {
-        let seed = Zeroizing::new(seed);
-        crate::Signer::new(seed.as_slice()).map(WasmSigner).map_err(js_error)
-    }
+        #[wasm_bindgen(js_class = $js_signer)]
+        impl $signer {
+            /// The key of a 32-byte seed, the whole secret key; the seed's copy in wasm memory is wiped.
+            #[wasm_bindgen(constructor)]
+            pub fn new(seed: Vec<u8>) -> Result<$signer, JsError> {
+                let seed = Zeroizing::new(seed);
+                crate::$scheme::Signer::new(seed.as_slice())
+                    .map($signer)
+                    .map_err(js_error)
+            }
 
-    /// The 32-byte public key `PK.seed ‖ PK.root`.
-    #[wasm_bindgen(js_name = publicKey)]
-    pub fn public_key(&self) -> Vec<u8> {
-        self.0.public_key().to_vec()
-    }
+            /// The public key `PK.seed ‖ PK.root`.
+            #[wasm_bindgen(js_name = publicKey)]
+            pub fn public_key(&self) -> Vec<u8> {
+                self.0.public_key().to_vec()
+            }
 
-    /// The 7,740-byte signature of a 32-byte message, verified before it is returned.
-    pub fn sign(&self, message: &[u8]) -> Result<Vec<u8>, JsError> {
-        self.0
-            .sign(message)
-            .map(|signature| signature.to_vec())
-            .map_err(js_error)
-    }
+            /// The signature of a message, verified before it is returned.
+            pub fn sign(&self, message: &[u8]) -> Result<Vec<u8>, JsError> {
+                self.0
+                    .sign(message)
+                    .map(|signature| signature.to_vec())
+                    .map_err(js_error)
+            }
+        }
+
+        /// The public key `PK.seed ‖ PK.root` of a 32-byte seed, leaving no copy of the seed in wasm memory.
+        #[wasm_bindgen(js_name = $js_key_gen)]
+        pub fn $key_gen(seed: Vec<u8>) -> Result<Vec<u8>, JsError> {
+            let seed = Zeroizing::new(seed);
+            crate::$scheme::key_gen(seed.as_slice())
+                .map(|public_key| public_key.to_vec())
+                .map_err(js_error)
+        }
+
+        /// Whether a signature of a message verifies under a public key; an input of any other length throws.
+        #[wasm_bindgen(js_name = $js_verify)]
+        pub fn $verify(public_key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, JsError> {
+            crate::$scheme::verify(public_key, message, signature).map_err(js_error)
+        }
+    };
 }
 
-/// The 32-byte public key `PK.seed ‖ PK.root` of a 32-byte seed, leaving no copy of the seed in wasm memory.
-#[wasm_bindgen(js_name = keyGen)]
-pub fn key_gen(seed: Vec<u8>) -> Result<Vec<u8>, JsError> {
-    let seed = Zeroizing::new(seed);
-    crate::key_gen(seed.as_slice())
-        .map(|public_key| public_key.to_vec())
-        .map_err(js_error)
-}
+// leanVM pull request #1076's leanSPHINCS: 36-byte public keys and messages, 5,646-byte signatures.
+bindings!(n18, Signer, "Signer", "keyGen", key_gen, "verify", verify);
 
-/// Whether a 7,740-byte signature of a 32-byte message verifies under a 32-byte public key; any other length throws.
-#[wasm_bindgen]
-pub fn verify(public_key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, JsError> {
-    crate::verify(public_key, message, signature).map_err(js_error)
-}
+// leanVM b813e67's leanSPHINCS, Safu 2.0.5's owners: 32-byte public keys and messages, 7,740-byte signatures.
+bindings!(
+    n16,
+    SignerN16,
+    "SignerN16",
+    "keyGenN16",
+    key_gen_n16,
+    "verifyN16",
+    verify_n16
+);

@@ -2,7 +2,8 @@
 /* eslint-disable */
 
 /**
- * A key in wasm memory, the only copy of SK.seed and SK.prf, which `free()` wipes; values derived in signing may stay.
+ * A key in wasm memory, the only copy of SK.seed and SK.prf, which `free()` wipes; values derived in signing
+ * may stay.
  */
 export class Signer {
     free(): void;
@@ -12,35 +13,72 @@ export class Signer {
      */
     constructor(seed: Uint8Array | number[]);
     /**
-     * The 32-byte public key `PK.seed ‖ PK.root`.
+     * The public key `PK.seed ‖ PK.root`.
      */
     publicKey(): Uint8Array;
     /**
-     * The 7,740-byte signature of a 32-byte message, verified before it is returned.
+     * The signature of a message, verified before it is returned.
      */
     sign(message: Uint8Array | number[]): Uint8Array;
 }
 
 /**
- * The 32-byte public key `PK.seed ‖ PK.root` of a 32-byte seed, leaving no copy of the seed in wasm memory.
+ * A key in wasm memory, the only copy of SK.seed and SK.prf, which `free()` wipes; values derived in signing
+ * may stay.
+ */
+export class SignerN16 {
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * The key of a 32-byte seed, the whole secret key; the seed's copy in wasm memory is wiped.
+     */
+    constructor(seed: Uint8Array | number[]);
+    /**
+     * The public key `PK.seed ‖ PK.root`.
+     */
+    publicKey(): Uint8Array;
+    /**
+     * The signature of a message, verified before it is returned.
+     */
+    sign(message: Uint8Array | number[]): Uint8Array;
+}
+
+/**
+ * The public key `PK.seed ‖ PK.root` of a 32-byte seed, leaving no copy of the seed in wasm memory.
  */
 export function keyGen(seed: Uint8Array | number[]): Uint8Array;
 
 /**
- * Whether a 7,740-byte signature of a 32-byte message verifies under a 32-byte public key; any other length throws.
+ * The public key `PK.seed ‖ PK.root` of a 32-byte seed, leaving no copy of the seed in wasm memory.
+ */
+export function keyGenN16(seed: Uint8Array | number[]): Uint8Array;
+
+/**
+ * Whether a signature of a message verifies under a public key; an input of any other length throws.
  */
 export function verify(public_key: Uint8Array | number[], message: Uint8Array | number[], signature: Uint8Array | number[]): boolean;
+
+/**
+ * Whether a signature of a message verifies under a public key; an input of any other length throws.
+ */
+export function verifyN16(public_key: Uint8Array | number[], message: Uint8Array | number[], signature: Uint8Array | number[]): boolean;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_signer_free: (a: number, b: number) => void;
+    readonly __wbg_signern16_free: (a: number, b: number) => void;
     readonly keyGen: (a: number, b: number) => [number, number, number, number];
+    readonly keyGenN16: (a: number, b: number) => [number, number, number, number];
     readonly signer_new: (a: number, b: number) => [number, number, number];
     readonly signer_publicKey: (a: number) => [number, number];
     readonly signer_sign: (a: number, b: number, c: number) => [number, number, number, number];
+    readonly signern16_new: (a: number, b: number) => [number, number, number];
+    readonly signern16_publicKey: (a: number) => [number, number];
+    readonly signern16_sign: (a: number, b: number, c: number) => [number, number, number, number];
     readonly verify: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
+    readonly verifyN16: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;

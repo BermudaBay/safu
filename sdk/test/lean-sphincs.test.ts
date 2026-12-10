@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bytesToHex, concat, hexToBytes, keccak256, stringToBytes, stringToHex, type Hex } from 'viem';
-import { initSync, keyGen, Signer, verify } from '../src/index.ts';
+import { initSync, keyGen, keyGenN16, SCHEMES, Signer, SignerN16, verifierArgs, verify, verifyN16, verifyWith, type Scheme } from '../src/index.ts';
 import { initSync as initWasmSync, Signer as WasmSigner } from '../src/wasm/lean_sphincs_signer.js';
 import { WASM_BASE64 } from '../src/wasm/lean_sphincs_signer_inline.ts';
 
@@ -12,12 +13,24 @@ initSync();
 const wasmMemory = initWasmSync({ module: Uint8Array.from(atob(WASM_BASE64), (c) => c.charCodeAt(0)) }).memory;
 const WASM_DIR = fileURLToPath(new URL('../wasm/', import.meta.url));
 let built = false;
-const [knownPublicKey, knownSignature] = readFileSync(`${WASM_DIR}vendor/leanvm/lean_sphincs/tests/lean_sphincs/known_answer.hex`, 'utf8')
-  .trim()
-  .split('\n')
-  .map((line) => `0x${line}` as Hex);
+
+const knownAnswer = (dir: string) => {
+  const [publicKey, signature] = readFileSync(`${WASM_DIR}vendor/${dir}/lean_sphincs/tests/lean_sphincs/known_answer.hex`, 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => `0x${line}` as Hex);
+  return { publicKey, signature };
+};
 const seed = Uint8Array.from({ length: 32 }, (_, i) => 37 * i + 11);
-const message = bytesToHex(Uint8Array.from({ length: 32 }, (_, i) => 7 * i + 3));
+const messageOf = (length: number) => bytesToHex(Uint8Array.from({ length }, (_, i) => 7 * i + 3));
+
+/** Each scheme's calls and leanVM known answer (seed 37i + 11, message 7i + 3), and the top layer's authentication path
+ *  in a signature: the 10 nodes of the key's own subtree for n18 (the 8 above them are the same in every signature). */
+const schemes = {
+  n18: { Signer, keyGen, verify, cliScheme: 'n18', ...knownAnswer('leanvm'), message: messageOf(36), topPath: [5322, 5502] },
+  n16: { Signer: SignerN16, keyGen: keyGenN16, verify: verifyN16, cliScheme: 'n16', ...knownAnswer('leanvm-b813e67'), message: messageOf(32), topPath: [7580, 7740] },
+} as const;
+const each = Object.entries(schemes) as [Scheme, (typeof schemes)[Scheme]][];
 
 function cli(...args: string[]): string {
   if (!built) {
@@ -41,86 +54,150 @@ function fragmentCounts(secret: Uint8Array): number[] {
   return counts;
 }
 
+/** SK.prf of a seed: n16 Keccak-256("leanSPHINCS" ‖ SK.seed ‖ 1); n18 the last 32 of the n + 32 bytes of
+ *  SHAKE256(KEYS_PREFIX ‖ ADRSc(KEYS) ‖ SK.seed), KEYS_PREFIX being the name, zeros and the top tree's height 10. */
+function skPrf(scheme: Scheme, secret: Uint8Array): Uint8Array {
+  if (scheme === 'n16') return keccak256(concat([stringToBytes('leanSPHINCS'), secret, Uint8Array.of(1)]), 'bytes');
+  const prefix = new Uint8Array(18);
+  prefix.set(stringToBytes('leanSPHINCS'));
+  prefix[17] = 10;
+  const adrs = new Uint8Array(22);
+  adrs[9] = 9;
+  return createHash('shake256', { outputLength: 50 }).update(prefix).update(adrs).update(secret).digest().subarray(18);
+}
+
 function flip(hex: Hex, at: number): Hex {
   const b = hexToBytes(hex);
+  if (at >= b.length) throw new RangeError(`flip: byte ${at} of ${b.length}`);
   b[at] ^= 1;
   return bytesToHex(b);
 }
 
-test('the signer reproduces the leanVM b813e67 known answer', () => {
-  const signer = new Signer(seed);
-  assert.equal(signer.publicKey, knownPublicKey);
-  assert.equal(signer.sign(message), knownSignature);
-  assert.equal(keyGen(seed), knownPublicKey);
-  signer.dispose();
-});
-
-test('one signer signs message after message as fresh signers do', () => {
-  const signer = new Signer(seed);
-  const messages = [keccak256('0x01'), keccak256('0x02'), message];
-  const signatures = messages.map((m) => signer.sign(m));
-  messages.forEach((m, i) => {
-    const fresh = new Signer(seed);
-    assert.equal(fresh.sign(m), signatures[i]);
-    fresh.dispose();
-    assert.equal(verify(signer.publicKey, m, signatures[i]), true);
+test('the scheme lengths are those of the verifier contracts', () => {
+  assert.deepEqual(SCHEMES, {
+    n18: { publicKeyLength: 36, messageLength: 36, signatureLength: 5646 },
+    n16: { publicKeyLength: 32, messageLength: 32, signatureLength: 7740 },
   });
-  assert.equal(new Set(signatures.map((s) => s.slice(-320))).size, messages.length);
-  signer.dispose();
 });
 
-test('a live signer holds the only copy of its seed and SK.prf in wasm memory, and dispose() and keyGen() leave none', () => {
-  const secret = Uint8Array.from({ length: 32 }, (_, i) => 255 - 3 * i);
-  const prf = keccak256(concat([stringToBytes('leanSPHINCS'), secret, Uint8Array.of(1)]), 'bytes');
-  const signer = new Signer(secret);
-  assert.deepEqual(fragmentCounts(secret), [1, 1, 1, 1]);
-  assert.deepEqual(fragmentCounts(prf), [1, 1, 1, 1]);
-  signer.sign(message);
-  assert.deepEqual(fragmentCounts(secret), [1, 1, 1, 1]);
-  assert.deepEqual(fragmentCounts(prf), [1, 1, 1, 1]);
-  signer.dispose();
-  assert.deepEqual(fragmentCounts(secret), [0, 0, 0, 0]);
-  assert.deepEqual(fragmentCounts(prf), [0, 0, 0, 0]);
-  keyGen(secret);
-  assert.deepEqual(fragmentCounts(secret), [0, 0, 0, 0]);
-  assert.deepEqual(fragmentCounts(prf), [0, 0, 0, 0]);
+test("verifierArgs puts an n18 key's halves and the message's last 4 bytes at the start of zeroed words", () => {
+  const { publicKey, message, signature } = schemes.n18;
+  const [P, root, m0, m1, sig] = verifierArgs(publicKey, message, signature);
+  assert.equal(P, `0x${publicKey.slice(2, 38)}${'00'.repeat(14)}`);
+  assert.equal(root, `0x${publicKey.slice(38)}${'00'.repeat(14)}`);
+  assert.equal(m0, `0x${message.slice(2, 66)}`);
+  assert.equal(m1, `0x${message.slice(66)}${'00'.repeat(28)}`);
+  assert.equal(sig, signature);
+  const length = /expected a 36-byte public key and a 36-byte message/;
+  assert.throws(() => verifierArgs(schemes.n16.publicKey, message, signature), length);
+  assert.throws(() => verifierArgs(publicKey, schemes.n16.message, signature), length);
 });
 
-test('a signature verifies under its public key and message only', () => {
-  assert.equal(verify(knownPublicKey, message, knownSignature), true);
-  assert.equal(verify(knownPublicKey, keccak256(message), knownSignature), false);
-  assert.equal(verify(keyGen(new Uint8Array(32)), message, knownSignature), false);
-});
+for (const [scheme, s] of each) {
+  test(`${scheme}: the signer reproduces the leanVM known answer`, () => {
+    const signer = new s.Signer(seed);
+    assert.equal(signer.publicKey, s.publicKey);
+    assert.equal(signer.sign(s.message), s.signature);
+    assert.equal(s.keyGen(seed), s.publicKey);
+    assert.equal(s.verify(s.publicKey, s.message, s.signature), true);
+    signer.dispose();
+  });
 
-test('a signature with a flipped bit in any section or a flipped public key bit is rejected', () => {
-  for (const at of [0, 16, 4239, 4240, 4244, 5268, 5396, 5400, 6424, 6552, 6556, 7580, 7739]) {
-    assert.equal(verify(knownPublicKey, message, flip(knownSignature, at)), false, `signature byte ${at}`);
-  }
-  for (const at of [0, 16, 31]) {
-    assert.equal(verify(flip(knownPublicKey, at), message, knownSignature), false, `public key byte ${at}`);
-  }
-});
+  test(`${scheme}: one signer signs message after message as fresh signers do`, () => {
+    const signer = new s.Signer(seed);
+    const messages = [concat([keccak256('0x01'), s.message]), concat([keccak256('0x02'), s.message]), s.message].map(
+      (m) => m.slice(0, 2 + 2 * SCHEMES[scheme].messageLength) as Hex,
+    );
+    const signatures = messages.map((m) => signer.sign(m));
+    messages.forEach((m, i) => {
+      const fresh = new s.Signer(seed);
+      assert.equal(fresh.sign(m), signatures[i]);
+      fresh.dispose();
+      assert.equal(s.verify(signer.publicKey, m, signatures[i]), true);
+    });
+    const [start, end] = s.topPath;
+    assert.equal(new Set(signatures.map((sig) => sig.slice(2 + 2 * start, 2 + 2 * end))).size, messages.length);
+    signer.dispose();
+  });
 
-test('verify is false for a signature of the wrong length and throws for a public key or message of the wrong length', () => {
-  assert.equal(verify(knownPublicKey, message, `${knownSignature}00`), false);
-  assert.equal(verify(knownPublicKey, message, knownSignature.slice(0, -2) as Hex), false);
-  assert.equal(verify(knownPublicKey, message, '0x'), false);
-  assert.throws(() => verify(knownPublicKey.slice(0, -2) as Hex, message, knownSignature), /publicKey: expected 32 bytes, got 31/);
-  assert.throws(() => verify(knownPublicKey, `${message}00`, knownSignature), /message: expected 32 bytes, got 33/);
-});
+  test(`${scheme}: a live signer holds the only copy of its seed and SK.prf in wasm memory, and dispose() and keyGen() leave none`, () => {
+    const secret = Uint8Array.from({ length: 32 }, (_, i) => 255 - 3 * i);
+    const prf = skPrf(scheme, secret);
+    const signer = new s.Signer(secret);
+    assert.deepEqual(fragmentCounts(secret), [1, 1, 1, 1]);
+    assert.deepEqual(fragmentCounts(prf), [1, 1, 1, 1]);
+    signer.sign(s.message);
+    assert.deepEqual(fragmentCounts(secret), [1, 1, 1, 1]);
+    assert.deepEqual(fragmentCounts(prf), [1, 1, 1, 1]);
+    signer.dispose();
+    assert.deepEqual(fragmentCounts(secret), [0, 0, 0, 0]);
+    assert.deepEqual(fragmentCounts(prf), [0, 0, 0, 0]);
+    s.keyGen(secret);
+    assert.deepEqual(fragmentCounts(secret), [0, 0, 0, 0]);
+    assert.deepEqual(fragmentCounts(prf), [0, 0, 0, 0]);
+  });
 
-test('a seed or message of the wrong length throws', () => {
-  assert.throws(() => new Signer(new Uint8Array(31)), /seed: expected 32 bytes, got 31/);
-  assert.throws(() => keyGen(new Uint8Array(33)), /seed: expected 32 bytes, got 33/);
-  const signer = new Signer(seed);
-  assert.throws(() => signer.sign('0x00'), /message: expected 32 bytes, got 1/);
-  signer.dispose();
-});
+  test(`${scheme}: a signature verifies under its public key and message only`, () => {
+    assert.equal(s.verify(s.publicKey, flip(s.message, 0), s.signature), false);
+    assert.equal(s.verify(s.keyGen(new Uint8Array(32)), s.message, s.signature), false);
+  });
 
-test('a disposed signer refuses to sign', () => {
-  const signer = new Signer(seed);
-  signer.dispose();
-  assert.throws(() => signer.sign(message), /lean-sphincs: signer disposed/);
+  test(`${scheme}: a signature with a flipped bit anywhere or a flipped public key bit is rejected`, () => {
+    const length = SCHEMES[scheme].signatureLength;
+    for (let at = 0; at < length; at += 331) assert.equal(s.verify(s.publicKey, s.message, flip(s.signature, at)), false, `signature byte ${at}`);
+    assert.equal(s.verify(s.publicKey, s.message, flip(s.signature, length - 1)), false, 'last signature byte');
+    for (let at = 0; at < SCHEMES[scheme].publicKeyLength; at += 5) {
+      assert.equal(s.verify(flip(s.publicKey, at), s.message, s.signature), false, `public key byte ${at}`);
+    }
+  });
+
+  test(`${scheme}: verify is false for an input of the wrong length`, () => {
+    assert.equal(s.verify(s.publicKey, s.message, `${s.signature}00`), false);
+    assert.equal(s.verify(s.publicKey, s.message, s.signature.slice(0, -2) as Hex), false);
+    assert.equal(s.verify(s.publicKey, s.message, '0x'), false);
+    assert.equal(s.verify(s.publicKey.slice(0, -2) as Hex, s.message, s.signature), false);
+    assert.equal(s.verify(s.publicKey, `${s.message}00`, s.signature), false);
+  });
+
+  test(`${scheme}: a seed or message of the wrong length throws`, () => {
+    assert.throws(() => new s.Signer(new Uint8Array(31)), /seed: expected 32 bytes, got 31/);
+    assert.throws(() => s.keyGen(new Uint8Array(33)), /seed: expected 32 bytes, got 33/);
+    const signer = new s.Signer(seed);
+    const length = SCHEMES[scheme].messageLength;
+    assert.throws(() => signer.sign('0x00'), new RegExp(`message: expected ${length} bytes, got 1`));
+    signer.dispose();
+  });
+
+  test(`${scheme}: a disposed signer refuses to sign`, () => {
+    const signer = new s.Signer(seed);
+    signer.dispose();
+    assert.throws(() => signer.sign(s.message), /lean-sphincs: signer disposed/);
+  });
+
+  test(`${scheme}: the wasm signs, derives keys and verifies as the native CLI does`, () => {
+    const other = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
+    const otherHex = bytesToHex(other);
+    const digest = `0x${concat([keccak256(stringToHex('safu')), '0xa1b2c3d4']).slice(-2 * SCHEMES[scheme].messageLength)}` as Hex;
+    const signer = new s.Signer(other);
+    const signature = signer.sign(digest);
+    assert.equal(cli('--scheme', s.cliScheme, 'keygen', otherHex), signer.publicKey);
+    assert.equal(cli('--scheme', s.cliScheme, 'sign', otherHex, digest), signature);
+    assert.equal(cli('--scheme', s.cliScheme, 'verify', signer.publicKey, digest, signature), 'true');
+    assert.equal(cli('--scheme', s.cliScheme, 'verify', signer.publicKey, digest, flip(signature, 100)), 'false');
+    assert.equal(s.verify(signer.publicKey, digest, signature), true);
+    signer.dispose();
+  });
+}
+
+test('one seed has one key per scheme, and neither verifies the other scheme\'s signature', () => {
+  const n18 = schemes.n18;
+  const n16 = schemes.n16;
+  assert.notEqual(n18.publicKey.slice(0, 66), n16.publicKey);
+  assert.equal(verifyWith('n18', n18.publicKey, n18.message, n18.signature), true);
+  assert.equal(verifyWith('n16', n16.publicKey, n16.message, n16.signature), true);
+  assert.equal(verifyWith('n16', n18.publicKey, n18.message, n18.signature), false);
+  assert.equal(verifyWith('n18', n16.publicKey, n16.message, n16.signature), false);
+  assert.equal(verifyWith('n16', n16.publicKey, n16.message, n18.signature), false);
 });
 
 test('a signer whose wasm free() throws is disposed all the same', () => {
@@ -135,7 +212,7 @@ test('a signer whose wasm free() throws is disposed all the same', () => {
   } finally {
     WasmSigner.prototype.free = free;
   }
-  assert.throws(() => signer.sign(message), /lean-sphincs: signer disposed/);
+  assert.throws(() => signer.sign(schemes.n18.message), /lean-sphincs: signer disposed/);
 });
 
 test('initSync() overtaking init() keeps the instance that signers live in', () => {
@@ -144,30 +221,19 @@ const pending = init();
 initSync();
 const signer = new Signer(Uint8Array.from(${JSON.stringify([...seed])}));
 await pending;
-process.stdout.write(signer.sign(${JSON.stringify(message)}));`;
-  assert.equal(execFileSync(process.execPath, ['--input-type=module', '--eval', script], { encoding: 'utf8' }), knownSignature);
+process.stdout.write(signer.sign(${JSON.stringify(schemes.n18.message)}));`;
+  assert.equal(execFileSync(process.execPath, ['--input-type=module', '--eval', script], { encoding: 'utf8' }), schemes.n18.signature);
 });
 
 test('calls before init throw, and init() resolves to a working module', async () => {
   const fresh: typeof import('../src/lean-sphincs.ts') = await import(`../src/lean-sphincs.ts?${'uninitialized'}`);
   const uninitialized = /lean-sphincs: call init\(\) or initSync\(\) first/;
   assert.throws(() => fresh.keyGen(seed), uninitialized);
+  assert.throws(() => fresh.keyGenN16(seed), uninitialized);
   assert.throws(() => new fresh.Signer(seed), uninitialized);
-  assert.throws(() => fresh.verify(knownPublicKey, message, knownSignature), uninitialized);
+  assert.throws(() => new fresh.SignerN16(seed), uninitialized);
+  assert.throws(() => fresh.verify(schemes.n18.publicKey, schemes.n18.message, schemes.n18.signature), uninitialized);
   await fresh.init();
-  assert.equal(fresh.keyGen(seed), knownPublicKey);
-});
-
-test('the wasm signs, derives keys and verifies as the native CLI does', () => {
-  const other = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
-  const otherHex = bytesToHex(other);
-  const digest = keccak256(stringToHex('safu'));
-  const signer = new Signer(other);
-  const signature = signer.sign(digest);
-  assert.equal(cli('keygen', otherHex), signer.publicKey);
-  assert.equal(cli('sign', otherHex, digest), signature);
-  assert.equal(cli('verify', signer.publicKey, digest, signature), 'true');
-  assert.equal(cli('verify', signer.publicKey, digest, flip(signature, 100)), 'false');
-  assert.equal(verify(signer.publicKey, digest, signature), true);
-  signer.dispose();
+  assert.equal(fresh.keyGen(seed), schemes.n18.publicKey);
+  assert.equal(fresh.keyGenN16(seed), schemes.n16.publicKey);
 });

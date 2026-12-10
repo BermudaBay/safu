@@ -70,7 +70,7 @@ test('relay fee math: bps per asset rounded up, min fee without volume, none for
     [{ asset: token, amount: 501n }, { asset: zeroAddress, amount: 1n }]);
   const approve = contractCall(token, encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [safe, 1n] }));
   assert.deepEqual(relayFees(safe, approve, terms), [{ asset: zeroAddress, amount: 6_300_000_000_000n }]);
-  assert.deepEqual(relayFees(safe, editOwners([`0x${'01'.repeat(32)}`], 1), terms), []);
+  assert.deepEqual(relayFees(safe, editOwners([`0x${'01'.repeat(36)}`], 1), terms), []);
 });
 
 test('key proofs', { skip: fork }, async () => {
@@ -180,7 +180,7 @@ test('relay quote and refusals', { skip: fork }, async () => {
   const quote = await relayQuote(api, 1, safe, tx);
   assert.equal(quote.refundReceiver, receiver);
   assert.deepEqual(quote.fees, [{ asset: zeroAddress, amount: parseEther('0.000005') }]);
-  assert.ok(quote.gasPrice > 0n && quote.safeTxGas > 0n && quote.baseGas > 600_000n);
+  assert.ok(quote.gasPrice > 0n && quote.safeTxGas > 0n && quote.baseGas > 500_000n);
   const relayed = applyRelayQuote(tx, quote);
   const sign = (t: typeof tx) => ({ ...s1.signSafeTx({ chainId: 1, safe, tx: t }), kind: 'pq' as const });
   for (const [bad, re] of [
