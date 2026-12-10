@@ -33,9 +33,14 @@ contract SafuOwner {
     }
 
     function isValidSignature(bytes32 hash, bytes calldata signature) external view returns (bytes4) {
-        bytes memory message = bytes.concat(bytes4(0), keccak256(abi.encode(address(this), hash)));
-        (bool ok, bytes memory result) =
-            VERIFIER.staticcall(abi.encodeCall(ILeanSphincsVerifier.verify, (publicKey(), message, signature)));
+        // The message bytes4(0) ‖ k in the verifier's two words: its first 32 bytes, then its last 4 at the start of m1.
+        uint256 k = uint256(keccak256(abi.encode(address(this), hash)));
+        (bool ok, bytes memory result) = VERIFIER.staticcall(
+            abi.encodeCall(
+                ILeanSphincsVerifier.verify,
+                (bytes32(PK_SEED), bytes32(PK_ROOT), bytes32(k >> 32), bytes32(k << 224), signature)
+            )
+        );
         return ok && result.length == 32 && uint256(bytes32(result)) == 1 ? bytes4(0x1626ba7e) : bytes4(0xffffffff);
     }
 }

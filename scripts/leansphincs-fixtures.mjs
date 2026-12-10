@@ -3,10 +3,10 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const LEANVM_COMMIT = '23fc2efadd510794a15b5d6eea13a881c7cc6bb8';
-const KNOWN_ANSWER_SHA256 = 'cbf8c5a6d22b3ce2581076ff1ea7abc6545e5e0e2da4409ccfd472a66a1ac7b2';
-const REJECTS_SHA256 = '8531446af8da831ab3af09e8f9582ad0f3ba171c15a578c434ef3d35d62756d8';
-const LENGTHS = { publicKey: 36, message: 36, signature: 9930 };
+const LEANVM_COMMIT = 'd0eafcdc75e3f71390c8ed137381cb855474ddb1';
+const KNOWN_ANSWER_SHA256 = '0a74b0ba492a2f158146ff23e907eccb3a83d1f8a46331f355f1d541c5fe2ad9';
+const REJECTS_SHA256 = '0ab03addfab46c24b4f25390f05145c27e5961a92375d0675882b3e4c138762c';
+const LENGTHS = { publicKey: 36, message: 36, signature: 5646 };
 const REJECT_CASES = 21;
 
 if (process.argv.length !== 3) {

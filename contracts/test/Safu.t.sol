@@ -95,7 +95,7 @@ contract SafuTest is Base {
         bytes32 hash = keccak256("message");
         bytes32 digest = keccak256(abi.encode(address(owner), hash));
         bytes memory sig = sign(0, digest);
-        assertEq(sig.length, 9930);
+        assertEq(sig.length, 5646);
         assertEq(owner.isValidSignature(hash, sig), MAGIC);
 
         assertEq(owner.isValidSignature(bytes32(0), sig), INVALID, "wrong hash");

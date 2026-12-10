@@ -3,16 +3,20 @@ pragma solidity 0.8.39;
 
 import {Test, Vm} from "forge-std/Test.sol";
 import {VmSafe} from "forge-std/Vm.sol";
+import {LeanSphincs} from "../lean-sphincs/src/LeanSphincs.sol";
 import {ILeanSphincsVerifier} from "../src/verifier/ILeanSphincsVerifier.sol";
-import {LeanSphincsVerifier} from "../src/verifier/LeanSphincsVerifier.sol";
 import {KnownAnswer, LeanSphincsFixtures, RejectCase} from "./fixtures/leansphincs/LeanSphincsFixtures.sol";
 import {LeanSphincsSpec} from "./spec/LeanSphincsSpec.sol";
 
-/// Checks LeanSphincsVerifier input for input against the executable specification and the leanVM signer's CLI.
+/// Checks Safu's verifier (ethereum/lean-sphincs' LeanSphincs) input for input against the executable specification
+/// and the leanVM signer's CLI.
 contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
+    /// The verifier's inputs: PK.seed in P, PK.root in root, the message in m0 and m1, each at the start of its word.
     struct Input {
-        bytes publicKey;
-        bytes message;
+        bytes32 P;
+        bytes32 root;
+        bytes32 m0;
+        bytes32 m1;
         bytes sig;
     }
 
@@ -20,37 +24,39 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
     int32 private constant SIGNER_REJECTS = 2;
     uint256 private constant PUBLIC_KEY_LENGTH = 36;
     uint256 private constant MESSAGE_LENGTH = 36;
-    uint256 private constant SIGNATURE_LENGTH = 9930;
-    uint256 private constant NON_CANONICAL_SIGNATURE_OFFSET = 0x140;
+    uint256 private constant SIGNATURE_LENGTH = 5646;
+    uint256 private constant NON_CANONICAL_SIGNATURE_OFFSET = 0xc0;
     uint256 private constant NODE_LENGTH = 18;
     uint256 private constant COUNTER_LENGTH = 4;
-    uint256 private constant CHAINS = 72;
+    uint256 private constant CHAINS = 36;
     uint256 private constant LAYERS = 3;
     uint256 private constant FORS_START = 18;
-    uint256 private constant FORS_TREES = 28;
+    uint256 private constant FORS_TREES = 16;
     uint256 private constant FORS_HEIGHT = 10;
     uint256 private constant FORS_OPENING_LENGTH = (1 + FORS_HEIGHT) * NODE_LENGTH;
-    uint256 private constant BOTTOM_LAYER_START = 5562;
-    uint256 private constant MIDDLE_LAYER_START = 7006;
-    uint256 private constant TOP_LAYER_START = 8450;
-    uint256 private constant BOTTOM_HEIGHT = 8;
-    uint256 private constant MIDDLE_HEIGHT = 8;
-    uint256 private constant TOP_HEIGHT = 10;
+    uint256 private constant BOTTOM_LAYER_START = 3186;
+    uint256 private constant MIDDLE_LAYER_START = 3928;
+    uint256 private constant TOP_LAYER_START = 4670;
+    uint256 private constant BOTTOM_HEIGHT = 5;
+    uint256 private constant MIDDLE_HEIGHT = 5;
+    uint256 private constant TOP_HEIGHT = 18;
     uint256 private constant WOTS_SIGNATURE_LENGTH = COUNTER_LENGTH + CHAINS * NODE_LENGTH;
     uint256 private constant BOTTOM_LAYER_LENGTH = WOTS_SIGNATURE_LENGTH + BOTTOM_HEIGHT * NODE_LENGTH;
     uint256 private constant RANDOMIZER_AND_FORS_NODES = 1 + FORS_TREES * (1 + FORS_HEIGHT);
     uint256 private constant NODES =
         RANDOMIZER_AND_FORS_NODES + LAYERS * CHAINS + BOTTOM_HEIGHT + MIDDLE_HEIGHT + TOP_HEIGHT;
-    uint256 private constant MUTATION_KINDS = 7;
+    uint256 private constant MUTATION_KINDS = 8;
     uint256 private constant MUTATIONS_PER_SIGNATURE = 2 * MUTATION_KINDS;
     uint256 private constant MAX_CHANGED_BYTES = 16;
     uint256 private constant MAX_OVERWRITTEN_BYTES = 256;
     uint256 private constant SECTION_SWAPS = 3;
     uint256 private constant VALUE_CHANGES = 3;
+    /// The bytes of P, root and m1 the verifier reads; the rest of each word must be zero.
+    uint256 private constant MESSAGE_TAIL_LENGTH = MESSAGE_LENGTH - 32;
     uint256 private constant RANDOM_SIGNATURES_PER_RUN = 16;
     uint256 private constant GAS_SAMPLES = 128;
-    uint256 private constant ADMISSIBLE_SIGNATURE_GAS_CEILING = 93_500;
-    uint256 private constant EARLY_REJECT_GAS_CEILING = 50_500;
+    uint256 private constant ADMISSIBLE_SIGNATURE_GAS_CEILING = 99_500;
+    uint256 private constant EARLY_REJECT_GAS_CEILING = 59_500;
 
     ILeanSphincsVerifier private verifier;
     LeanSphincsSpec private spec;
@@ -61,7 +67,7 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
     }
 
     function setUp() public {
-        verifier = new LeanSphincsVerifier();
+        verifier = ILeanSphincsVerifier(address(new LeanSphincs()));
         spec = new LeanSphincsSpec();
     }
 
@@ -87,7 +93,7 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
 
     function test_verify_allThreeAcceptTheKnownAnswer() public {
         KnownAnswer memory answer = knownAnswer();
-        assertAllThreeGive(Input(answer.publicKey, answer.message, answer.signature), true);
+        assertAllThreeGive(input(answer.publicKey, answer.message, answer.signature), true);
     }
 
     function test_verify_allThreeRejectEveryRejectCase() public {
@@ -95,7 +101,7 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
         RejectCase[] memory cases = rejectCases();
         for (uint256 i; i < cases.length; ++i) {
             RejectCase memory c = cases[i];
-            assertAllThreeGive(Input(c.publicKey, c.message, c.signature), false);
+            assertAllThreeGive(input(c.publicKey, c.message, c.signature), false);
         }
     }
 
@@ -103,24 +109,16 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
         KnownAnswer memory answer = knownAnswer();
         uint256[3] memory cut = [uint256(1), NODE_LENGTH, TOP_HEIGHT * NODE_LENGTH];
         for (uint256 i; i < cut.length; ++i) {
-            assertAllThreeGive(Input(answer.publicKey, answer.message, withoutLast(answer.signature, cut[i])), false);
+            assertAllThreeGive(input(answer.publicKey, answer.message, withoutLast(answer.signature, cut[i])), false);
         }
     }
 
     function test_verify_bothAcceptTheKnownAnswerBehindANonCanonicalSignatureOffset() public view {
         KnownAnswer memory answer = knownAnswer();
-        bytes memory head = bytes.concat(
-            ILeanSphincsVerifier.verify.selector,
-            abi.encode(uint256(0x60), uint256(0xc0), NON_CANONICAL_SIGNATURE_OFFSET),
-            abi.encode(PUBLIC_KEY_LENGTH),
-            answer.publicKey,
-            new bytes(64 - PUBLIC_KEY_LENGTH)
-        );
+        Input memory known = input(answer.publicKey, answer.message, answer.signature);
         bytes memory data = bytes.concat(
-            head,
-            abi.encode(MESSAGE_LENGTH),
-            answer.message,
-            new bytes(64 - MESSAGE_LENGTH),
+            ILeanSphincsVerifier.verify.selector,
+            abi.encode(known.P, known.root, known.m0, known.m1, NON_CANONICAL_SIGNATURE_OFFSET),
             bytes32(type(uint256).max),
             abi.encode(SIGNATURE_LENGTH)
         );
@@ -136,11 +134,11 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
         bytes32 entropy
     ) public skippedUnderCoverage {
         bytes memory message = bytes.concat(messageHigh, messageLow);
-        Input memory signed = Input(signerPublicKey(seed), message, signerSignature(seed, message));
+        Input memory signed = input(signerPublicKey(seed), message, signerSignature(seed, message));
         assertAllThreeGive(signed, true);
         for (uint256 i; i < MUTATIONS_PER_SIGNATURE; ++i) {
-            Input memory input = mutated(signed, i % MUTATION_KINDS, keccak256(abi.encode(entropy, i)));
-            assertBothGive(input, signerAccepts(input));
+            Input memory changedInput = mutated(signed, i % MUTATION_KINDS, keccak256(abi.encode(entropy, i)));
+            assertBothGive(changedInput, signerAccepts(changedInput) && canonical(changedInput));
         }
     }
 
@@ -149,24 +147,27 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
         skippedUnderCoverage
     {
         for (uint256 i; i < RANDOM_SIGNATURES_PER_RUN; ++i) {
-            Input memory input = Input(
+            Input memory random = input(
                 bytes.concat(publicKey, bytes4(entropy)),
                 bytes.concat(message, bytes4(publicKey)),
                 randomBytes(keccak256(abi.encode(entropy, i)), SIGNATURE_LENGTH)
             );
-            bool accepted = verifies(input);
-            assertEq(spec.verify(input.publicKey, input.message, input.sig), accepted);
+            bool accepted = verifies(random);
+            assertEq(specVerifies(random), accepted);
             assertFalse(accepted);
         }
     }
 
     function testFuzz_verify_agreesWithTheSpecOnArbitraryInputs(
-        bytes calldata publicKey,
-        bytes calldata message,
+        bytes32 P,
+        bytes32 root,
+        bytes32 m0,
+        bytes32 m1,
         bytes calldata sig
     ) public view {
-        bool accepted = verifies(Input(publicKey, message, sig));
-        assertEq(spec.verify(publicKey, message, sig), accepted);
+        Input memory arbitrary = Input(P, root, m0, m1, sig);
+        bool accepted = verifies(arbitrary);
+        assertEq(specVerifies(arbitrary), accepted);
         assertFalse(accepted);
     }
 
@@ -190,7 +191,8 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
     function signerSignatureGas(uint256 sample) external returns (uint256) {
         bytes32 seed = keccak256(abi.encode("seed", sample));
         bytes memory message = bytes.concat(keccak256(abi.encode("message", sample)), bytes4(seed));
-        assertTrue(verifier.verify(signerPublicKey(seed), message, signerSignature(seed, message)));
+        Input memory signed = input(signerPublicKey(seed), message, signerSignature(seed, message));
+        assertTrue(verifier.verify(signed.P, signed.root, signed.m0, signed.m1, signed.sig));
         return vm.lastFrameGas().gasTotalUsed;
     }
 
@@ -200,7 +202,8 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
         bytes memory sig = randomBytes(entropy, SIGNATURE_LENGTH);
         bytes memory publicKey = randomBytes(keccak256(abi.encode(entropy, "publicKey")), PUBLIC_KEY_LENGTH);
         bytes memory message = randomBytes(keccak256(abi.encode(entropy, "message")), MESSAGE_LENGTH);
-        assertFalse(verifier.verify(publicKey, message, sig));
+        Input memory random = input(publicKey, message, sig);
+        assertFalse(verifier.verify(random.P, random.root, random.m0, random.m1, random.sig));
         return vm.lastFrameGas().gasTotalUsed;
     }
 
@@ -217,30 +220,59 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
         emit log_named_uint(string.concat(label, ", max"), most);
     }
 
-    function assertAllThreeGive(Input memory input, bool verdict) private {
-        assertEq(signerAccepts(input), verdict);
-        assertBothGive(input, verdict);
+    function assertAllThreeGive(Input memory given, bool verdict) private {
+        assertEq(signerAccepts(given), verdict);
+        assertBothGive(given, verdict);
     }
 
-    function assertBothGive(Input memory input, bool verdict) private view {
-        assertEq(verifies(input), verdict);
-        assertEq(spec.verify(input.publicKey, input.message, input.sig), verdict);
+    function assertBothGive(Input memory given, bool verdict) private view {
+        assertEq(verifies(given), verdict);
+        assertEq(specVerifies(given), verdict);
     }
 
-    function signerAccepts(Input memory input) private returns (bool) {
-        (bool rejected, bool accepted) = signerVerdict(input.publicKey, input.message, input.sig);
-        assertEq(
-            rejected,
-            input.publicKey.length != PUBLIC_KEY_LENGTH || input.message.length != MESSAGE_LENGTH
-                || input.sig.length != SIGNATURE_LENGTH
-        );
+    /// The signer's verdict on the 36-byte public key and message the input's words begin with; it never sees the
+    /// rest of the words, which `canonical` checks.
+    function signerAccepts(Input memory given) private returns (bool) {
+        (bool rejected, bool accepted) = signerVerdict(publicKeyOf(given), messageOf(given), given.sig);
+        assertEq(rejected, given.sig.length != SIGNATURE_LENGTH);
         return accepted;
     }
 
-    function verifies(Input memory input) private view returns (bool) {
-        return verdictOf(
-            address(verifier), abi.encodeCall(ILeanSphincsVerifier.verify, (input.publicKey, input.message, input.sig))
+    function verifies(Input memory given) private view returns (bool) {
+        return verdictOf(address(verifier), calldataOf(given));
+    }
+
+    function specVerifies(Input memory given) private view returns (bool) {
+        return verdictOf(address(spec), calldataOf(given));
+    }
+
+    function calldataOf(Input memory given) private pure returns (bytes memory) {
+        return abi.encodeCall(ILeanSphincsVerifier.verify, (given.P, given.root, given.m0, given.m1, given.sig));
+    }
+
+    /// The input of a 36-byte public key PK.seed ‖ PK.root and a 36-byte message.
+    function input(bytes memory publicKey, bytes memory message, bytes memory sig) private pure returns (Input memory) {
+        return Input(
+            word(publicKey, 0, NODE_LENGTH),
+            word(publicKey, NODE_LENGTH, NODE_LENGTH),
+            word(message, 0, 32),
+            word(message, 32, MESSAGE_TAIL_LENGTH),
+            sig
         );
+    }
+
+    function publicKeyOf(Input memory given) private pure returns (bytes memory) {
+        return bytes.concat(bytes18(given.P), bytes18(given.root));
+    }
+
+    function messageOf(Input memory given) private pure returns (bytes memory) {
+        return bytes.concat(given.m0, bytes4(given.m1));
+    }
+
+    /// Whether every byte after P's and root's 18 and m1's 4 is zero.
+    function canonical(Input memory given) private pure returns (bool) {
+        return uint256(given.P) << (8 * NODE_LENGTH) == 0 && uint256(given.root) << (8 * NODE_LENGTH) == 0
+            && uint256(given.m1) << (8 * MESSAGE_TAIL_LENGTH) == 0;
     }
 
     function verdictOf(address implementation, bytes memory data) private view returns (bool) {
@@ -291,20 +323,37 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
         return vm.tryFfi(args);
     }
 
-    function mutated(Input memory input, uint256 kind, bytes32 entropy) private pure returns (Input memory) {
-        bytes memory sig = bytes.concat(input.sig);
-        if (kind == 0) return Input(input.publicKey, input.message, xorBytes(sig, 1, entropy));
-        if (kind == 1) {
-            return Input(
-                input.publicKey, input.message, xorBytes(sig, 2 + draw(entropy, 0) % (MAX_CHANGED_BYTES - 1), entropy)
-            );
+    function mutated(Input memory given, uint256 kind, bytes32 entropy) private pure returns (Input memory out) {
+        out = Input(given.P, given.root, given.m0, given.m1, bytes.concat(given.sig));
+        if (kind == 0) {
+            out.sig = xorBytes(out.sig, 1, entropy);
+        } else if (kind == 1) {
+            out.sig = xorBytes(out.sig, 2 + draw(entropy, 0) % (MAX_CHANGED_BYTES - 1), entropy);
+        } else if (kind == 2) {
+            out.sig = overwriteRange(out.sig, entropy);
+        } else if (kind == 3) {
+            out.sig = swapNodes(out.sig, entropy);
+        } else if (kind == 4) {
+            out.sig = swapSections(out.sig, entropy);
+        } else if (kind == 5) {
+            out.sig = resized(out.sig, entropy);
+        } else if (kind == 6) {
+            if (draw(entropy, 0) % 2 == 0) {
+                bytes memory message = changed(messageOf(given), entropy);
+                (out.m0, out.m1) = (word(message, 0, 32), word(message, 32, MESSAGE_TAIL_LENGTH));
+            } else {
+                bytes memory publicKey = changed(publicKeyOf(given), entropy);
+                (out.P, out.root) = (word(publicKey, 0, NODE_LENGTH), word(publicKey, NODE_LENGTH, NODE_LENGTH));
+            }
+        } else {
+            // A nonzero bit after the 18 bytes of P or root, or after m1's 4.
+            uint256 which = draw(entropy, 0) % 3;
+            uint256 used = which == 2 ? MESSAGE_TAIL_LENGTH : NODE_LENGTH;
+            bytes32 bit = bytes32(uint256(1) << (draw(entropy, 1) % (8 * (32 - used))));
+            if (which == 0) out.P |= bit;
+            else if (which == 1) out.root |= bit;
+            else out.m1 |= bit;
         }
-        if (kind == 2) return Input(input.publicKey, input.message, overwriteRange(sig, entropy));
-        if (kind == 3) return Input(input.publicKey, input.message, swapNodes(sig, entropy));
-        if (kind == 4) return Input(input.publicKey, input.message, swapSections(sig, entropy));
-        if (kind == 5) return Input(input.publicKey, input.message, resized(sig, entropy));
-        if (draw(entropy, 0) % 2 == 0) return Input(input.publicKey, changed(input.message, entropy), sig);
-        return Input(changed(input.publicKey, entropy), input.message, sig);
     }
 
     function xorBytes(bytes memory sig, uint256 count, bytes32 entropy) private pure returns (bytes memory) {

@@ -3,8 +3,10 @@ pragma solidity 0.8.39;
 
 import {ILeanSphincsVerifier} from "../../src/verifier/ILeanSphincsVerifier.sol";
 
-/// @notice Executable specification of leanSPHINCS verification as leanVM pull request #1076 (23fc2ef)
-/// crates/lean_sphincs implements it, leanSPHINCS:n18:h8.8.10:k28a10:w4v72T142.
+/// @notice Executable specification of leanSPHINCS verification, leanSPHINCS:n18:h5.5.18:k16a10w16v36T340, as
+/// ethereum/lean-sphincs formal/Scheme/Spec.lean (164608f) specifies it and leanVM pull request #1076 (d0eafcd)
+/// crates/lean_sphincs implements it; the notices name leanVM's functions. Written for reading, not for gas: it is the
+/// oracle that lean-sphincs/src/LeanSphincs.sol is checked against, input for input.
 contract LeanSphincsSpec is ILeanSphincsVerifier {
     struct OtsKey {
         uint256 layer;
@@ -14,28 +16,26 @@ contract LeanSphincsSpec is ILeanSphincsVerifier {
 
     uint256 internal constant N = 18;
     uint256 internal constant COUNTER_LEN = 4;
-    uint256 internal constant W = 2;
+    uint256 internal constant W = 4;
     uint256 internal constant CHAIN_LEN = 1 << W;
-    uint256 internal constant V = 72;
-    uint256 internal constant TARGET_SUM = 142;
+    uint256 internal constant V = 36;
+    uint256 internal constant TARGET_SUM = 340;
     uint256 internal constant LAYERS = 3;
-    uint256 internal constant BOTTOM_HEIGHT = 8;
-    uint256 internal constant MIDDLE_HEIGHT = 8;
-    uint256 internal constant TOP_HEIGHT = 10;
+    uint256 internal constant BOTTOM_HEIGHT = 5;
+    uint256 internal constant MIDDLE_HEIGHT = 5;
+    uint256 internal constant TOP_HEIGHT = 18;
     uint256 internal constant H = BOTTOM_HEIGHT + MIDDLE_HEIGHT + TOP_HEIGHT;
-    uint256 internal constant FORS_TREES = 28;
+    uint256 internal constant FORS_TREES = 16;
     uint256 internal constant FORS_HEIGHT = 10;
     uint256 internal constant MD_BYTES = (FORS_TREES * FORS_HEIGHT + 7) / 8;
     uint256 internal constant TREE_INDEX_BYTES = (H - BOTTOM_HEIGHT + 7) / 8;
     uint256 internal constant LEAF_INDEX_BYTES = (BOTTOM_HEIGHT + 7) / 8;
-    uint256 internal constant DIGEST_BYTES = MD_BYTES + TREE_INDEX_BYTES + LEAF_INDEX_BYTES;
     uint256 internal constant FORS_OPENING_SIZE = N + FORS_HEIGHT * N;
-    uint256 internal constant PUBLIC_KEY_LEN = 2 * N;
     uint256 internal constant MESSAGE_LEN = 36;
     uint256 internal constant SIG_SIZE = N + FORS_TREES * FORS_OPENING_SIZE + LAYERS * (COUNTER_LEN + V * N) + H * N;
 
     /// @notice hash.rs CONTEXT, the signed context.
-    bytes internal constant CONTEXT = "leanSPHINCS:n18:h8.8.10:k28a10:w4v72T142";
+    bytes internal constant CONTEXT = "leanSPHINCS:n18:h5.5.18:k16a10w16v36T340";
 
     uint8 internal constant CHAIN = 0;
     uint8 internal constant WOTS_PK = 1;
@@ -44,18 +44,16 @@ contract LeanSphincsSpec is ILeanSphincsVerifier {
     uint8 internal constant FORS_ROOTS = 4;
     uint8 internal constant ENCODING = 7;
 
-    /// @notice scheme.rs verify: whether sig, of SIG_SIZE bytes, signs the MESSAGE_LEN-byte message under
-    /// publicKey = PK.seed ‖ PK.root.
-    function verify(bytes calldata publicKey, bytes calldata message, bytes calldata sig)
-        external
-        pure
-        returns (bool)
-    {
-        if (publicKey.length != PUBLIC_KEY_LEN || message.length != MESSAGE_LEN || sig.length != SIG_SIZE) return false;
-        bytes18 pkSeed = bytes18(publicKey[:N]);
-        bytes18 pkRoot = bytes18(publicKey[N:]);
+    /// @notice scheme.rs verify on the reference verifier's inputs: whether sig, of SIG_SIZE bytes, signs the message
+    /// m0 ‖ m1[0..4) under PK.seed ‖ PK.root = P[0..18) ‖ root[0..18). A nonzero byte after P's or root's 18 bytes or
+    /// after m1's 4 returns false, as the reference verifier does.
+    function verify(bytes32 P, bytes32 root, bytes32 m0, bytes32 m1, bytes calldata sig) external pure returns (bool) {
+        if (uint256(P) << (8 * N) != 0 || uint256(root) << (8 * N) != 0) return false;
+        if (uint256(m1) << (8 * (MESSAGE_LEN - 32)) != 0 || sig.length != SIG_SIZE) return false;
+        bytes18 pkSeed = bytes18(P);
+        bytes18 pkRoot = bytes18(root);
         (uint64 idx, uint256[FORS_TREES] memory leaves) =
-            digestFields(hMsg(digestAt(sig, 0), pkSeed, pkRoot, message));
+            digestFields(hMsg(digestAt(sig, 0), pkSeed, pkRoot, abi.encodePacked(m0, bytes4(m1))));
         bytes18 signed = forsRecover(pkSeed, idx, leaves, sig);
         for (uint256 layer; layer < LAYERS; ++layer) {
             OtsKey memory key = otsKeyOfIndex(layer, idx);
@@ -91,22 +89,15 @@ contract LeanSphincsSpec is ILeanSphincsVerifier {
         return abi.encodePacked(uint8(0), uint8(CONTEXT.length), CONTEXT);
     }
 
-    /// @notice hash.rs message_digest: the first DIGEST_BYTES of keccak256(X) ‖ keccak256(X ‖ 0x01), X = R ‖ PK.seed ‖
-    /// PK.root ‖ FRAME ‖ M.
-    function hMsg(bytes18 r, bytes18 pkSeed, bytes18 pkRoot, bytes memory message)
-        public
-        pure
-        returns (bytes memory digest)
-    {
-        bytes memory x = abi.encodePacked(r, pkSeed, pkRoot, frame(), message);
-        bytes memory both = abi.encodePacked(keccak256(x), keccak256(abi.encodePacked(x, uint8(1))));
-        digest = new bytes(DIGEST_BYTES);
-        for (uint256 i; i < DIGEST_BYTES; ++i) {
-            digest[i] = both[i];
-        }
+    /// @notice hash.rs message_digest: keccak256(X), X = R ‖ PK.seed ‖ PK.root ‖ FRAME ‖ M, all 32 bytes, of which
+    /// digestFields reads the first 24.
+    function hMsg(bytes18 r, bytes18 pkSeed, bytes18 pkRoot, bytes memory message) public pure returns (bytes memory) {
+        return abi.encodePacked(keccak256(abi.encodePacked(r, pkSeed, pkRoot, frame(), message)));
     }
 
-    /// @notice scheme.rs digest_fields: the index, tree then bottom leaf, and the leaf of each FORS tree.
+    /// @notice scheme.rs digest_fields: the leaf of each FORS tree, a bits each from the first MD_BYTES; then the index,
+    /// the bottom tree from the next three bytes modulo 2^(h - h_0) and the bottom leaf from the low h_0 bits of the
+    /// byte after them.
     function digestFields(bytes memory digest) public pure returns (uint64 idx, uint256[FORS_TREES] memory leaves) {
         for (uint256 c; c < FORS_TREES; ++c) {
             for (uint256 j; j < FORS_HEIGHT; ++j) {
@@ -172,7 +163,7 @@ contract LeanSphincsSpec is ILeanSphincsVerifier {
         return codeword(th(pkSeed, keyAdrs(key, ENCODING, 0, 0), abi.encodePacked(message, counter)));
     }
 
-    /// @notice wots.rs digits and codeword: the two-bit digits, most significant first, admissible if they sum to
+    /// @notice wots.rs digits and codeword: the four-bit digits, most significant first, admissible if they sum to
     /// TARGET_SUM.
     function codeword(bytes18 digest) public pure returns (bool admissible, uint256[V] memory x) {
         uint144 d = uint144(digest);
@@ -218,12 +209,12 @@ contract LeanSphincsSpec is ILeanSphincsVerifier {
         pure
         returns (bytes18)
     {
-        return th(
-            pkSeed, adrs(uint8(key.layer), key.tree, TREE, 0, uint32(z), uint32(j)), abi.encodePacked(left, right)
-        );
+        return
+            th(pkSeed, adrs(uint8(key.layer), key.tree, TREE, 0, uint32(z), uint32(j)), abi.encodePacked(left, right));
     }
 
-    /// @notice scheme.rs tree_fold: the root that key's leaf and the path of key's layer in sig reach.
+    /// @notice scheme.rs tree_fold: the root that key's leaf and the path of key's layer in sig reach. The top layer's
+    /// path is the kept subtree's nodes, then the surrogates above them: the verifier cannot tell them apart.
     function treeFold(bytes18 pkSeed, OtsKey memory key, bytes18 leaf, bytes calldata sig)
         public
         pure
