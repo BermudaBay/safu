@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-only
 pragma solidity 0.8.39;
 
-import {SafeStorage} from "../../../src/safe/libraries/SafeStorage.sol";
+import {SafeStorage} from "./safe/libraries/SafeStorage.sol";
 import {Safu} from "./Safu.sol";
 import {SafuOwnerFactory} from "./SafuOwnerFactory.sol";
 

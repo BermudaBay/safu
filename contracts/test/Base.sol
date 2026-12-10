@@ -93,13 +93,13 @@ abstract contract Base is Test {
     /// source-identical copies at their addresses.
     function deployAll() internal returns (address[] memory addresses) {
         if (ARACHNID.code.length == 0) vm.etch(ARACHNID, ARACHNID_CODE);
-        official("SafeProxyFactory.sol:SafeProxyFactory", SAFE_PROXY_FACTORY);
-        official("CompatibilityFallbackHandler.sol:CompatibilityFallbackHandler", COMPATIBILITY_FALLBACK_HANDLER);
-        official("MultiSend.sol:MultiSend", MULTI_SEND);
-        official("MultiSendCallOnly.sol:MultiSendCallOnly", MULTI_SEND_CALL_ONLY);
-        official("CreateCall.sol:CreateCall", CREATE_CALL);
-        official("SignMessageLib.sol:SignMessageLib", SIGN_MESSAGE_LIB);
-        official("SimulateTxAccessor.sol:SimulateTxAccessor", SIMULATE_TX_ACCESSOR);
+        official("src/safe/proxies/SafeProxyFactory.sol:SafeProxyFactory", SAFE_PROXY_FACTORY);
+        official("src/safe/handler/CompatibilityFallbackHandler.sol:CompatibilityFallbackHandler", COMPATIBILITY_FALLBACK_HANDLER);
+        official("src/safe/libraries/MultiSend.sol:MultiSend", MULTI_SEND);
+        official("src/safe/libraries/MultiSendCallOnly.sol:MultiSendCallOnly", MULTI_SEND_CALL_ONLY);
+        official("src/safe/libraries/CreateCall.sol:CreateCall", CREATE_CALL);
+        official("src/safe/libraries/SignMessageLib.sol:SignMessageLib", SIGN_MESSAGE_LIB);
+        official("src/safe/accessors/SimulateTxAccessor.sol:SimulateTxAccessor", SIMULATE_TX_ACCESSOR);
         handler = CompatibilityFallbackHandler(COMPATIBILITY_FALLBACK_HANDLER);
         proxyFactory = SafeProxyFactory(SAFE_PROXY_FACTORY);
         multiSendCallOnly = MultiSendCallOnly(MULTI_SEND_CALL_ONLY);

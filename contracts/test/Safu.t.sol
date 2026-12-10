@@ -68,7 +68,7 @@ contract SafuTest is Base {
         (bytes18 pkSeed, bytes18 pkRoot) = halves(pk);
         bytes memory initCode = bytes.concat(vm.getCode("src/SafuOwner.sol:SafuOwner"), abi.encode(verifier, pkSeed, pkRoot));
         assertEq(factory.ownerOf(pk), vm.computeCreate2Address(0, keccak256(initCode), address(factory)));
-        assertEq(keccak256(proxyFactory.proxyCreationCode()), keccak256(vm.getCode("SafeProxy.sol:SafeProxy")));
+        assertEq(keccak256(proxyFactory.proxyCreationCode()), keccak256(vm.getCode("src/safe/proxies/SafeProxy.sol:SafeProxy")));
     }
 
     function test_constructorGuards() public {

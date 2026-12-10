@@ -10,10 +10,13 @@ bytecode_hash = "none"
 cbor_metadata = false
 ffi = true
 fs_permissions = [{ access = "read", path = "./deployments.json" }, { access = "read", path = "./test/fixtures" }]
-ignored_warnings_from = ["src/safe"]
+ignored_warnings_from = ["src/safe", "test/legacy/v2.0.5/safe"]
 remappings = ["forge-std/=lib/forge-std/src/"]
 gas_limit = 30000000
-compilation_restrictions = [{ paths = "src/safe/**", version = "=0.8.39" }]
+compilation_restrictions = [
+    { paths = "src/safe/**", version = "=0.8.39" },
+    { paths = "test/legacy/v2.0.5/safe/**", version = "=0.8.39" },
+]
 
 # ethereum/lean-sphincs' own tests of its verifier, copied as is to lean-sphincs/ (see lean-sphincs/PINNED), with
 # upstream's settings that matter to them: via-ir (they are stack-deep) and no gas limit (their vectors make the test

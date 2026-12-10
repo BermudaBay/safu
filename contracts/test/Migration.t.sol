@@ -107,7 +107,7 @@ contract MigrationTest is Base {
 
     /// An ECDSA Safe (the vendored core, VERSION 1.5.0, with two guards and a module) migrates in place.
     function test_migrate_fromECDSASafe150() public {
-        migrateFromECDSASafe(deployCode("Safe.sol:Safe"));
+        migrateFromECDSASafe(deployCode("src/safe/Safe.sol:Safe"));
     }
 
     /// The vendored core reporting 1.4.1 passes the version check the same way.
