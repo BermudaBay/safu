@@ -64,7 +64,7 @@ macro_rules! scheme {
 
             const _: () = assert!($lean::SECRET_KEY_LEN == SECRET_KEY_LEN);
 
-            /// A boxed `SigningKey` with its top tree built once; calls wipe the stack they used, drop wipes the
+            /// A boxed `SigningKey` with its kept top tree built once; calls wipe the stack they used, drop wipes the
             /// secrets.
             pub struct Signer {
                 key: Box<SigningKey>,
@@ -124,8 +124,8 @@ macro_rules! scheme {
 }
 
 scheme!(
-    /// leanSPHINCS as leanVM pull request #1076 (23fc2ef) implements it, `leanSPHINCS:n18:h8.8.10:k28a10:w4v72T142`:
-    /// 36-byte public keys and messages, 9,930-byte signatures.
+    /// leanSPHINCS as leanVM pull request #1076 (d0eafcd) implements it, `leanSPHINCS:n18:h5.5.18:k16a10w16v36T340`:
+    /// 36-byte public keys and messages, 5,646-byte signatures, at most 340,000 signatures a key.
     n18,
     lean_sphincs
 );

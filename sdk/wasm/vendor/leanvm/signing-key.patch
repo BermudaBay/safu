@@ -1,6 +1,6 @@
 --- a/lean_sphincs/src/lib.rs
 +++ b/lean_sphincs/src/lib.rs
-@@ -37,7 +37,7 @@
+@@ -35,7 +35,7 @@
  
  pub use scheme::{LeanSphincsPublicKey, LeanSphincsSignature, verify};
  #[cfg(feature = "std")]
@@ -11,99 +11,59 @@
  
 --- a/lean_sphincs/src/scheme.rs
 +++ b/lean_sphincs/src/scheme.rs
-@@ -233,34 +233,71 @@
- /// and the top path, then the FORS instance and the two trees below.
+@@ -327,8 +327,53 @@
+ /// and the one-time keys' chains of a rebuilt tree are hashed together: they do not depend on each other.
  #[cfg(feature = "std")]
  pub fn sign(secret_key: &SecretKey, message: &Message) -> LeanSphincsSignature {
--    let sk = &ExpandedKey::new(secret_key);
--    let (pk, mut top) = keygen(sk);
--    let r = prf_msg(&sk.sk_prf, &sk.pk_seed, message);
--    let (idx, leaves) = index_and_leaves(&pk, &r, message);
--    let (mut signed, fors) = fors_open(sk, &OtsKey::of_index(0, idx), &leaves);
--    let mut paths = [[0; N]; H];
--    let layers = core::array::from_fn(|layer| {
--        let key = OtsKey::of_index(layer, idx);
--        let (counter, wots) = wots_sign(sk, &key, &signed).expect("a codeword within C_max counters (see `sign`)");
--        let levels = if layer == LAYERS - 1 {
--            core::mem::take(&mut top)
--        } else {
--            tree_levels(sk, &key)
--        };
--        for (z, node) in paths[path_range(layer)].iter_mut().enumerate() {
--            *node = levels[z][(key.leaf as usize >> z) ^ 1];
+-    let key = &ExpandedKey::new(secret_key);
+-    let top = TopTree::build(key);
 +    SigningKey::new(secret_key).sign(message)
 +}
 +
-+/// A secret key with its public key and top tree, built once for many [`sign`]s; its secrets are wiped on drop.
++/// A secret key with its public key and the top tree it keeps, built once for many [`sign`]s: a signature then skips
++/// the kept subtree's 565 thousand permutations. Its copies of `SK.seed` and `SK.prf` are wiped on drop.
 +#[cfg(feature = "std")]
 +pub struct SigningKey {
-+    sk: ExpandedKey,
-+    pk: LeanSphincsPublicKey,
-+    top: Vec<Vec<Digest>>,
++    key: ExpandedKey,
++    top: TopTree,
++    public_key: LeanSphincsPublicKey,
 +}
 +
 +#[cfg(feature = "std")]
 +impl SigningKey {
-+    /// `slh_keygen_internal`, keeping the top tree.
++    /// [`key_gen`], keeping the top tree.
 +    pub fn new(secret_key: &SecretKey) -> Self {
-+        let sk = ExpandedKey::new(secret_key);
-+        let (pk, top) = keygen(&sk);
-+        Self { sk, pk, top }
++        let key = ExpandedKey::new(secret_key);
++        let top = TopTree::build(&key);
++        let public_key = LeanSphincsPublicKey {
++            pk_seed: key.pk_seed,
++            root: top.root,
++        };
++        Self { key, top, public_key }
 +    }
 +
 +    /// The public key.
 +    pub fn public_key(&self) -> &LeanSphincsPublicKey {
-+        &self.pk
++        &self.public_key
 +    }
 +
 +    /// [`sign`] with the kept top tree.
 +    pub fn sign(&self, message: &Message) -> LeanSphincsSignature {
-+        let (sk, pk) = (&self.sk, &self.pk);
-+        let r = prf_msg(&sk.sk_prf, &sk.pk_seed, message);
-+        let (idx, leaves) = index_and_leaves(pk, &r, message);
-+        let (mut signed, fors) = fors_open(sk, &OtsKey::of_index(0, idx), &leaves);
-+        let mut paths = [[0; N]; H];
-+        let layers = core::array::from_fn(|layer| {
-+            let key = OtsKey::of_index(layer, idx);
-+            let (counter, wots) = wots_sign(sk, &key, &signed).expect("a codeword within C_max counters (see `sign`)");
-+            let below;
-+            let levels = if layer == LAYERS - 1 {
-+                &self.top
-+            } else {
-+                below = tree_levels(sk, &key);
-+                &below
-+            };
-+            for (z, node) in paths[path_range(layer)].iter_mut().enumerate() {
-+                *node = levels[z][(key.leaf as usize >> z) ^ 1];
-+            }
-+            signed = levels[LAYER_HEIGHTS[layer]][0];
-+            LayerSignature { counter, wots }
-+        });
-+        LeanSphincsSignature {
-+            randomizer: r,
-+            fors,
-+            layers,
-+            paths,
-         }
--        signed = levels[LAYER_HEIGHTS[layer]][0];
--        LayerSignature { counter, wots }
--    });
--    LeanSphincsSignature {
--        randomizer: r,
--        fors,
--        layers,
--        paths,
-     }
- }
- 
-+#[cfg(feature = "std")]
-+impl Drop for SigningKey {
-+    fn drop(&mut self) {
-+        zeroize::Zeroize::zeroize(&mut self.sk.sk_seed);
-+        zeroize::Zeroize::zeroize(&mut self.sk.sk_prf);
++        sign_with(&self.key, &self.top, message)
 +    }
 +}
 +
- /// `Tree.fold`: the root a key's leaf and its path reach.
- pub fn tree_fold(pk_seed: &PkSeed, key: &OtsKey, leaf: Digest, path: &[Digest]) -> Digest {
-     keccak256::path_fold(leaf, key.leaf as usize, path, |z, i, pair| {
++#[cfg(feature = "std")]
++impl Drop for SigningKey {
++    fn drop(&mut self) {
++        zeroize::Zeroize::zeroize(&mut self.key.sk_seed);
++        zeroize::Zeroize::zeroize(&mut self.key.sk_prf);
++    }
++}
++
++/// [`sign`] after its key derivation and [`TopTree::build`].
++#[cfg(feature = "std")]
++fn sign_with(key: &ExpandedKey, top: &TopTree, message: &Message) -> LeanSphincsSignature {
+     let mut r = prf_msg(&key.sk_prf, &key.pk_seed, message);
+     let mut attempts = 1;
+     let (idx, leaves) = loop {

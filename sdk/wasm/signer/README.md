@@ -4,11 +4,12 @@ leanSPHINCS over byte slices of checked lengths, in two parameter sets, each ven
 
 | Scheme | leanVM | Public key | Message | Signature | Used by |
 |---|---|---|---|---|---|
-| `n18` | pull request #1076, `23fc2ef` (`../vendor/leanvm`) | 36 bytes | 36 bytes | 9,930 bytes | Safu 2.0.6 owners |
+| `n18` | pull request #1076, `d0eafcd` (`../vendor/leanvm`) | 36 bytes | 36 bytes | 5,646 bytes | Safu 2.0.6 owners |
 | `n16` | `b813e67` (`../vendor/leanvm-b813e67`) | 32 bytes | 32 bytes | 7,740 bytes | Safu 2.0.5 owners, to sign their Safe's upgrade |
 
 A seed (`SK.seed`, the whole secret key) is 32 bytes in both, and one seed has a key in each. A public key is
-`PK.seed ‖ PK.root`. Signing is deterministic, and a signature is returned only after it verifies.
+`PK.seed ‖ PK.root`. Signing is deterministic, and a signature is returned only after it verifies. An `n18` key
+holds 143 bits for at most 340,000 signatures, which nothing here counts.
 
 - The wasm that `@safu/sdk` inlines (`sdk/src/wasm/lean_sphincs_signer*`, built by `scripts/build-wasm.sh`):
   `keyGen(seed)`, `new Signer(seed)` with `publicKey()`, `sign(message)` and `free()`, and
