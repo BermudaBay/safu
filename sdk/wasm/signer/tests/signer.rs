@@ -10,10 +10,12 @@ struct Scheme {
     public_key_len: usize,
     message_len: usize,
     signature_len: usize,
-    /// Bytes of a node, `n`.
-    n: usize,
+    /// The signature bytes of the top layer's path that depend on the signed leaf: all of it in n16, the kept
+    /// subtree's 10 nodes in n18 (the 8 surrogates after them are the same in every signature).
+    top_path: core::ops::Range<usize>,
     /// Signature bytes worth a flipped bit: the randomizer, a FORS secret, the last FORS node, then each layer's
-    /// counter (first and last byte), first chain value and first path node, and the last byte.
+    /// counter (first and last byte), first chain value and first path node, n18's first surrogate, and the last
+    /// byte.
     tampered: &'static [usize],
     key_gen: fn(&[u8]) -> Result<Vec<u8>, Error>,
     sign: fn(&[u8], &[u8]) -> Result<Vec<u8>, Error>,
@@ -27,10 +29,10 @@ const N18: Scheme = Scheme {
     known_answer: include_str!("../../vendor/leanvm/lean_sphincs/tests/lean_sphincs/known_answer.hex"),
     public_key_len: 36,
     message_len: 36,
-    signature_len: 9930,
-    n: 18,
+    signature_len: 5646,
+    top_path: 5322..5502,
     tampered: &[
-        0, 18, 5561, 5562, 5565, 5566, 6862, 7006, 7009, 7010, 8306, 8450, 8453, 8454, 9750, 9929,
+        0, 18, 3185, 3186, 3189, 3190, 3838, 3928, 3931, 3932, 4580, 4670, 4673, 4674, 5322, 5502, 5645,
     ],
     key_gen: |seed| n18::key_gen(seed).map(Vec::from),
     sign: |seed, message| n18::Signer::new(seed)?.sign(message).map(Vec::from),
@@ -52,7 +54,7 @@ const N16: Scheme = Scheme {
     public_key_len: 32,
     message_len: 32,
     signature_len: 7740,
-    n: 16,
+    top_path: 7580..7740,
     tampered: &[
         0, 16, 4239, 4240, 4243, 4244, 5268, 5396, 5399, 5400, 6424, 6552, 6555, 6556, 7580, 7739,
     ],
@@ -134,7 +136,7 @@ fn the_crate_root_is_n18() {
             lean_sphincs_signer::MESSAGE_LEN,
             lean_sphincs_signer::SIG_SIZE
         ),
-        (36, 36, 9930)
+        (36, 36, 5646)
     );
     assert_eq!((n16::PUB_KEY_SIZE, n16::MESSAGE_LEN, n16::SIG_SIZE), (32, 32, 7740));
     let message = N18.message();
@@ -197,7 +199,7 @@ fn a_held_signer_signs_every_message_as_a_fresh_key_does() {
             assert_eq!(*signature, (scheme.upstream_sign)(&seed(), message));
             assert_eq!((scheme.verify)(&public_key, message, signature), Ok(true));
         }
-        let top_path = |signature: &Vec<u8>| signature[scheme.signature_len - 10 * scheme.n..].to_vec();
+        let top_path = |signature: &Vec<u8>| signature[scheme.top_path.clone()].to_vec();
         assert_ne!(top_path(&signatures[0]), top_path(&signatures[1]), "{}", scheme.name);
         assert_ne!(top_path(&signatures[0]), top_path(&signatures[2]), "{}", scheme.name);
         assert_ne!(top_path(&signatures[1]), top_path(&signatures[2]), "{}", scheme.name);
@@ -299,8 +301,8 @@ fn errors_name_the_input_and_both_lengths_or_the_failed_verification() {
         "message: expected 36 bytes, got 0"
     );
     assert_eq!(
-        length("signature", 9930, 7740).to_string(),
-        "signature: expected 9930 bytes, got 7740"
+        length("signature", 5646, 7740).to_string(),
+        "signature: expected 5646 bytes, got 7740"
     );
     assert_eq!(Error::Unverified.to_string(), "signature does not verify");
 }
