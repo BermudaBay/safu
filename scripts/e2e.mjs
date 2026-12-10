@@ -298,13 +298,13 @@ async function main() {
     log(`relayed approve: receiver got refund ${r3.refund} + min fee ${RELAY_MIN_FEE} wei`);
 
     const carolUsdc = await usdcBalance(carol);
-    // The inner call now fails: the relayer re-measures its cost and refuses; the wallet executes it (nonce used, no markup).
+    // The inner call now fails: the relayer re-simulates it and refuses; the wallet executes it (nonce used, no markup).
     const failingTx = toSafeTx(erc20Transfer(USDC, carol, 1_000_000n), await nonceOf(safe));
     const relayedFailing = applyRelayQuote(failingTx, await relayQuote(api, CHAIN_ID, safe, failingTx));
     const fq = await api.proposeTx(CHAIN_ID, safe, relayedFailing, await pq(s1, safe)(relayedFailing));
     const signed = await api.addSignature(CHAIN_ID, fq.safeTxHash, await pq(s2, safe)(relayedFailing));
     await setUsdc(safe, 0n);
-    await assert.rejects(api.relay(CHAIN_ID, fq.safeTxHash), (e) => e.status === 409 && /baseGas below the relayer cost/.test(e.message));
+    await assert.rejects(api.relay(CHAIN_ID, fq.safeTxHash), (e) => e.status === 409 && /the call now fails/.test(e.message));
     const [eth4, usdc4] = [await client.getBalance({ address: receiver }), await usdcBalance(receiver)];
     const exec4 = await prepareExecution(client, { safe, tx: relayedFailing, signatures: packPqSignatures(signed.signatures), from: eoa.address });
     const receipt4 = await send('', exec4);
