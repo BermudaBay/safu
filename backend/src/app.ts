@@ -370,7 +370,9 @@ export function createApp(config: Config): Server {
     if (balance < maxGasRefund(tx)) bad('Safe balance below the max gas refund');
     // Headroom for two blocks of base fee rise, so a relayed tx cannot stall the relayer's nonces.
     if (tx.gasPrice < (baseFee * 81n) / 64n + tip) fail(409, 'gas above quote: re-quote or execute from your wallet');
-    const [inner] = await innerGas(client, q.safe, tx);
+    const [inner, success] = await innerGas(client, q.safe, tx);
+    // As the quote does: a failing call would cost its signers the refund and the nonce for nothing.
+    if (!success) fail(409, 'the call now fails: re-propose or execute from your wallet');
     if (tx.safeTxGas > inner * 3n + 50_000n || tx.safeTxGas > MAX_RELAY_SAFE_TX_GAS) bad('safeTxGas above the relayer limit');
     if (tx.baseGas + RELAY_GAS.cushion < relayBaseGas(tx, threshold, isPQ, inner, scheme)) fail(409, 'baseGas below the relayer cost: re-quote');
     const pack = isPQ ? packPqSignatures : packEcdsaSignatures;
