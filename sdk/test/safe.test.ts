@@ -211,14 +211,26 @@ const IMPOSTOR = getAddress('0x1111111111111111111111111111111111111111');
 /** Each address in `layouts` is a SafuOwner: an n18 one answers publicKey(), a Safu 2.0.5 (n16) one PUBLIC_KEY(). */
 type Layouts = Map<Address, { publicKey: Hex; n16: boolean }>;
 
-/** A Safe with `owners` on `singleton`. */
-function safeClient({ singleton, owners, layouts = new Map(), down = false }: { singleton: Address; owners: Address[]; layouts?: Layouts; down?: boolean }) {
+const GUARD_SLOT = '0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8';
+const MODULE_GUARD_SLOT = '0xb104e0b93118902c651344349b610029d694cfdec91c589c91ebafbcd0289947';
+/** A guard slot: one guard is its address, as in Safe; Safu 2.0.5 packs a list's first guard with the count of the others. */
+const guardSlot = (guards: Address[]) => toHex(guards.length ? (BigInt(guards.length - 1) << 160n) | BigInt(guards[0]) : 0n, { size: 32 });
+
+/** A Safe with `owners` and guards on `singleton`; only Safu 2.0.5 answers getGuards and getModuleGuards. */
+function safeClient({ singleton, owners, layouts = new Map(), down = false, guards = [], moduleGuards = [] }: {
+  singleton: Address; owners: Address[]; layouts?: Layouts; down?: boolean; guards?: Address[]; moduleGuards?: Address[];
+}) {
   const result = (functionName: string, value: unknown) => encodeFunctionResult({ abi: safeAbi, functionName, result: value } as never);
   return createPublicClient({
     transport: custom({
       async request({ method, params }) {
         if (method === 'eth_getCode') return params[0].toLowerCase() === SAFE.toLowerCase() || params[0].toLowerCase() === deployments.SafuMigration.toLowerCase() ? '0x6001' : '0x';
-        if (method === 'eth_getStorageAt') return pad(params[1] === pad('0x') ? singleton : zeroAddress);
+        if (method === 'eth_getStorageAt') {
+          const slot = (params[1] as Hex).toLowerCase();
+          if (slot === GUARD_SLOT) return guardSlot(guards);
+          if (slot === MODULE_GUARD_SLOT) return guardSlot(moduleGuards);
+          return pad(slot === pad('0x') ? singleton : zeroAddress);
+        }
         if (method === 'eth_getBalance') return '0x0';
         if (method !== 'eth_call') throw new Error(`unexpected ${method}`);
         const { to, data } = params[0] as { to: Address; data: Hex };
@@ -237,7 +249,8 @@ function safeClient({ singleton, owners, layouts = new Map(), down = false }: { 
         if (functionName === 'getThreshold') return result('getThreshold', 1n);
         if (functionName === 'nonce') return result('nonce', 0n);
         if (functionName === 'getModulesPaginated') return result('getModulesPaginated', [[], '0x0000000000000000000000000000000000000001']);
-        if (functionName === 'getGuards' || functionName === 'getModuleGuards') return result(functionName, []);
+        if (isAddressEqual(singleton, SAFU_205.singleton) && functionName === 'getGuards') return result(functionName, guards);
+        if (isAddressEqual(singleton, SAFU_205.singleton) && functionName === 'getModuleGuards') return result(functionName, moduleGuards);
         throw new Error(`unexpected call ${functionName}`);
       },
     }),
@@ -285,6 +298,19 @@ test("getSafe marks a Safu 2.0.5 Safe as rekey and reads its owners' n16 keys by
   assert.deepEqual(mixed.owners, [{ address: current.owners[0] }]);
   const back = await getSafe(safeClient({ singleton: deployments.Safu, ...old }), SAFE);
   assert.deepEqual(back.owners, old.owners.map((address) => ({ address })));
+});
+
+test('getSafe reads one guard per slot on Safu and ECDSA Safes, and the guard lists of Safu 2.0.5 by getGuards', async () => {
+  const [G1, G2, G3] = (['61', '62', '63'] as const).map((b) => getAddress(`0x${b.repeat(20)}`));
+  for (const singleton of [deployments.Safu, SAFE_141]) {
+    const guarded = await getSafe(safeClient({ singleton, owners: [EOA], guards: [G1], moduleGuards: [G2] }), SAFE);
+    assert.deepEqual([guarded.guards, guarded.moduleGuards], [[G1], [G2]]);
+    const none = await getSafe(safeClient({ singleton, owners: [EOA] }), SAFE);
+    assert.deepEqual([none.guards, none.moduleGuards], [[], []]);
+  }
+  // Read as an address, Safu 2.0.5's packed first slot would show only the first guard.
+  const old = await getSafe(safeClient({ singleton: SAFU_205.singleton, owners: [EOA], guards: [G1, G2, G3], moduleGuards: [G3] }), SAFE);
+  assert.deepEqual([old.guards, old.moduleGuards], [[G1, G2, G3], [G3]]);
 });
 
 test("keyOwnerOf finds an account's owner by the Safe's factory: the n16 key's on Safu 2.0.5, the n18 key's on Safu", () => {

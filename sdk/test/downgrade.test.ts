@@ -18,6 +18,10 @@ const E1 = getAddress('0xe1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1');
 const E2 = getAddress('0xe2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2');
 const RELAYER = getAddress('0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
 const SENTINEL = getAddress('0x0000000000000000000000000000000000000001');
+const GUARD_SLOT = '0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8';
+const MODULE_GUARD_SLOT = '0xb104e0b93118902c651344349b610029d694cfdec91c589c91ebafbcd0289947';
+/** A guard slot: one guard is its address, as in Safe; Safu 2.0.5 packs a list's first guard with the count of the others. */
+const guardSlot = (guards: Address[]) => toHex(guards.length ? (BigInt(guards.length - 1) << 160n) | BigInt(guards[0]) : 0n, { size: 32 });
 const migrationCode = readFileSync(new URL('./fixtures/safe-migration-1.5.0.hex', import.meta.url), 'utf8').trim() as Hex;
 
 /** Safe's OwnerManager list, to replay a batch's owner calls and catch a wrong prevOwner. */
@@ -51,8 +55,6 @@ function fakeClient(owners: Address[], { pq = true, singleton = deployments.Safu
   const getThreshold = encodeFunctionData({ abi: safeAbi, functionName: 'getThreshold' });
   const getOwners = encodeFunctionData({ abi: safeAbi, functionName: 'getOwners' });
   const getNonce = encodeFunctionData({ abi: safeAbi, functionName: 'nonce' });
-  const getGuards = encodeFunctionData({ abi: safeAbi, functionName: 'getGuards' });
-  const getModuleGuards = encodeFunctionData({ abi: safeAbi, functionName: 'getModuleGuards' });
   return createPublicClient({
     transport: custom({
       async request({ method, params }) {
@@ -60,7 +62,12 @@ function fakeClient(owners: Address[], { pq = true, singleton = deployments.Safu
           if (params[0].toLowerCase() === SAFE_MIGRATION.address.toLowerCase()) return code;
           return withCode.has(params[0].toLowerCase()) ? '0x6001' : '0x';
         }
-        if (method === 'eth_getStorageAt') return pad(pq ? singleton : '0x');
+        if (method === 'eth_getStorageAt') {
+          const slot = (params[1] as Hex).toLowerCase();
+          if (slot === GUARD_SLOT) return guardSlot(guards);
+          if (slot === MODULE_GUARD_SLOT) return guardSlot(moduleGuards);
+          return pad(pq && slot === pad('0x') ? singleton : '0x');
+        }
         if (method === 'eth_getBlockByNumber') return { number: '0x1', baseFeePerGas: '0x1', transactions: [] };
         if (method === 'eth_maxPriorityFeePerGas') return '0x1';
         if (method === 'eth_call') {
@@ -68,8 +75,6 @@ function fakeClient(owners: Address[], { pq = true, singleton = deployments.Safu
           if (data === getThreshold) return toHex(1, { size: 32 });
           if (data === getOwners) return encodeOwners(owners);
           if (data === getNonce) return toHex(nonce, { size: 32 });
-          if (data === getGuards) return encodeOwners(guards);
-          if (data === getModuleGuards) return encodeOwners(moduleGuards);
           const key = keyOf.get(to.toLowerCase());
           if (key) {
             if (down) throw new Error('rpc timeout');
@@ -152,7 +157,7 @@ test('downgrade: signing policy', async () => {
   const with_ = (cs: Call[]) => tx({ ...down, data: encodeMultiSend(cs) });
   await no(tx(down), /only a PQ Safe/, fakeClient(current, { pq: false }));
   await no(tx(down), /unexpected code/, fakeClient(current, { code: '0x6001' }));
-  // Only as the next tx (its prevOwner pointers are today's), and with no guard Safu keeps that the standard singleton would misread.
+  // Only as the next tx (its prevOwner pointers are today's), and with no guard left for the standard singleton to run or misread.
   await no(tx(down), /next tx/, fakeClient(current, { nonce: 1n }));
   await no(toSafeTx(down, 1n), /next tx/);
   await no(tx(down), /remove the guards/, fakeClient(current, { guards: [E2] }));
@@ -165,6 +170,7 @@ test('downgrade: signing policy', async () => {
   const old = { singleton: SAFU_205.singleton };
   const down205 = buildDowngradeTx({ chainId: 100, safe: SAFE, current: [PQ3, PQ4], owners: [E1], threshold: 1 });
   await checkSigningPolicy(fakeClient([PQ3, PQ4], old), SAFE, tx(down205));
+  await no(tx(down205), /remove the guards/, fakeClient([PQ3, PQ4], { ...old, guards: [E1, E2] }));
   const removes = (c: Call, o: Address) => {
     if (c.to !== SAFE) return false;
     const d = decodeFunctionData({ abi: safeAbi, data: c.data });

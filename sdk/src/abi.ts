@@ -6,6 +6,7 @@ export const safeAbi = parseAbi([
   'function getThreshold() view returns (uint256)',
   'function nonce() view returns (uint256)',
   'function getModulesPaginated(address start, uint256 pageSize) view returns (address[] array, address next)',
+  // Safu 2.0.5's guard lists. Safu 2.0.6 keeps one guard and one module guard, as Safe does (setGuard, setModuleGuard).
   'function getGuards() view returns (address[])',
   'function getModuleGuards() view returns (address[])',
   'function setup(address[] owners, uint256 threshold, address to, bytes data, address fallbackHandler, address paymentToken, uint256 payment, address paymentReceiver)',
@@ -19,6 +20,7 @@ export const safeAbi = parseAbi([
   'function setGuards(address[] guards)',
   'function setModuleGuards(address[] moduleGuards)',
   'function setGuard(address guard)',
+  'function setModuleGuard(address moduleGuard)',
   'function setFallbackHandler(address handler)',
   'function approveHash(bytes32 hashToApprove)',
   'event ExecutionSuccess(bytes32 txHash, uint256 payment)',
