@@ -8,14 +8,15 @@ import {LeanSphincsSpec} from "./spec/LeanSphincsSpec.sol";
 /// Checks the executable leanSPHINCS specification against leanVM pull request #1076's test vectors and layout.
 contract LeanSphincsSpecTest is Test, LeanSphincsFixtures {
     uint256 private constant N = 18;
-    uint256 private constant V = 72;
+    uint256 private constant V = 36;
     uint256 private constant LAYERS = 3;
-    uint256 private constant FORS_TREES = 28;
-    uint256 private constant CHAIN_END = 3;
-    uint256 private constant TARGET_SUM = 142;
+    uint256 private constant FORS_TREES = 16;
+    uint256 private constant LOWER_HEIGHT = 5;
+    uint256 private constant CHAIN_END = 15;
+    uint256 private constant TARGET_SUM = 340;
     uint256 private constant PUBLIC_KEY_LENGTH = 36;
     uint256 private constant MESSAGE_LENGTH = 36;
-    uint256 private constant SIGNATURE_LENGTH = 9930;
+    uint256 private constant SIGNATURE_LENGTH = 5646;
     uint256 private constant DIGIT_SUM_CASES = 6;
 
     LeanSphincsSpec private spec;
@@ -26,7 +27,7 @@ contract LeanSphincsSpecTest is Test, LeanSphincsFixtures {
 
     function test_verify_acceptsTheKnownAnswer() public view {
         KnownAnswer memory answer = knownAnswer();
-        assertTrue(spec.verify(answer.publicKey, answer.message, answer.signature));
+        assertTrue(specVerifies(answer.publicKey, answer.message, answer.signature));
     }
 
     function test_verify_rejectsEveryRejectCase() public {
@@ -34,7 +35,7 @@ contract LeanSphincsSpecTest is Test, LeanSphincsFixtures {
         RejectCase[] memory cases = rejectCases();
         for (uint256 i; i < cases.length; ++i) {
             RejectCase memory c = cases[i];
-            assertFalse(spec.verify(c.publicKey, c.message, c.signature), c.name);
+            assertFalse(specVerifies(c.publicKey, c.message, c.signature), c.name);
         }
     }
 
@@ -50,7 +51,7 @@ contract LeanSphincsSpecTest is Test, LeanSphincsFixtures {
             (bytes18 root, uint256[LAYERS] memory sums) = rootOfAnySum(c.publicKey, c.message, c.signature);
             assertEq(root, bytes18(slice(c.publicKey, N, N)), c.name);
             uint256 layer = uint8(bytes(c.name)[bytes(c.name).length - 1]) - uint8(bytes1("0"));
-            uint256 sum = startsWith(c.name, "digit_sum_141_") ? TARGET_SUM - 1 : TARGET_SUM + 1;
+            uint256 sum = startsWith(c.name, "digit_sum_339_") ? TARGET_SUM - 1 : TARGET_SUM + 1;
             for (uint256 l; l < LAYERS; ++l) {
                 assertEq(sums[l], l == layer ? sum : TARGET_SUM, c.name);
             }
@@ -71,25 +72,29 @@ contract LeanSphincsSpecTest is Test, LeanSphincsFixtures {
         } else {
             answer.signature[index - PUBLIC_KEY_LENGTH - MESSAGE_LENGTH] ^= mask;
         }
-        assertFalse(spec.verify(answer.publicKey, answer.message, answer.signature));
+        assertFalse(specVerifies(answer.publicKey, answer.message, answer.signature));
     }
 
     function testFuzz_verify_rejectsTheKnownAnswerAtAnyOtherLength(uint256 length) public view {
         length = bound(length, 0, 2 * SIGNATURE_LENGTH);
         vm.assume(length != SIGNATURE_LENGTH);
         KnownAnswer memory answer = knownAnswer();
-        assertFalse(spec.verify(answer.publicKey, answer.message, slice(answer.signature, 0, length)));
+        assertFalse(specVerifies(answer.publicKey, answer.message, slice(answer.signature, 0, length)));
     }
 
-    function test_verify_rejectsAPublicKeyOrMessageOfAnyOtherLength() public view {
+    /// P and root are 18 bytes and m1 4 bytes at the start of their words: a nonzero bit after any of them rejects.
+    function testFuzz_verify_rejectsANonzeroBitAfterTheKeyHalvesOrTheMessage(uint256 which, uint256 bit) public view {
         KnownAnswer memory answer = knownAnswer();
-        uint256[4] memory lengths = [uint256(0), 32, 35, 37];
-        for (uint256 i; i < lengths.length; ++i) {
-            bytes memory publicKey = slice(answer.publicKey, 0, lengths[i]);
-            bytes memory message = slice(answer.message, 0, lengths[i]);
-            assertFalse(spec.verify(publicKey, answer.message, answer.signature));
-            assertFalse(spec.verify(answer.publicKey, message, answer.signature));
-        }
+        bytes32[4] memory words = [
+            word(answer.publicKey, 0, N),
+            word(answer.publicKey, N, N),
+            word(answer.message, 0, 32),
+            word(answer.message, 32, MESSAGE_LENGTH - 32)
+        ];
+        which = [uint256(0), 1, 3][bound(which, 0, 2)];
+        uint256 used = which == 3 ? MESSAGE_LENGTH - 32 : N;
+        words[which] |= bytes32(uint256(1) << bound(bit, 0, 8 * (32 - used) - 1));
+        assertFalse(spec.verify(words[0], words[1], words[2], words[3], answer.signature));
     }
 
     function test_adrs_matchesTheLeanVmAddressLayout() public view {
@@ -100,33 +105,37 @@ contract LeanSphincsSpecTest is Test, LeanSphincsFixtures {
     }
 
     function test_frame_isTheContextFramedAsPureSlhDsa() public view {
-        assertEq(spec.frame(), bytes.concat(hex"0028", "leanSPHINCS:n18:h8.8.10:k28a10:w4v72T142"));
+        assertEq(spec.frame(), bytes.concat(hex"0028", "leanSPHINCS:n18:h5.5.18:k16a10w16v36T340"));
     }
 
-    function test_hMsg_isTwoKeccakCallsOnTheFramedMessage() public view {
+    function test_hMsg_isOneKeccakCallOnTheFramedMessage() public view {
         bytes18 r = bytes18(uint144(0x111111111111111111111111111111111111));
         bytes18 pkSeed = bytes18(uint144(0x0102030405060708090a0b0c0d0e0f101112));
         bytes18 root = bytes18(uint144(0x222222222222222222222222222222222222));
         bytes memory message = slice(knownAnswer().message, 0, MESSAGE_LENGTH);
-        bytes memory x = bytes.concat(r, pkSeed, root, hex"0028", "leanSPHINCS:n18:h8.8.10:k28a10:w4v72T142", message);
+        bytes memory x = bytes.concat(r, pkSeed, root, hex"0028", "leanSPHINCS:n18:h5.5.18:k16a10w16v36T340", message);
         assertEq(x.length, 132);
-        bytes memory digest = bytes.concat(keccak256(x), keccak256(bytes.concat(x, hex"01")));
-        assertEq(spec.hMsg(r, pkSeed, root, message), slice(digest, 0, 39));
+        assertEq(spec.hMsg(r, pkSeed, root, message), bytes.concat(keccak256(x)));
     }
 
-    function test_digestFields_readsTheTreeIndexModulo2To18AndTheLeafFromTheLastByte() public view {
-        bytes memory digest = new bytes(39);
-        (digest[35], digest[36], digest[37], digest[38]) = (0xff, 0x12, 0x34, 0x56);
-        (digest[0], digest[1], digest[34]) = (0xc0, 0x40, 0x01);
+    /// The FORS leaves from bytes 0 to 19, the bottom tree from bytes 20 to 22 modulo 2^23, the leaf from byte 23
+    /// modulo 2^5; bytes 24 to 31 are not read.
+    function test_digestFields_readsTheTreeIndexModulo2To23AndTheLeafFromByte23() public view {
+        bytes memory digest = new bytes(32);
+        (digest[20], digest[21], digest[22], digest[23]) = (0xff, 0x12, 0x34, 0x56);
+        (digest[0], digest[1], digest[19]) = (0xc0, 0x40, 0x01);
+        for (uint256 i = 24; i < 32; ++i) {
+            digest[i] = 0xff;
+        }
         (uint64 idx, uint256[FORS_TREES] memory leaves) = spec.digestFields(digest);
-        assertEq(idx, (uint64(0x31234) << 8) | 0x56);
+        assertEq(idx, (uint64(0x7f1234) << 5) | 0x16);
         assertEq(leaves[0], 0x301);
         assertEq(leaves[FORS_TREES - 1], 1);
     }
 
     function test_codeword_readsDigitsMostSignificantFirst() public view {
-        (, uint256[V] memory x) = spec.codeword(bytes18(uint144(0xc00000000000000000000000000000000001)));
-        assertEq(x[0], 3);
+        (, uint256[V] memory x) = spec.codeword(bytes18(uint144(0xf00000000000000000000000000000000001)));
+        assertEq(x[0], 15);
         assertEq(x[V - 1], 1);
         for (uint256 i = 1; i < V - 1; ++i) {
             assertEq(x[i], 0);
@@ -134,11 +143,12 @@ contract LeanSphincsSpecTest is Test, LeanSphincsFixtures {
     }
 
     function test_codeword_admitsExactlyTheTargetSum() public view {
-        (bool admissible,) = spec.codeword(bytes18(uint144(0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa5)));
+        // 32 nines and f, f, f, 7: 288 + 52 = 340
+        (bool admissible,) = spec.codeword(bytes18(uint144(0x99999999999999999999999999999999fff7)));
         assertTrue(admissible);
-        (admissible,) = spec.codeword(bytes18(uint144(0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa4)));
+        (admissible,) = spec.codeword(bytes18(uint144(0x99999999999999999999999999999999fff6)));
         assertFalse(admissible);
-        (admissible,) = spec.codeword(bytes18(uint144(0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa6)));
+        (admissible,) = spec.codeword(bytes18(uint144(0x99999999999999999999999999999999fff8)));
         assertFalse(admissible);
     }
 
@@ -154,7 +164,7 @@ contract LeanSphincsSpecTest is Test, LeanSphincsFixtures {
         node = spec.forsRecover(pkSeed, idx, leaves, sig);
         for (uint256 layer; layer < LAYERS; ++layer) {
             LeanSphincsSpec.OtsKey memory key = spec.otsKeyOfIndex(layer, idx);
-            uint256 offset = N + FORS_TREES * 11 * N + layer * (4 + V * N + 8 * N);
+            uint256 offset = N + FORS_TREES * 11 * N + layer * (4 + V * N + LOWER_HEIGHT * N);
             (, uint256[V] memory x) = spec.encode(pkSeed, key, node, uint32(bytes4(slice(sig, offset, 4))));
             bytes18[] memory ends = new bytes18[](V);
             for (uint256 i; i < V; ++i) {
@@ -164,6 +174,12 @@ contract LeanSphincsSpecTest is Test, LeanSphincsFixtures {
             }
             node = spec.treeFold(pkSeed, key, spec.wotsLeafHash(pkSeed, key, ends), sig);
         }
+    }
+
+    function specVerifies(bytes memory publicKey, bytes memory message, bytes memory sig) private view returns (bool) {
+        (bool success, bytes memory result) = address(spec).staticcall(verifyCalldata(publicKey, message, sig));
+        assertTrue(success);
+        return abi.decode(result, (bool));
     }
 
     function startsWith(string memory text, string memory prefix) private pure returns (bool) {

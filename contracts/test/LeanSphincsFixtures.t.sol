@@ -9,11 +9,13 @@ contract LeanSphincsFixturesTest is Test, LeanSphincsFixtures {
     uint256 private constant SEED_LENGTH = 32;
     uint256 private constant MESSAGE_LENGTH = 36;
     uint256 private constant PUBLIC_KEY_LENGTH = 36;
-    uint256 private constant SIGNATURE_LENGTH = 9930;
+    uint256 private constant SIGNATURE_LENGTH = 5646;
     uint256 private constant N = 18;
     uint256 private constant COUNTER_LENGTH = 4;
-    uint256 private constant CHAINS = 72;
-    uint256 private constant FORS_END = 5562;
+    uint256 private constant CHAINS = 36;
+    uint256 private constant FORS_END = 3186;
+    uint256 private constant MIDDLE_LAYER_START = 3928;
+    uint256 private constant TOP_LAYER_START = 4670;
 
     function test_knownAnswer_inputsAndLengths() public view {
         KnownAnswer memory answer = knownAnswer();
@@ -46,12 +48,12 @@ contract LeanSphincsFixturesTest is Test, LeanSphincsFixtures {
             "counter_2",
             "last_chain_value_2",
             "last_path_node_2",
-            "digit_sum_141_0",
-            "digit_sum_143_0",
-            "digit_sum_141_1",
-            "digit_sum_143_1",
-            "digit_sum_141_2",
-            "digit_sum_143_2"
+            "digit_sum_339_0",
+            "digit_sum_341_0",
+            "digit_sum_339_1",
+            "digit_sum_341_1",
+            "digit_sum_339_2",
+            "digit_sum_341_2"
         ];
         RejectCase[] memory cases = rejectCases();
         assertEq(cases.length, names.length);
@@ -73,14 +75,14 @@ contract LeanSphincsFixturesTest is Test, LeanSphincsFixtures {
             PUBLIC_KEY_LENGTH + MESSAGE_LENGTH,
             PUBLIC_KEY_LENGTH + MESSAGE_LENGTH + N,
             PUBLIC_KEY_LENGTH + MESSAGE_LENGTH + FORS_END - 1,
-            signatureByte(5562 + COUNTER_LENGTH - 1),
-            signatureByte(5562 + COUNTER_LENGTH + CHAINS * N - 1),
-            signatureByte(7006 - 1),
-            signatureByte(7006 + COUNTER_LENGTH - 1),
-            signatureByte(7006 + COUNTER_LENGTH + CHAINS * N - 1),
-            signatureByte(8450 - 1),
-            signatureByte(8450 + COUNTER_LENGTH - 1),
-            signatureByte(8450 + COUNTER_LENGTH + CHAINS * N - 1),
+            signatureByte(FORS_END + COUNTER_LENGTH - 1),
+            signatureByte(FORS_END + COUNTER_LENGTH + CHAINS * N - 1),
+            signatureByte(MIDDLE_LAYER_START - 1),
+            signatureByte(MIDDLE_LAYER_START + COUNTER_LENGTH - 1),
+            signatureByte(MIDDLE_LAYER_START + COUNTER_LENGTH + CHAINS * N - 1),
+            signatureByte(TOP_LAYER_START - 1),
+            signatureByte(TOP_LAYER_START + COUNTER_LENGTH - 1),
+            signatureByte(TOP_LAYER_START + COUNTER_LENGTH + CHAINS * N - 1),
             signatureByte(SIGNATURE_LENGTH - 1)
         ];
         bytes memory known = joined(knownAnswer());
@@ -96,7 +98,7 @@ contract LeanSphincsFixturesTest is Test, LeanSphincsFixtures {
     function test_rejectCases_digitSumChangesOneLayersCounterAndChains() public view {
         KnownAnswer memory answer = knownAnswer();
         RejectCase[] memory cases = rejectCases();
-        uint256[3] memory starts = [uint256(5562), 7006, 8450];
+        uint256[3] memory starts = [FORS_END, MIDDLE_LAYER_START, TOP_LAYER_START];
         for (uint256 i = 15; i < cases.length; ++i) {
             RejectCase memory c = cases[i];
             assertEq(c.publicKey, answer.publicKey, c.name);

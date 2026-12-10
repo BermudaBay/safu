@@ -10,6 +10,7 @@ import {MultiSendCallOnly} from "../src/safe/libraries/MultiSendCallOnly.sol";
 bytes32 constant FALLBACK_HANDLER_STORAGE_SLOT = 0x6c9a6c4a39284e37ed1cf53d337577d14212a4870fb976a4366c693b939918d5;
 bytes32 constant GUARD_STORAGE_SLOT = 0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8;
 bytes32 constant MODULE_GUARD_STORAGE_SLOT = 0xb104e0b93118902c651344349b610029d694cfdec91c589c91ebafbcd0289947;
+import {LeanSphincs} from "../lean-sphincs/src/LeanSphincs.sol";
 import {Safu} from "../src/Safu.sol";
 import {SafuMigration} from "../src/SafuMigration.sol";
 import {SafuOwnerFactory} from "../src/SafuOwnerFactory.sol";
@@ -104,7 +105,7 @@ abstract contract Base is Test {
         multiSendCallOnly = MultiSendCallOnly(MULTI_SEND_CALL_ONLY);
 
         addresses = new address[](4);
-        verifier = addresses[0] = create2(vm.getCode("src/verifier/LeanSphincsVerifier.sol:LeanSphincsVerifier"));
+        verifier = addresses[0] = create2(type(LeanSphincs).creationCode);
         factory = SafuOwnerFactory(addresses[1] = create2(bytes.concat(type(SafuOwnerFactory).creationCode, abi.encode(verifier))));
         singleton = Safu(payable(addresses[2] = create2(bytes.concat(type(Safu).creationCode, abi.encode(factory)))));
         migration = SafuMigration(

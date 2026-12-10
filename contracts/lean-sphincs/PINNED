@@ -1,0 +1,27 @@
+lean-sphincs  https://github.com/ethereum/lean-sphincs
+commit        164608fbb6652e77625b1d024ab85a8c738d808e (main). Upstream says: "Under audit. The scheme is currently
+              undergoing an audit and may change for security reasons. Do not use in production."
+scheme        leanSPHINCS:n18:h5.5.18:k16a10w16v36T340, the scheme leanVM pull request #1076 implements at d0eafcd
+              (sdk/wasm/vendor/leanvm): its verifier accepts leanVM's known answer (../test/LeanSphincsVerifier.t.sol)
+spec          formal/Scheme/Spec.lean, the normative Lean specification; evm/sphincs.py, the Python reference signer
+licence       MIT OR Apache-2.0 (the files' SPDX expression); LICENSE-MIT and LICENSE-APACHE, the repository's own
+
+Copied byte for byte to this directory (SHA256SUMS; upstream's evm/gas.json pins the same hashes of the first two as
+verifier_sha256 and test_sha256):
+  src/LeanSphincs.sol     <- evm/src/LeanSphincs.sol, the reference verifier evm/gen.py generates
+  test/LeanSphincs.t.sol  <- evm/test/LeanSphincs.t.sol, its tests (26: the Python signer's vectors, rejects, changed
+                             lengths and padding); it imports ../src/LeanSphincs.sol, so it runs here as is
+  LICENSE-MIT             <- LICENSE-MIT
+  LICENSE-APACHE          <- LICENSE-APACHE
+
+Safu deploys LeanSphincs as its verifier ("LeanSphincsVerifier" in deployments.json), built with this repository's
+compiler settings (foundry.toml's default profile), not upstream's (solc 0.8.33, via-ir, 1,000,000 runs, cancun), so
+upstream's gas figure (evm/gas.json) is not this build's. SafuOwner calls verify(P, root, m0, m1, sig)
+(src/verifier/ILeanSphincsVerifier.sol). Upstream's tests run in foundry.toml's lean-sphincs profile, with upstream's
+via-ir and unbounded gas limit: they deploy their own LeanSphincs, built in that profile.
+
+Check, from contracts/:
+  (cd lean-sphincs && shasum -a 256 -c SHA256SUMS)
+  diff <lean-sphincs>/evm/src/LeanSphincs.sol lean-sphincs/src/LeanSphincs.sol
+  diff <lean-sphincs>/evm/test/LeanSphincs.t.sol lean-sphincs/test/LeanSphincs.t.sol
+  FOUNDRY_PROFILE=lean-sphincs forge test

@@ -39,9 +39,11 @@ if (keccak256(SAFE_PROXY_CREATION_CODE) !== '0x941b3e88811b2f33b8e26783c7407d2e9
   throw new Error('SafeProxy creation code');
 }
 
-// [name, source, constructor args, immutable values in declaration order]; `a` holds the addresses known so far.
+// [name, source, constructor args, immutable values in declaration order, contract if not the name]; `a` holds the
+// addresses known so far. The verifier is ethereum/lean-sphincs' LeanSphincs (contracts/lean-sphincs/PINNED), built
+// with the default profile's settings.
 const contracts = [
-  ['LeanSphincsVerifier', 'src/verifier/LeanSphincsVerifier.sol', () => [], () => []],
+  ['LeanSphincsVerifier', 'lean-sphincs/src/LeanSphincs.sol', () => [], () => [], 'LeanSphincs'],
   ['SafuOwnerFactory', 'src/SafuOwnerFactory.sol', (a) => [a.LeanSphincsVerifier], (a) => [a.LeanSphincsVerifier]],
   ['Safu', 'src/Safu.sol', (a) => [a.SafuOwnerFactory], (a) => [a.SafuOwnerFactory]],
   [
@@ -53,8 +55,8 @@ const contracts = [
 ];
 
 // The runtime code as deployed: the artifact with its immutables filled in.
-const runtime = (name, source, values) => {
-  const { object, immutableReferences = {} } = artifact(name, source).deployedBytecode;
+const runtime = (name, contract, source, values) => {
+  const { object, immutableReferences = {} } = artifact(contract, source).deployedBytecode;
   const ids = Object.keys(immutableReferences).sort((x, y) => x - y);
   if (ids.length !== values.length) throw new Error(`${name}: ${ids.length} immutables, ${values.length} values`);
   let code = object.slice(2);
@@ -67,12 +69,12 @@ const runtime = (name, source, values) => {
   return `0x${code}`;
 };
 
-const payloads = contracts.map(([name, source, args, immutables]) => {
-  const { abi, bytecode } = artifact(name, source);
+const payloads = contracts.map(([name, source, args, immutables, contract = name]) => {
+  const { abi, bytecode } = artifact(contract, source);
   const inputs = abi.find((x) => x.type === 'constructor')?.inputs ?? [];
   const initCode = concat([bytecode.object, encodeAbiParameters(inputs, args(addresses))]);
   const address = getCreate2Address({ from: ARACHNID, salt: zeroHash, bytecode: initCode });
-  const codehash = keccak256(runtime(name, source, immutables(addresses, address)));
+  const codehash = keccak256(runtime(name, contract, source, immutables(addresses, address)));
   addresses[name] = address;
   return { name, official: false, to: ARACHNID, data: concat([zeroHash, initCode]), address, codehash };
 });
