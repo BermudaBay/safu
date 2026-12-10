@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-only
 /* solhint-disable one-contract-per-file */
 pragma solidity >=0.7.0 <0.9.0;
-import {GuardList} from "./../common/GuardList.sol";
 import {SelfAuthorized} from "./../common/SelfAuthorized.sol";
 import {IERC165} from "./../interfaces/IERC165.sol";
 import {IModuleManager} from "./../interfaces/IModuleManager.sol";
@@ -56,7 +55,7 @@ abstract contract BaseModuleGuard is IModuleGuard {
  * @author Stefan George - @Georgi87
  * @author Richard Meissner - @rmeissner
  */
-abstract contract ModuleManager is SelfAuthorized, GuardList, Executor, IModuleManager {
+abstract contract ModuleManager is SelfAuthorized, Executor, IModuleManager {
     // SENTINEL_MODULES is used to traverse `modules`, so that:
     //      1. `modules[SENTINEL_MODULES]` contains the first module
     //      2. `modules[last_module]` points back to SENTINEL_MODULES
@@ -84,42 +83,41 @@ abstract contract ModuleManager is SelfAuthorized, GuardList, Executor, IModuleM
     }
 
     /**
-     * @notice Runs pre-execution checks for module transactions with every enabled module guard, in order.
+     * @notice Runs pre-execution checks for module transactions if a guard is enabled.
      * @param to Target address of module transaction.
-     * @param value Native token value of module transaction.
+     * @param value Ether value of module transaction.
      * @param data Data payload of module transaction.
-     * @param operation Operation type (0 for `CALL`, 1 for `DELEGATECALL`) of the module transaction.
-     * @return guards Guards to be used for the post-execution checks, read once like in {preExecutionChecks}.
-     * @return guardHashes The hash each guard returned from {IModuleGuard.checkModuleTransaction}, by position.
+     * @param operation Operation type of module transaction.
+     * @return guard Guard to be used for checking.
+     * @return guardHash Hash returned from the guard tx check.
      */
     function preModuleExecution(
         address to,
         uint256 value,
         bytes memory data,
         Enum.Operation operation
-    ) internal returns (address[] memory guards, bytes32[] memory guardHashes) {
+    ) internal returns (address guard, bytes32 guardHash) {
         onBeforeExecTransactionFromModule(to, value, data, operation);
-        guards = getModuleGuards();
+        guard = getModuleGuard();
 
-        // Only allow-listed modules are allowed.
+        // Only whitelisted modules are allowed.
         if (msg.sender == SENTINEL_MODULES || modules[msg.sender] == address(0)) revertWithError("GS104");
 
-        guardHashes = new bytes32[](guards.length);
-        for (uint256 i = 0; i < guards.length; ++i) {
-            guardHashes[i] = IModuleGuard(guards[i]).checkModuleTransaction(to, value, data, operation, msg.sender);
+        if (guard != address(0)) {
+            guardHash = IModuleGuard(guard).checkModuleTransaction(to, value, data, operation, msg.sender);
         }
     }
 
     /**
-     * @notice Runs post-execution checks for module transactions with the guards of the pre-execution checks, in reverse order.
-     * @dev Emits event based on module transaction success.
-     * @param guards Guards returned by {preModuleExecution}.
-     * @param guardHashes Hashes returned by {preModuleExecution}.
+     * @notice Runs post-execution checks for module transactions if a guard is enabled.
+     * @param guardHash Hash returned from the guard during pre execution check.
      * @param success Boolean flag indicating if the call succeeded.
+     * @param guard Guard to be used for checking.
+     * @dev Emits event based on module transaction success.
      */
-    function postModuleExecution(address[] memory guards, bytes32[] memory guardHashes, bool success) internal {
-        for (uint256 i = guards.length; i > 0; --i) {
-            IModuleGuard(guards[i - 1]).checkAfterModuleExecution(guardHashes[i - 1], success);
+    function postModuleExecution(address guard, bytes32 guardHash, bool success) internal {
+        if (guard != address(0)) {
+            IModuleGuard(guard).checkAfterModuleExecution(guardHash, success);
         }
         if (success) emit ExecutionFromModuleSuccess(msg.sender);
         else emit ExecutionFromModuleFailure(msg.sender);
@@ -159,9 +157,9 @@ abstract contract ModuleManager is SelfAuthorized, GuardList, Executor, IModuleM
         bytes memory data,
         Enum.Operation operation
     ) external override returns (bool success) {
-        (address[] memory guards, bytes32[] memory guardHashes) = preModuleExecution(to, value, data, operation);
+        (address guard, bytes32 guardHash) = preModuleExecution(to, value, data, operation);
         success = execute(to, value, data, operation, type(uint256).max);
-        postModuleExecution(guards, guardHashes, success);
+        postModuleExecution(guard, guardHash, success);
     }
 
     /**
@@ -173,7 +171,7 @@ abstract contract ModuleManager is SelfAuthorized, GuardList, Executor, IModuleM
         bytes memory data,
         Enum.Operation operation
     ) external override returns (bool success, bytes memory returnData) {
-        (address[] memory guards, bytes32[] memory guardHashes) = preModuleExecution(to, value, data, operation);
+        (address guard, bytes32 guardHash) = preModuleExecution(to, value, data, operation);
         success = execute(to, value, data, operation, type(uint256).max);
         /* solhint-disable no-inline-assembly */
         /// @solidity memory-safe-assembly
@@ -189,7 +187,7 @@ abstract contract ModuleManager is SelfAuthorized, GuardList, Executor, IModuleM
             returndatacopy(add(returnData, 0x20), 0, returndatasize())
         }
         /* solhint-enable no-inline-assembly */
-        postModuleExecution(guards, guardHashes, success);
+        postModuleExecution(guard, guardHash, success);
     }
 
     /**
@@ -257,16 +255,32 @@ abstract contract ModuleManager is SelfAuthorized, GuardList, Executor, IModuleM
     /**
      * @inheritdoc IModuleManager
      */
-    function setModuleGuards(address[] calldata moduleGuards) external override authorized {
-        writeGuards(MODULE_GUARD_STORAGE_SLOT, moduleGuards, type(IModuleGuard).interfaceId, "GS301");
-        emit ChangedModuleGuards(moduleGuards);
+    function setModuleGuard(address moduleGuard) external override authorized {
+        if (moduleGuard != address(0) && !IModuleGuard(moduleGuard).supportsInterface(type(IModuleGuard).interfaceId))
+            revertWithError("GS301");
+
+        bytes32 slot = MODULE_GUARD_STORAGE_SLOT;
+        /* solhint-disable no-inline-assembly */
+        /// @solidity memory-safe-assembly
+        assembly {
+            sstore(slot, moduleGuard)
+        }
+        /* solhint-enable no-inline-assembly */
+        emit ChangedModuleGuard(moduleGuard);
     }
 
     /**
-     * @inheritdoc IModuleManager
+     * @dev Internal method to retrieve the current module guard
+     * @return moduleGuard The address of the guard
      */
-    function getModuleGuards() public view override returns (address[] memory moduleGuards) {
-        return readGuards(MODULE_GUARD_STORAGE_SLOT);
+    function getModuleGuard() internal view returns (address moduleGuard) {
+        bytes32 slot = MODULE_GUARD_STORAGE_SLOT;
+        /* solhint-disable no-inline-assembly */
+        /// @solidity memory-safe-assembly
+        assembly {
+            moduleGuard := sload(slot)
+        }
+        /* solhint-enable no-inline-assembly */
     }
 
     /**

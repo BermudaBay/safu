@@ -2,7 +2,7 @@
 pragma solidity >=0.7.0 <0.9.0;
 
 import {FallbackManager} from "./base/FallbackManager.sol";
-import {GuardManager} from "./base/GuardManager.sol";
+import {ITransactionGuard, GuardManager} from "./base/GuardManager.sol";
 import {ModuleManager} from "./base/ModuleManager.sol";
 import {OwnerManager} from "./base/OwnerManager.sol";
 import {NativeCurrencyPaymentFallback} from "./common/NativeCurrencyPaymentFallback.sol";
@@ -152,21 +152,27 @@ contract Safe is
             );
             checkSignatures(msg.sender, txHash, signatures);
         }
-        address[] memory guards = preExecutionChecks(
-            // Transaction info
-            to,
-            value,
-            data,
-            operation,
-            safeTxGas,
-            // Payment info
-            baseGas,
-            gasPrice,
-            gasToken,
-            refundReceiver,
-            // Signature info
-            signatures
-        );
+        address guard = getGuard();
+        {
+            if (guard != address(0)) {
+                ITransactionGuard(guard).checkTransaction(
+                    // Transaction info
+                    to,
+                    value,
+                    data,
+                    operation,
+                    safeTxGas,
+                    // Payment info
+                    baseGas,
+                    gasPrice,
+                    gasToken,
+                    refundReceiver,
+                    // Signature info
+                    signatures,
+                    msg.sender
+                );
+            }
+        }
 
         // We require some gas to emit the events (at least 2500) after the execution and some to perform code until the execution (500)
         // We also include the 1/64 in the check that is not sent along with a call to counteract potential shortings because of EIP-150
@@ -199,7 +205,11 @@ contract Safe is
             if (success) emit ExecutionSuccess(txHash, payment);
             else emit ExecutionFailure(txHash, payment);
         }
-        postExecutionChecks(guards, txHash, success);
+        {
+            if (guard != address(0)) {
+                ITransactionGuard(guard).checkAfterExecution(txHash, success);
+            }
+        }
     }
 
     /**

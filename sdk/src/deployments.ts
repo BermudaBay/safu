@@ -9,8 +9,8 @@ export const deployments = {
   SimulateTxAccessor: '0x07EfA797c55B5DdE3698d876b277aBb6B893654C',
   LeanSphincsVerifier: '0x5DFCF4eC8c53C430d9b2c7DC39cA8F0A863Ddaee',
   SafuOwnerFactory: '0xf3e505ef59Ec3e33D765B1D4710600aa5063E8E0',
-  Safu: '0xF0361B007b53A08f39E0c0154039fB5A0Bc0ac86',
-  SafuMigration: '0x9EeFD9Fe18170af196b85a9c12605a681d4Ac5bA',
+  Safu: '0x3529db5Fc819E8b2FBc034e1A23c1ea6F2e68D19',
+  SafuMigration: '0x94A5deC705f1858C9d235cb395629cda64F4441C',
 } as const;
 export const safuVersion = '2.0.6';
 export const safuScheme = 'n18';

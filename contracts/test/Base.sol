@@ -17,7 +17,8 @@ import {SafuOwnerFactory} from "../src/SafuOwnerFactory.sol";
 import {SafuMigration as SafuMigration205} from "./legacy/v2.0.5/SafuMigration.sol";
 import {SafuOwnerFactory as SafuOwnerFactory205} from "./legacy/v2.0.5/SafuOwnerFactory.sol";
 
-/// Counts its calls; accepts every interface, so it serves as transaction and module guard of every Safe version.
+/// Counts its checks, of Safe and module transactions alike; accepts every interface, so it serves as transaction and
+/// module guard of every Safe version.
 contract CountingGuard {
     uint256 public pre;
     uint256 public post;
@@ -35,6 +36,15 @@ contract CountingGuard {
     }
 
     function checkAfterExecution(bytes32, bool) external {
+        ++post;
+    }
+
+    function checkModuleTransaction(address, uint256, bytes memory, Enum.Operation, address) external returns (bytes32) {
+        require(!blocked, "Blocked by guard");
+        return bytes32(++pre);
+    }
+
+    function checkAfterModuleExecution(bytes32, bool) external {
         ++post;
     }
 

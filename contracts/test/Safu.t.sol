@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-only
 pragma solidity 0.8.39;
 
-import {Base, CountingGuard, Safe} from "./Base.sol";
+import {Base, CountingGuard, GUARD_STORAGE_SLOT, MODULE_GUARD_STORAGE_SLOT, Safe} from "./Base.sol";
 import {Safu} from "../src/Safu.sol";
 import {SafuOwner} from "../src/SafuOwner.sol";
 import {SafuOwnerFactory} from "../src/SafuOwnerFactory.sol";
@@ -332,24 +332,68 @@ contract SafuTest is Base {
         assertEq(CompatibilityFallbackHandler(safe).isValidSignature(dataHash, pqSignatures(list(1), messageHash)), MAGIC);
     }
 
-    function test_multipleGuards() public {
+    /// One transaction guard, as in Safe v1.5.0: set by a Safe transaction, it checks each later one before and after,
+    /// can block it (the nonce stays unused) and is removed with the zero address.
+    function test_guard() public {
         address safe = address(createSafe(list(0), 1));
-        CountingGuard first = new CountingGuard();
-        CountingGuard second = new CountingGuard();
-        address[] memory guards = new address[](2);
-        (guards[0], guards[1]) = (address(first), address(second));
-        assertTrue(executePQ(safe, list(0), safe, 0, abi.encodeWithSignature("setGuards(address[])", guards), CALL));
-        assertEq(Safu(payable(safe)).getGuards(), guards);
+        CountingGuard guard = new CountingGuard();
+        assertTrue(executePQ(safe, list(0), safe, 0, abi.encodeWithSignature("setGuard(address)", address(guard)), CALL));
+        assertEq(vm.load(safe, GUARD_STORAGE_SLOT), bytes32(uint256(uint160(address(guard)))));
+        assertEq(guard.pre(), 0, "the setting tx runs no check");
+        assertEq(guard.post(), 0, "the setting tx runs no check");
 
         assertTrue(executePQ(safe, list(0), RECIPIENT, 1, "", CALL));
-        assertEq(first.pre() + first.post() + second.pre() + second.post(), 4);
-
-        // Any guard blocks the transaction, and the nonce stays unused.
-        second.setBlocked(true);
+        assertEq(guard.pre(), 1);
+        assertEq(guard.post(), 1);
+        guard.setBlocked(true);
         bytes memory signatures = pqSignatures(list(0), txHash(safe, RECIPIENT, 1, "", CALL));
         vm.expectRevert(bytes("Blocked by guard"));
         execute(safe, RECIPIENT, 1, "", CALL, signatures);
         assertEq(Safu(payable(safe)).nonce(), 2);
+
+        guard.setBlocked(false);
+        assertTrue(executePQ(safe, list(0), safe, 0, abi.encodeWithSignature("setGuard(address)", address(0)), CALL));
+        assertEq(vm.load(safe, GUARD_STORAGE_SLOT), bytes32(0));
+        assertTrue(executePQ(safe, list(0), RECIPIENT, 1, "", CALL));
+        assertEq(guard.pre(), 2, "removed");
+        assertEq(guard.post(), 2, "removed");
+    }
+
+    /// One module guard, as in Safe v1.5.0: it checks module transactions before and after and can block them.
+    function test_moduleGuard() public {
+        address safe = address(createSafe(list(0), 1));
+        address module = makeAddr("module");
+        CountingGuard guard = new CountingGuard();
+        assertTrue(executePQ(safe, list(0), safe, 0, abi.encodeWithSignature("enableModule(address)", module), CALL));
+        assertTrue(executePQ(safe, list(0), safe, 0, abi.encodeWithSignature("setModuleGuard(address)", address(guard)), CALL));
+        assertEq(vm.load(safe, MODULE_GUARD_STORAGE_SLOT), bytes32(uint256(uint160(address(guard)))));
+
+        vm.prank(module);
+        assertTrue(Safu(payable(safe)).execTransactionFromModule(RECIPIENT, 1, "", CALL));
+        assertTrue(executePQ(safe, list(0), RECIPIENT, 1, "", CALL));
+        assertEq(guard.pre(), 1, "module txs only");
+        assertEq(guard.post(), 1, "module txs only");
+        guard.setBlocked(true);
+        vm.prank(module);
+        vm.expectRevert(bytes("Blocked by guard"));
+        Safu(payable(safe)).execTransactionFromModule(RECIPIENT, 1, "", CALL);
+    }
+
+    /// Guards must report their interface (ERC-165), and Safu 2.0.5's guard lists are gone.
+    function test_guards_onlyOneEach() public {
+        address safe = address(createSafe(list(0), 1));
+        vm.startPrank(safe);
+        vm.expectRevert(bytes("GS300"));
+        Safu(payable(safe)).setGuard(address(handler));
+        vm.expectRevert(bytes("GS301"));
+        Safu(payable(safe)).setModuleGuard(address(handler));
+        address[] memory guards = new address[](1);
+        guards[0] = address(new CountingGuard());
+        (bool ok, ) = safe.call(abi.encodeWithSignature("setGuards(address[])", guards));
+        assertFalse(ok, "setGuards");
+        (ok, ) = safe.call(abi.encodeWithSignature("setModuleGuards(address[])", guards));
+        assertFalse(ok, "setModuleGuards");
+        vm.stopPrank();
     }
 
     function test_batchIsAllOrNothing() public {

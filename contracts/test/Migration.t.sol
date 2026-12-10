@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: LGPL-3.0-only
 pragma solidity 0.8.39;
 
-import {Base, CountingGuard, Safe} from "./Base.sol";
+import {Base, CountingGuard, GUARD_STORAGE_SLOT, Safe} from "./Base.sol";
 import {Safu} from "../src/Safu.sol";
 import {SafuMigration} from "../src/SafuMigration.sol";
+import {Safu as FrozenSafu205} from "./legacy/v2.0.5/Safu.sol";
 import {SafuOwner as SafuOwner205} from "./legacy/v2.0.5/SafuOwner.sol";
 
 contract MigrationTest is Base {
@@ -78,16 +79,16 @@ contract MigrationTest is Base {
         migrateFromEarlierSafu("Safu205", "2.0.5");
     }
 
-    /// A 1-of-2 Safe on the singleton `name`, which reports `version`, with a guard, a module guard and a module,
+    /// A 1-of-2 Safe on the singleton `name`, which reports `version`, with two guards, two module guards and a module,
     /// migrates on one owner's signature to 2-of-3 other owners: its owners are removed and can no longer sign, and
-    /// its modules and guards are cleared.
+    /// its modules and guard lists are cleared.
     function migrateFromEarlierSafu(string memory name, string memory version) internal {
         address[] memory old = new address[](2);
         (old[0], old[1]) = (factory.deploy(publicKey(0)), factory.deploy(publicKey(1)));
         address safe = createProxy(deployCode(string.concat("Migration.t.sol:", name), abi.encode(factory)), old, 1, address(0), "");
         assertEq(Safe(payable(safe)).VERSION(), version);
-        address[] memory guards = new address[](1);
-        guards[0] = address(new CountingGuard());
+        address[] memory guards = new address[](2);
+        (guards[0], guards[1]) = (address(new CountingGuard()), address(new CountingGuard()));
         assertTrue(executePQ(safe, list(0), safe, 0, abi.encodeWithSignature("setGuards(address[])", guards), CALL));
         assertTrue(executePQ(safe, list(1), safe, 0, abi.encodeWithSignature("setModuleGuards(address[])", guards), CALL));
         assertTrue(executePQ(safe, list(0), safe, 0, abi.encodeWithSignature("enableModule(address)", RECIPIENT), CALL));
@@ -97,15 +98,17 @@ contract MigrationTest is Base {
         assertMigrated(safe, list(2, 3, 4), 2, true);
         assertEq(Safe(payable(safe)).nonce(), nonce + 1);
         assertEq(CountingGuard(guards[0]).pre(), 3);
+        assertEq(CountingGuard(guards[1]).pre(), 3);
 
         bytes memory signatures = pqSignatures(list(0, 1), txHash(safe, RECIPIENT, 1, "", CALL));
         vm.expectRevert(bytes("GS026"));
         execute(safe, RECIPIENT, 1, "", CALL, signatures);
         assertTrue(executePQ(safe, list(4, 2), RECIPIENT, 1, "", CALL));
-        assertEq(CountingGuard(guards[0]).pre(), 3, "guard cleared");
+        assertEq(CountingGuard(guards[0]).pre(), 3, "guards cleared");
+        assertEq(CountingGuard(guards[1]).pre(), 3, "guards cleared");
     }
 
-    /// An ECDSA Safe (the vendored core, VERSION 1.5.0, with two guards and a module) migrates in place.
+    /// An ECDSA Safe (the vendored core, VERSION 1.5.0, with a guard and a module) migrates in place.
     function test_migrate_fromECDSASafe150() public {
         migrateFromECDSASafe(deployCode("src/safe/Safe.sol:Safe"));
     }
@@ -126,9 +129,8 @@ contract MigrationTest is Base {
         for (uint256 i = 0; i < 3; ++i) eoas[i] = vm.addr(ecdsa[i]);
         address safe = createProxy(legacy, eoas, 2, address(0), "");
         assertEq(Safe(payable(safe)).VERSION(), Safe(payable(legacy)).VERSION());
-        address[] memory guards = new address[](2);
-        (guards[0], guards[1]) = (address(new CountingGuard()), address(new CountingGuard()));
-        assertTrue(executeECDSA(safe, list(0xa1, 0xa2), safe, 0, abi.encodeWithSignature("setGuards(address[])", guards), CALL));
+        address guard = address(new CountingGuard());
+        assertTrue(executeECDSA(safe, list(0xa1, 0xa2), safe, 0, abi.encodeWithSignature("setGuard(address)", guard), CALL));
         assertTrue(executeECDSA(safe, list(0xa1, 0xa2), safe, 0, abi.encodeWithSignature("enableModule(address)", RECIPIENT), CALL));
         uint256 nonce = Safe(payable(safe)).nonce();
         bytes memory queued = ecdsaSignatures(list(0xa1, 0xa2), Safe(payable(safe)).getTransactionHash(RECIPIENT, 1, "", CALL, 0, 0, 0, address(0), address(0), nonce + 1));
@@ -168,22 +170,21 @@ contract MigrationTest is Base {
     /// On a Safu, `migrate` edits the owners and threshold and keeps the guards and modules.
     function test_migrate_editsOwnersOfSafu() public {
         address safe = address(createSafe(list(0, 1), 1));
-        address[] memory guards = new address[](1);
-        guards[0] = address(new CountingGuard());
-        assertTrue(executePQ(safe, list(0), safe, 0, abi.encodeWithSignature("setGuards(address[])", guards), CALL));
+        CountingGuard guard = new CountingGuard();
+        assertTrue(executePQ(safe, list(0), safe, 0, abi.encodeWithSignature("setGuard(address)", address(guard)), CALL));
         assertTrue(executePQ(safe, list(1), safe, 0, abi.encodeWithSignature("enableModule(address)", RECIPIENT), CALL));
 
         assertTrue(executePQ(safe, list(0), address(migration), 0, migrateData(list(3, 4, 1), 2), DELEGATECALL));
         assertMigrated(safe, list(3, 4, 1), 2, false);
-        assertEq(Safu(payable(safe)).getGuards(), guards);
+        assertEq(vm.load(safe, GUARD_STORAGE_SLOT), bytes32(uint256(uint160(address(guard)))), "guard kept");
         assertTrue(Safu(payable(safe)).isModuleEnabled(RECIPIENT), "module kept");
-        assertEq(CountingGuard(guards[0]).pre(), 2);
+        assertEq(guard.pre(), 2);
 
         bytes memory signatures = pqSignatures(list(0, 1), txHash(safe, RECIPIENT, 1, "", CALL));
         vm.expectRevert(bytes("GS026"));
         execute(safe, RECIPIENT, 1, "", CALL, signatures);
         assertTrue(executePQ(safe, list(4, 1), RECIPIENT, 1, "", CALL));
-        assertEq(CountingGuard(guards[0]).pre(), 3);
+        assertEq(guard.pre(), 3);
     }
 
     function test_migrate_rejectsBadInput() public {
@@ -207,9 +208,10 @@ contract MigrationTest is Base {
 
     // ---------------------------------------------------------------- upgrade from the deployed Safu 2.0.5
 
-    /// A 2-of-3 Safu 2.0.5 Safe (n16 owners of the 2.0.5 factory) with guards, a module guard and a module upgrades to
-    /// 2.0.6 on its owners' n16 signatures, installing the n18 keys of the same seeds. Its extras are cleared, its
-    /// balance stays, the old owners can no longer sign and the new ones can.
+    /// A 2-of-3 Safu 2.0.5 Safe (n16 owners of the 2.0.5 factory) with two guards, two module guards and a module
+    /// upgrades to 2.0.6 on its owners' n16 signatures, installing the n18 keys of the same seeds. Its extras are
+    /// cleared, its balance stays, the old owners can no longer sign and the new ones can. 2.0.6 keeps one guard: the
+    /// second entry of 2.0.5's list stays in storage, unread.
     function test_upgrade_from205() public {
         address safe = createSafe205(list(0, 1, 2), 2);
         assertEq(Safe(payable(safe)).VERSION(), "2.0.5");
@@ -219,8 +221,8 @@ contract MigrationTest is Base {
             assertEq(old[i], ownerOf205(i));
             assertTrue(FACTORY_205.isSafuOwner(old[i]));
         }
-        address[] memory guards = new address[](1);
-        guards[0] = address(new CountingGuard());
+        address[] memory guards = new address[](2);
+        (guards[0], guards[1]) = (address(new CountingGuard()), address(new CountingGuard()));
         assertTrue(executePQ205(safe, list(0, 1), safe, 0, abi.encodeWithSignature("setGuards(address[])", guards), CALL));
         assertTrue(executePQ205(safe, list(1, 2), safe, 0, abi.encodeWithSignature("setModuleGuards(address[])", guards), CALL));
         assertTrue(executePQ205(safe, list(0, 2), safe, 0, abi.encodeWithSignature("enableModule(address)", RECIPIENT), CALL));
@@ -234,6 +236,7 @@ contract MigrationTest is Base {
         assertEq(Safu(payable(safe)).SAFU_OWNER_FACTORY(), address(factory));
         for (uint256 i = 0; i < 3; ++i) assertFalse(Safe(payable(safe)).isOwner(old[i]), "2.0.5 owner removed");
         assertEq(CountingGuard(guards[0]).pre(), 3);
+        assertEq(CountingGuard(guards[1]).pre(), 3);
 
         // The 2.0.5 owners are not owners of the 2.0.6 factory.
         bytes memory signatures = pqSignatures205(list(0, 1), txHash(safe, RECIPIENT, 1, "", CALL));
@@ -242,7 +245,17 @@ contract MigrationTest is Base {
         vm.expectRevert(bytes("GS029"));
         execute(safe, RECIPIENT, 1, "", CALL, queued);
         assertTrue(executePQ(safe, list(2, 1), RECIPIENT, 1, "", CALL));
-        assertEq(CountingGuard(guards[0]).pre(), 3, "guard cleared");
+        assertEq(CountingGuard(guards[0]).pre(), 3, "guards cleared");
+        assertEq(CountingGuard(guards[1]).pre(), 3, "guards cleared");
+
+        bytes32 stale = vm.load(safe, bytes32(uint256(GUARD_STORAGE_SLOT) + 1));
+        assertEq(stale, bytes32(uint256(uint160(guards[1]))));
+        CountingGuard guard = new CountingGuard();
+        assertTrue(executePQ(safe, list(0, 1), safe, 0, abi.encodeWithSignature("setGuard(address)", address(guard)), CALL));
+        assertTrue(executePQ(safe, list(1, 2), RECIPIENT, 1, "", CALL));
+        assertEq(guard.pre(), 1);
+        assertEq(CountingGuard(guards[0]).pre(), 3, "stale entry unread");
+        assertEq(CountingGuard(guards[1]).pre(), 3, "stale entry unread");
     }
 
     /// An owner who has not registered an n18 key is left out, with a lower threshold; that key's n18 owner cannot sign.
@@ -295,67 +308,64 @@ contract MigrationTest is Base {
     }
 }
 
-/// Safu's code reporting 1.5.0, as SafePQ, the first PQ singleton, does.
-contract SafePQ150 is Safu {
-    constructor(address factory) Safu(factory) {}
+/// Safu 2.0.5's code (guard lists, as in every PQ singleton before 2.0.6) reporting 1.5.0, as SafePQ, the first PQ
+/// singleton, does.
+contract SafePQ150 is FrozenSafu205 {
+    constructor(address factory) FrozenSafu205(factory) {}
 
     function VERSION() public pure override returns (string memory) {
         return "1.5.0";
     }
 }
 
-/// Safu's code reporting 2.0.0, as Safu 2.0.0 does.
-contract Safu200 is Safu {
-    constructor(address factory) Safu(factory) {}
+/// Safu 2.0.5's code (guard lists, as in every PQ singleton before 2.0.6) reporting 2.0.0, as Safu 2.0.0 does.
+contract Safu200 is FrozenSafu205 {
+    constructor(address factory) FrozenSafu205(factory) {}
 
     function VERSION() public pure override returns (string memory) {
         return "2.0.0";
     }
 }
 
-/// Safu's code reporting 2.0.1, as Safu 2.0.1 does.
-contract Safu201 is Safu {
-    constructor(address factory) Safu(factory) {}
+/// Safu 2.0.5's code (guard lists, as in every PQ singleton before 2.0.6) reporting 2.0.1, as Safu 2.0.1 does.
+contract Safu201 is FrozenSafu205 {
+    constructor(address factory) FrozenSafu205(factory) {}
 
     function VERSION() public pure override returns (string memory) {
         return "2.0.1";
     }
 }
 
-/// Safu's code reporting 2.0.2, as Safu 2.0.2 does.
-contract Safu202 is Safu {
-    constructor(address factory) Safu(factory) {}
+/// Safu 2.0.5's code (guard lists, as in every PQ singleton before 2.0.6) reporting 2.0.2, as Safu 2.0.2 does.
+contract Safu202 is FrozenSafu205 {
+    constructor(address factory) FrozenSafu205(factory) {}
 
     function VERSION() public pure override returns (string memory) {
         return "2.0.2";
     }
 }
 
-/// Safu's code reporting 2.0.3, as Safu 2.0.3 does.
-contract Safu203 is Safu {
-    constructor(address factory) Safu(factory) {}
+/// Safu 2.0.5's code (guard lists, as in every PQ singleton before 2.0.6) reporting 2.0.3, as Safu 2.0.3 does.
+contract Safu203 is FrozenSafu205 {
+    constructor(address factory) FrozenSafu205(factory) {}
 
     function VERSION() public pure override returns (string memory) {
         return "2.0.3";
     }
 }
 
-/// Safu's code reporting 2.0.4, as Safu 2.0.4 does.
-contract Safu204 is Safu {
-    constructor(address factory) Safu(factory) {}
+/// Safu 2.0.5's code (guard lists, as in every PQ singleton before 2.0.6) reporting 2.0.4, as Safu 2.0.4 does.
+contract Safu204 is FrozenSafu205 {
+    constructor(address factory) FrozenSafu205(factory) {}
 
     function VERSION() public pure override returns (string memory) {
         return "2.0.4";
     }
 }
 
-/// Safu's code reporting 2.0.5, as Safu 2.0.5 does.
-contract Safu205 is Safu {
-    constructor(address factory) Safu(factory) {}
-
-    function VERSION() public pure override returns (string memory) {
-        return "2.0.5";
-    }
+/// Safu 2.0.5's code, with this suite's owner factory.
+contract Safu205 is FrozenSafu205 {
+    constructor(address factory) FrozenSafu205(factory) {}
 }
 
 /// The vendored Safe core reporting 1.4.1.
