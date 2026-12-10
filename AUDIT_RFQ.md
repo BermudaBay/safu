@@ -1,6 +1,6 @@
 # Safu Post Quantum Safe Audit RFQ
 
-Bermuda requests quotes for an audit of safu's on-chain core, Safu 2.0.6: 942 nSLOC of new, changed or copied Solidity (incl. inline assembly), six files, ethereum/lean-sphincs' verifier among them, and the changes to the Safe v1.5.0 base, plus the leanSPHINCS specification it implements (ethereum/lean-sphincs' normative Lean specification, 367 lines, and leanVM's 198 lines of LaTeX). The code is open source, so firms can review it before quoting.
+Bermuda requests quotes for an audit of safu's on-chain core, Safu 2.0.6: 809 nSLOC of new, changed or copied Solidity (incl. inline assembly), six files, ethereum/lean-sphincs' verifier among them, and the changes to the Safe v1.5.0 base, plus the leanSPHINCS specification it implements (ethereum/lean-sphincs' normative Lean specification, 367 lines, and leanVM's 198 lines of LaTeX). The code is open source, so firms can review it before quoting.
 
 *This RFQ is preliminary and may change in the coming days. Budget estimates may change based on the best offers received.*
 
@@ -17,7 +17,7 @@ Contact: jan@bermudabay.xyz · Telegram @Encrypt_it
 | Repository | https://github.com/BermudaBay/safu |
 | Framework | Foundry (forge, solc 0.8.39, optimizer 200 runs, EVM prague), forge-std v1.17.0 |
 | Languages | Solidity incl. inline assembly; specification in Lean and LaTeX |
-| Lines of code | 942 nSLOC new, changed or copied: the 628 nSLOC leanSPHINCS verifier (ethereum/lean-sphincs' reference verifier, copied as is), 170 nSLOC of safu contracts and 144 changed in Safe v1.5.0. The rest of Safe v1.5.0 as published. Specification: 367 lines of Lean in 5 files (ethereum/lean-sphincs) and 198 lines of LaTeX (leanVM) |
+| Lines of code | 809 nSLOC new, changed or copied: the 628 nSLOC leanSPHINCS verifier (ethereum/lean-sphincs' reference verifier, copied as is), 170 nSLOC of safu contracts and 11 changed in Safe v1.5.0. The rest of Safe v1.5.0 as published. Specification: 367 lines of Lean in 5 files (ethereum/lean-sphincs) and 198 lines of LaTeX (leanVM) |
 | Latest audit completion date | ASAP |
 
 ## Project description
@@ -31,7 +31,7 @@ Safes hold some of the largest balances on Ethereum, and nearly all of them are 
 ### How it works
 
 - **SafuOwner contracts.** Each leanSPHINCS public key (36 bytes, `PK.seed ‖ PK.root`) lives in its own owner contract, created via CREATE2 by the SafuOwnerFactory, which accepts only 36-byte keys. The Safe asks it to check signatures through ERC-1271. The key signs the 36-byte message `0x00000000 ‖ keccak256(abi.encode(owner, hash))`, so a signature is bound to its owner contract; the owner passes the key and the message to the verifier as words, as its interface takes them.
-- **Safu singleton.** A Safe v1.5.0 subclass whose `checkNSignatures` accepts only ERC-1271 signatures from factory-registered leanSPHINCS owners. Stored message approvals are ignored, and signers and modules must be reachable in their linked lists. Safu also supports up to 8 transaction and module guards.
+- **Safu singleton.** A Safe v1.5.0 subclass whose `checkNSignatures` accepts only ERC-1271 signatures from factory-registered leanSPHINCS owners. Stored message approvals are ignored, and signers and modules must be reachable in their linked lists. Guards are Safe v1.5.0's: one transaction guard and one module guard.
 - **SafuMigration.** A delegatecall-only contract that switches a Safe 1.3.0 / 1.4.1 / 1.5.0 proxy, or a Safe of an earlier safu deployment (SafePQ 1.5.0, Safu 2.0.0 to 2.0.5), in place to Safu 2.0.6: it adds the leanSPHINCS owners, removes all other owners, disables modules and clears guards. On a Safu 2.0.6 Safe it only sets the owners, the threshold and the fallback handler. A Safu 2.0.5 Safe upgrades with the signatures of its 2.0.5 owners, which the deployed 2.0.5 verifier checks (leanVM b813e67: 32-byte keys, 7,740-byte signatures, 127-bit), and installs the 2.0.6 keys of the same seeds; each new key is first registered through its 2.0.5 owner contract (ERC-1271), off chain, so that co-owners can check the keys they install.
 - **leanSPHINCS verifier.** ethereum/lean-sphincs' reference verifier `LeanSphincs.sol` at 164608f, which its `evm/gen.py` generates, copied byte for byte: one assembly block that verifies `leanSPHINCS:n18:h5.5.18:k16a10w16v36T340`, FIPS 205 (SLH-DSA) on Keccak-256 with WOTS+C one-time signatures and a hypertree of three layers (n = 18, heights 5, 5 and 18 from the bottom, FORS 16×10, WOTS+C with 36 chains of 16 positions). Public keys and messages are 36 bytes, signatures 5,646; the specification states 143-bit strong unforgeability in the random permutation model for 340,000 signatures per key. A valid signature costs about 98.5K gas with safu's compiler settings, and every rejection returns false without reverting. leanVM implements the same scheme in its pull request #1076 (d0eafcd), a draft, whose signer safu uses: safu re-pins the verifier and the signer when the pull request merges, before deploying.
 - **Signer and SDK.** leanVM's Rust signer, vendored with one patch, compiled to wasm and inlined into the TypeScript SDK, next to the b813e67 signer of Safu 2.0.5's keys; the app signs in a Web Worker. Seeds come from the browser CSPRNG, are sealed with PBKDF2-SHA256 (600k) and AES-256-GCM, and back up as 25 words.
@@ -65,8 +65,8 @@ nSLOC as counted in the README: comments and blank lines dropped, a statement sp
 | `src/SafuMigration.sol` | 82 | Migration of ECDSA Safes and upgrade of earlier safu Safes, Safu 2.0.5 among them: version checks, leftover owners, modules and guards |
 | `src/SafuOwner.sol` | 21 | The binding of key and owner contract, the 36-byte message and its words, the non-reverting verifier call |
 | `src/SafuOwnerFactory.sol` | 27 | CREATE2 owner addresses of 36-byte keys, registration of the owners it deployed only |
-| `src/safe/` (Safe v1.5.0 base) | 144 changed (+92 / −52) | 33 of 39 files byte-identical to upstream v1.5.0 (audited). The changes: virtual `VERSION`, `signedMessages` and `checkNSignatures`, and the new `GuardList` for up to 8 transaction and module guards |
-| Total | 942 | |
+| `src/safe/` (Safe v1.5.0 base) | 11 changed (+8 / −3) | 37 of 38 files byte-identical to upstream v1.5.0 (audited). The changes: virtual `VERSION`, `signedMessages` and `checkNSignatures` |
+| Total | 809 | |
 
 ### Specification in scope
 
@@ -111,7 +111,7 @@ Proposals must cover all six items below. Bermuda compares quotes on effort and 
 2. **Indicative threats and out-of-scope risks.** The threats you expect per area, which will be turned into a threat model during the audit. State what you consider out of scope.
    - Hash-based signatures: parameter choice, forgery, key and signature limits
    - On-chain verification: assembly correctness, conformance to the leanSPHINCS specification, gas griefing, ERC-1271 handling
-   - Migration and upgrade: the last ECDSA step, leftover modules, owners or guards, and the move of earlier safu Safes to new keys
+   - Migration and upgrade: the last ECDSA step, leftover modules, owners or guards (earlier safu Safes keep lists of up to 8 guards and module guards, packed from Safe's guard slots), and the move of earlier safu Safes to new keys
 3. **Auditor profiles.** For every auditor on the engagement: background, relevant past audits and fit. Bermuda looks for proven experience in:
    - Hash-based post-quantum signatures (SPHINCS+, SLH-DSA, XMSS, WOTS)
    - Safe smart accounts and ERC-1271
@@ -129,7 +129,7 @@ Please include these figures in your proposal.
 
 - leanSPHINCS specification review (ethereum/lean-sphincs' Lean specification, 367 lines; leanVM's LaTeX, 198 lines)
 - Verifier (628 nSLOC assembly, ethereum/lean-sphincs'), incl. formal verification
-- Safu contracts (170 nSLOC) and Safe v1.5.0 changes (144 nSLOC, incl. multi-guard)
+- Safu contracts (170 nSLOC) and Safe v1.5.0 changes (11 nSLOC)
 - Fuzzing (optional)
 - Additional formal verification (optional)
 - Signer patch and wasm adapter (optional)
