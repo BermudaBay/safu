@@ -241,10 +241,10 @@ test("n16 owners' signatures verify on chain: the upgrade to the registered n18 
   }
   assert.deepEqual([done.executed, done.executionTxHash], [true, txHash]);
 
-  // From now on only the n18 owners sign, with 9,930-byte signatures.
+  // From now on only the n18 owners sign, with 5,646-byte signatures.
   const next = toSafeTx(ethTransfer(from, 0n), 1n);
   await rejects(api.proposeTx(CHAIN_ID, safe, next, { ...a.signSafeTx({ chainId: CHAIN_ID, safe, tx: next, owner: oldA }), kind: 'pq' }), 400, /not an owner/);
   const sigNext = { ...a.signSafeTx({ chainId: CHAIN_ID, safe, tx: next }), kind: 'pq' as const };
-  assert.equal(sigNext.signature.length, 2 + 2 * 9930);
+  assert.equal(sigNext.signature.length, 2 + 2 * 5646);
   assert.equal((await api.proposeTx(CHAIN_ID, safe, next, sigNext)).proposer, a.owner);
 });

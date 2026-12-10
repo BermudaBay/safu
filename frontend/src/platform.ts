@@ -36,7 +36,7 @@ export type Platform = {
     available(): boolean;
     /** null when there is no key, it is locked, or (non-interactive) the site is not connected yet. */
     account(interactive?: boolean): Promise<PqAccount | null>;
-    /** The signature of the key `owner` holds (9,930 bytes n18, 7,740 n16); the signer recomputes the hash and applies the signing policy. */
+    /** The signature of the key `owner` holds (5,646 bytes n18, 7,740 n16); the signer recomputes the hash and applies the signing policy. */
     signSafeTx(req: SignSafeTxRequest): Promise<Hex>;
     /** The signature over the Safe's message hash for `hash` (an off-chain ERC-1271 signature). */
     signSafeMessage(req: SignSafeMessageRequest): Promise<Hex>;
