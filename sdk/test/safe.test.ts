@@ -17,20 +17,20 @@ const B = getAddress('0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb');
 const SAFE = getAddress('0x5afe5afe5afe5afe5afe5afe5afe5afe5afe5afe');
 const TOKEN = getAddress('0x7070707070707070707070707070707070707070');
 const EOA = getAddress('0xe0a0e0a0e0a0e0a0e0a0e0a0e0a0e0a0e0a0e0a0');
-const sig = (b: number) => toHex(new Uint8Array(9930).fill(b));
+const sig = (b: number) => toHex(new Uint8Array(5646).fill(b));
 
 test('PQ signature packing layout', () => {
   const packed = packPqSignatures([{ owner: B, signature: sig(2) }, { owner: A, signature: sig(1) }]);
-  assert.equal(size(packed), 130 + 2 * (32 + 9930));
+  assert.equal(size(packed), 130 + 2 * (32 + 5646));
   assert.equal(slice(packed, 0, 32), pad(A).toLowerCase());
   assert.equal(slice(packed, 32, 64), toHex(130, { size: 32 }));
   assert.equal(slice(packed, 64, 65), '0x00');
   assert.equal(slice(packed, 65, 97), pad(B).toLowerCase());
-  assert.equal(slice(packed, 97, 129), toHex(130 + 32 + 9930, { size: 32 }));
+  assert.equal(slice(packed, 97, 129), toHex(130 + 32 + 5646, { size: 32 }));
   assert.equal(slice(packed, 129, 130), '0x00');
-  assert.equal(slice(packed, 130, 162), toHex(9930, { size: 32 }));
-  assert.equal(slice(packed, 162, 162 + 9930), sig(1));
-  assert.equal(slice(packed, 162 + 9930 + 32), sig(2));
+  assert.equal(slice(packed, 130, 162), toHex(5646, { size: 32 }));
+  assert.equal(slice(packed, 162, 162 + 5646), sig(1));
+  assert.equal(slice(packed, 162 + 5646 + 32), sig(2));
   assert.throws(() => packPqSignatures([{ owner: A, signature: sig(1) }, { owner: A.toLowerCase() as Address, signature: sig(2) }]));
   const e = (b: number) => toHex(new Uint8Array(65).fill(b));
   assert.equal(packEcdsaSignatures([{ owner: B, signature: e(2) }, { owner: A, signature: e(1) }]), concat([e(1), e(2)]));
@@ -137,11 +137,11 @@ test('relay fees, relayed form and its policy', async () => {
   assert.deepEqual(relayFees(SAFE, editOwners([pad('0x01', { size: 36 }), pad('0x02', { size: 36 })], 1), terms), []);
   assert.deepEqual(relayFees(SAFE, approve, { feeBps: 5, minFee: '0' }), []);
 
-  const quote = (c: Call) => ({ safeTxGas: 50_000n, baseGas: 700_000n, gasPrice: 3n, refundReceiver: A, fees: relayFees(SAFE, c, terms) });
+  const quote = (c: Call) => ({ safeTxGas: 50_000n, baseGas: 600_000n, gasPrice: 3n, refundReceiver: A, fees: relayFees(SAFE, c, terms) });
   const send = ethTransfer(EOA, 10n ** 18n);
   const relayed = applyRelayQuote(toSafeTx(send, 4n), quote(send));
   assert.equal(relayed.to, deployments.MultiSendCallOnly);
-  assert.deepEqual(decodeSafeTx(relayed).relay, { maxRefund: 790_000n * 3n, receiver: A, fees: [{ asset: zero, amount: 5n * 10n ** 14n }] });
+  assert.deepEqual(decodeSafeTx(relayed).relay, { maxRefund: 690_000n * 3n, receiver: A, fees: [{ asset: zero, amount: 5n * 10n ** 14n }] });
   await checkSigningPolicy(client, SAFE, relayed, terms);
   const edit = editOwners([pad('0x01', { size: 36 }), pad('0x02', { size: 36 })], 1);
   const relayedEdit = applyRelayQuote(toSafeTx(edit, 4n), quote(edit));
@@ -166,7 +166,7 @@ test('relay fees, relayed form and its policy', async () => {
   await no({ ...relayed, safeTxGas: 0n }, /safeTxGas/);
   await no({ ...relayed, gasPrice: 100n }, /gasPrice above/);
   await no({ ...relayed, baseGas: 10n ** 8n }, /baseGas above/);
-  assert.ok(relayBaseGas(relayed, 2, true) * 6n / 5n >= 700_000n);
+  assert.ok(relayBaseGas(relayed, 2, true) * 6n / 5n >= 600_000n);
 
   // Back to the gas-free form, same nonce: a wrapped single call unwrapped, a batch without its fee tail, a delegatecall as is.
   assert.deepEqual(withoutRelay(relayed, SAFE, terms), toSafeTx(send, 4n));
@@ -336,13 +336,13 @@ test("the signing policy sizes a Safe's tx and relay gas by its owners' scheme",
   const tx = toSafeTx(ethTransfer(EOA, 1n), 0n);
   // The signatures' bytes, padded to a whole ABI word.
   const words = (n: number) => Math.ceil(n / 32) * 32;
-  assert.equal(execTxBytes(tx, 3) - execTxBytes(tx, 3, 'n16'), words(3 * (65 + 32 + 9930)) - words(3 * (65 + 32 + 7740)));
-  assert.ok(relayBaseGas(tx, 3, true, 0n, 'n16') < relayBaseGas(tx, 3, true));
-  // Just above 128 KiB with an n18 signature: a Safu refuses it, a Safu 2.0.5 signs it.
+  assert.equal(execTxBytes(tx, 3, 'n16') - execTxBytes(tx, 3), words(3 * (65 + 32 + 7740)) - words(3 * (65 + 32 + 5646)));
+  assert.ok(relayBaseGas(tx, 3, true) < relayBaseGas(tx, 3, true, 0n, 'n16'));
+  // Just above 128 KiB with an n16 signature: a Safu 2.0.5 refuses it, a Safu signs it.
   const filler = (n: number) => toSafeTx(contractCall(SAFE, `0x${'ab'.repeat(n)}`), 0n);
   let n = 100_000;
-  while (execTxBytes(filler(n), 1) <= 128 * 1024) n += 64;
-  assert.ok(execTxBytes(filler(n), 1, 'n16') <= 128 * 1024);
-  await assert.rejects(checkSigningPolicy(safeClient({ singleton: deployments.Safu, ...owned([key(1)]) }), SAFE, filler(n)), /too large/);
-  await checkSigningPolicy(safeClient({ singleton: SAFU_205.singleton, ...owned([keyN16(1)], SAFU_205.factory) }), SAFE, filler(n));
+  while (execTxBytes(filler(n), 1, 'n16') <= 128 * 1024) n += 64;
+  assert.ok(execTxBytes(filler(n), 1) <= 128 * 1024);
+  await assert.rejects(checkSigningPolicy(safeClient({ singleton: SAFU_205.singleton, ...owned([keyN16(1)], SAFU_205.factory) }), SAFE, filler(n)), /too large/);
+  await checkSigningPolicy(safeClient({ singleton: deployments.Safu, ...owned([key(1)]) }), SAFE, filler(n));
 });

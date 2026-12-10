@@ -1,4 +1,4 @@
-import { bytesToHex, hexToBytes, type Hex } from 'viem';
+import { bytesToHex, hexToBytes, pad, size, slice, type Hex } from 'viem';
 import type { earlierDeployments, safuScheme } from './deployments.ts';
 import {
   initSync as instantiate, keyGen as wasmKeyGen, keyGenN16 as wasmKeyGenN16, Signer as WasmSigner, SignerN16 as WasmSignerN16,
@@ -7,19 +7,41 @@ import {
 import { WASM_BASE64 } from './wasm/lean_sphincs_signer_inline.ts';
 
 /**
- * A SafuOwner's leanSPHINCS parameter set: 'n18' (leanVM pull request #1076, about 143-bit security) for Safu 2.0.6
- * owners, 'n16' (leanVM b813e67, 127-bit) for the owners of Safu 2.0.5, an earlier deployment.
+ * A SafuOwner's leanSPHINCS parameter set: 'n18' (leanSPHINCS:n18:h5.5.18:k16a10w16v36T340, as leanVM pull request
+ * #1076 and ethereum/lean-sphincs specify it: about 143-bit security for at most SIGNATURE_LIMIT signatures a key) for
+ * Safu 2.0.6 owners, 'n16' (leanVM b813e67, 127-bit) for the owners of Safu 2.0.5, an earlier deployment.
  */
 export type Scheme = typeof safuScheme | (typeof earlierDeployments)[number]['scheme'];
 
 /** The byte lengths of each scheme's public key (PK.seed ‖ PK.root), message and signature. */
 export const SCHEMES = {
-  n18: { publicKeyLength: 36, messageLength: 36, signatureLength: 9930 },
+  n18: { publicKeyLength: 36, messageLength: 36, signatureLength: 5646 },
   n16: { publicKeyLength: 32, messageLength: 32, signatureLength: 7740 },
 } as const satisfies Record<Scheme, { publicKeyLength: number; messageLength: number; signatureLength: number }>;
 
 /** The length of a signature of the current scheme, n18. */
 export const SIGNATURE_LENGTH = SCHEMES.n18.signatureLength;
+
+/**
+ * The most signatures an n18 key may make: its security claim (143-bit SUF-CMA) holds up to 340,000, and weakens past
+ * it. Nothing counts them, the signer included.
+ */
+export const SIGNATURE_LIMIT = 340_000;
+
+/**
+ * The arguments of Safu 2.0.6's LeanSphincsVerifier.verify(P, root, m0, m1, sig) for an n18 public key PK.seed ‖ PK.root
+ * and 36-byte message: each key half and the message's last 4 bytes at the start of a zeroed word, as SafuOwner passes
+ * them. Throws for a key or message of any other length.
+ */
+export function verifierArgs(publicKey: Hex, message: Hex, signature: Hex): readonly [Hex, Hex, Hex, Hex, Hex] {
+  const { publicKeyLength, messageLength } = SCHEMES.n18;
+  if (size(publicKey) !== publicKeyLength || size(message) !== messageLength) {
+    throw new Error(`lean-sphincs: expected a ${publicKeyLength}-byte public key and a ${messageLength}-byte message`);
+  }
+  const half = publicKeyLength / 2;
+  const word = (part: Hex) => pad(part, { dir: 'right', size: 32 });
+  return [word(slice(publicKey, 0, half)), word(slice(publicKey, half)), slice(message, 0, 32), word(slice(message, 32)), signature];
+}
 
 let ready: Promise<void> | undefined;
 let loaded = false;
@@ -74,7 +96,7 @@ abstract class WasmKeySigner {
   }
 }
 
-/** A key of the current scheme, n18: 36-byte public key and message, 9,930-byte signature (Safu 2.0.6 owners). */
+/** A key of the current scheme, n18: 36-byte public key and message, 5,646-byte signature (Safu 2.0.6 owners). */
 export class Signer extends WasmKeySigner {
   constructor(seed: Uint8Array) {
     assertInitialized();

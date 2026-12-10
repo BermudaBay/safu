@@ -67,6 +67,7 @@ function signWith(Scheme: typeof Signer | typeof SignerN16, keySeed: Uint8Array,
 
 function flip(hex: Hex, at: number): Hex {
   const b = hexToBytes(hex);
+  if (at >= b.length) throw new RangeError(`flip: byte ${at} of ${b.length}`);
   b[at] ^= 1;
   return bytesToHex(b);
 }
@@ -166,7 +167,7 @@ test("a SafuOwner accepts signatures of its own scheme's key, of the hash it is 
 test("verifyKeyProof accepts the n18 key's KeyProof under the current verifier only", { skip }, async () => {
   const proof = signer.keyProof();
   assert.equal(await verifyKeyProof(client, signer.publicKey, proof), true);
-  assert.equal(await verifyKeyProof(client, signer.publicKey, flip(proof, 7000)), false);
+  assert.equal(await verifyKeyProof(client, signer.publicKey, flip(proof, 3000)), false);
   assert.equal(await verifyKeyProof(client, signer.legacyPublicKey, proof), false);
   const other = await LocalSigner.create(otherSeed);
   assert.equal(await verifyKeyProof(client, other.publicKey, proof), false);

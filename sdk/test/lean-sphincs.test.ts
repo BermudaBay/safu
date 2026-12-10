@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bytesToHex, concat, hexToBytes, keccak256, stringToBytes, stringToHex, type Hex } from 'viem';
-import { initSync, keyGen, keyGenN16, SCHEMES, Signer, SignerN16, verify, verifyN16, verifyWith, type Scheme } from '../src/index.ts';
+import { initSync, keyGen, keyGenN16, SCHEMES, Signer, SignerN16, verifierArgs, verify, verifyN16, verifyWith, type Scheme } from '../src/index.ts';
 import { initSync as initWasmSync, Signer as WasmSigner } from '../src/wasm/lean_sphincs_signer.js';
 import { WASM_BASE64 } from '../src/wasm/lean_sphincs_signer_inline.ts';
 
@@ -24,10 +24,11 @@ const knownAnswer = (dir: string) => {
 const seed = Uint8Array.from({ length: 32 }, (_, i) => 37 * i + 11);
 const messageOf = (length: number) => bytesToHex(Uint8Array.from({ length }, (_, i) => 7 * i + 3));
 
-/** Each scheme's calls and leanVM known answer (seed 37i + 11, message 7i + 3). */
+/** Each scheme's calls and leanVM known answer (seed 37i + 11, message 7i + 3), and the top layer's authentication path
+ *  in a signature: the 10 nodes of the key's own subtree for n18 (the 8 above them are the same in every signature). */
 const schemes = {
-  n18: { Signer, keyGen, verify, cliScheme: 'n18', ...knownAnswer('leanvm'), message: messageOf(36) },
-  n16: { Signer: SignerN16, keyGen: keyGenN16, verify: verifyN16, cliScheme: 'n16', ...knownAnswer('leanvm-b813e67'), message: messageOf(32) },
+  n18: { Signer, keyGen, verify, cliScheme: 'n18', ...knownAnswer('leanvm'), message: messageOf(36), topPath: [5322, 5502] },
+  n16: { Signer: SignerN16, keyGen: keyGenN16, verify: verifyN16, cliScheme: 'n16', ...knownAnswer('leanvm-b813e67'), message: messageOf(32), topPath: [7580, 7740] },
 } as const;
 const each = Object.entries(schemes) as [Scheme, (typeof schemes)[Scheme]][];
 
@@ -67,15 +68,29 @@ function skPrf(scheme: Scheme, secret: Uint8Array): Uint8Array {
 
 function flip(hex: Hex, at: number): Hex {
   const b = hexToBytes(hex);
+  if (at >= b.length) throw new RangeError(`flip: byte ${at} of ${b.length}`);
   b[at] ^= 1;
   return bytesToHex(b);
 }
 
 test('the scheme lengths are those of the verifier contracts', () => {
   assert.deepEqual(SCHEMES, {
-    n18: { publicKeyLength: 36, messageLength: 36, signatureLength: 9930 },
+    n18: { publicKeyLength: 36, messageLength: 36, signatureLength: 5646 },
     n16: { publicKeyLength: 32, messageLength: 32, signatureLength: 7740 },
   });
+});
+
+test("verifierArgs puts an n18 key's halves and the message's last 4 bytes at the start of zeroed words", () => {
+  const { publicKey, message, signature } = schemes.n18;
+  const [P, root, m0, m1, sig] = verifierArgs(publicKey, message, signature);
+  assert.equal(P, `0x${publicKey.slice(2, 38)}${'00'.repeat(14)}`);
+  assert.equal(root, `0x${publicKey.slice(38)}${'00'.repeat(14)}`);
+  assert.equal(m0, `0x${message.slice(2, 66)}`);
+  assert.equal(m1, `0x${message.slice(66)}${'00'.repeat(28)}`);
+  assert.equal(sig, signature);
+  const length = /expected a 36-byte public key and a 36-byte message/;
+  assert.throws(() => verifierArgs(schemes.n16.publicKey, message, signature), length);
+  assert.throws(() => verifierArgs(publicKey, schemes.n16.message, signature), length);
 });
 
 for (const [scheme, s] of each) {
@@ -100,7 +115,8 @@ for (const [scheme, s] of each) {
       fresh.dispose();
       assert.equal(s.verify(signer.publicKey, m, signatures[i]), true);
     });
-    assert.equal(new Set(signatures.map((sig) => sig.slice(-320))).size, messages.length);
+    const [start, end] = s.topPath;
+    assert.equal(new Set(signatures.map((sig) => sig.slice(2 + 2 * start, 2 + 2 * end))).size, messages.length);
     signer.dispose();
   });
 

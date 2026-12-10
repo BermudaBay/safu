@@ -46,14 +46,16 @@ export type SafeTx = Call & {
 export type OwnerSignature = { owner: Address; signature: Hex };
 
 export const MAX_THRESHOLD = 12;
-/** Most bytes of a tx the signing policy accepts (execTxBytes). At MAX_THRESHOLD a call without data takes 121,040 of
- *  them with n18 signatures, leaving about 10 KB for its data (about 36 KB with n16). */
+/** Most bytes of a tx the signing policy accepts (execTxBytes). At MAX_THRESHOLD a call without data takes 69,616 of
+ *  them with n18 signatures, leaving about 61 KB for its data (about 36 KB with n16). */
 export const MAX_TX_BYTES = 128 * 1024;
 /** Most distinct call targets with data per tx (one getCode each). */
 export const MAX_TARGETS = 64;
 /** A relayed tx's gasPrice may be at most this many times the chain's current max fee. */
 export const MAX_GAS_PRICE_FACTOR = 4n;
 const SENTINEL = '0x0000000000000000000000000000000000000001';
+/** The scheme with the shortest signatures (n18), for a size bound that holds before the Safe's scheme is known. */
+const SHORTEST_SCHEME = (Object.keys(SCHEMES) as Scheme[]).reduce((a, b) => (SCHEMES[b].signatureLength < SCHEMES[a].signatureLength ? b : a));
 const FALLBACK_HANDLER_SLOT = '0x6c9a6c4a39284e37ed1cf53d337577d14212a4870fb976a4366c693b939918d5';
 const GUARD_SLOT = '0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8';
 const MODULE_GUARD_SLOT = '0xb104e0b93118902c651344349b610029d694cfdec91c589c91ebafbcd0289947';
@@ -254,7 +256,7 @@ export async function checkSigningPolicy(client: PublicClient, safe: Address, tx
     if (tx.safeTxGas === 0n) fail('safeTxGas must be set with a gas refund');
   }
   // Before any read, a lower bound: one signature of the smallest scheme (the Safe's own threshold and scheme follow).
-  if (execTxBytes(tx, 1, 'n16') > MAX_TX_BYTES) fail('transaction too large');
+  if (execTxBytes(tx, 1, SHORTEST_SCHEME) > MAX_TX_BYTES) fail('transaction too large');
   const targets: Address[] = [];
   const calls: Call[] = [];
   const thresholds: bigint[] = [];
