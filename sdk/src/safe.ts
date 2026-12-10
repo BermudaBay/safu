@@ -329,12 +329,15 @@ export async function checkSigningPolicy(client: PublicClient, safe: Address, tx
   }
   if (downgrade) {
     if (!isPQ) fail('only a PQ Safe goes back to ECDSA owners');
-    const read = (functionName: 'nonce' | 'getGuards' | 'getModuleGuards') => client.readContract({ address: safe, abi: safeAbi, functionName });
-    const [nonce, guards, moduleGuards] = await Promise.all([read('nonce'), read('getGuards'), read('getModuleGuards')]);
+    const word = (slot: Hex) => client.getStorageAt({ address: safe, slot }).then((v) => BigInt(v ?? '0x0'));
+    const [nonce, guard, moduleGuard] = await Promise.all([
+      client.readContract({ address: safe, abi: safeAbi, functionName: 'nonce' }), word(GUARD_SLOT), word(MODULE_GUARD_SLOT),
+    ]);
     // Built from the owners on chain now (prevOwner pointers), so nothing may run before it.
     if (tx.nonce !== nonce) fail('a downgrade must be the next tx: execute or replace the queued txs first');
-    // The standard singleton reads one guard where Safu keeps a list (and a guard made for Safu may not fit it).
-    if ((guards as readonly Address[]).length || (moduleGuards as readonly Address[]).length) fail('remove the guards before going back to ECDSA owners');
+    // The standard singleton would run a guard set under Safu on the ECDSA owners' txs, and would misread a Safu 2.0.5
+    // guard list, whose first slot packs the count: the owners remove the guards first. A slot is zero iff none is set.
+    if (guard || moduleGuard) fail('remove the guards before going back to ECDSA owners');
     const code = codes[unique.findIndex((t) => isAddressEqual(t, SAFE_MIGRATION.address))];
     if (!code || keccak256(code) !== SAFE_MIGRATION.codeHash) fail('SafeMigration has unexpected code on this chain');
     if (downgrade.removed.some((r) => !current.some((o) => isAddressEqual(o, r)))) fail('removes an address that is not an owner');
@@ -431,9 +434,11 @@ export async function getSafe(client: PublicClient, address: Address): Promise<S
   const outdated = !!earlierDeployment(singleton);
   const rekey = isRekeySingleton(singleton);
   const nonZero = (a: Address) => !isAddressEqual(a, zeroAddress);
+  // Safu 2.0.5 keeps lists of up to 8 guards (the first slot packs the first one with the count); Safu and the standard
+  // singletons keep one guard per slot.
   const [guards, moduleGuards, ownerKeys] = await Promise.all([
-    isPQ ? client.readContract({ ...c, functionName: 'getGuards' }) : slot(GUARD_SLOT).then((g) => [g].filter(nonZero)),
-    isPQ ? client.readContract({ ...c, functionName: 'getModuleGuards' }) : slot(MODULE_GUARD_SLOT).then((g) => [g].filter(nonZero)),
+    outdated ? client.readContract({ ...c, functionName: 'getGuards' }) : slot(GUARD_SLOT).then((g) => [g].filter(nonZero)),
+    outdated ? client.readContract({ ...c, functionName: 'getModuleGuards' }) : slot(MODULE_GUARD_SLOT).then((g) => [g].filter(nonZero)),
     Promise.all(owners.map((o) => ownerPublicKey(client, o, ownerFactory(singleton)))),
   ]);
   return {

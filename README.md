@@ -24,8 +24,8 @@ scheme as under audit.
 Mostly published code, joined by a thin layer of safu's own (nSLOC: comments and blank lines left out):
 
 - **[Safe v1.5.0](https://github.com/safe-fndn/safe-smart-account/tree/v1.5.0)** (audited), in `contracts/src/safe/`:
-  33 of 39 files byte-identical; 144 nSLOC changed (+92 / −52), only to make `VERSION`, `signedMessages` and
-  `checkNSignatures` virtual and to allow up to 8 transaction and module guards (`common/GuardList.sol`).
+  37 of 38 files byte-identical; 11 nSLOC changed (+8 / −3), only to make `VERSION`, `signedMessages` and
+  `checkNSignatures` virtual.
 - **The verifier**, in `contracts/lean-sphincs/` (628 nSLOC): ethereum/lean-sphincs' reference verifier
   `LeanSphincs.sol` at 164608f, which its `evm/gen.py` generates, copied byte for byte with its tests (`PINNED`,
   SHA-256 sums) and built with safu's compiler settings.
@@ -37,7 +37,7 @@ Mostly published code, joined by a thin layer of safu's own (nSLOC: comments and
   upgrades existing Safes, `SafuOwner.sol` and `SafuOwnerFactory.sol` (48) give each key its owner contract, and
   `ILeanSphincsVerifier.sol` (4) is the verifier's interface.
 
-About 942 nSLOC new, changed or copied in all; the rest is used as published.
+About 809 nSLOC new, changed or copied in all; the rest is used as published.
 
 ## Performance
 
@@ -48,8 +48,8 @@ own (accounts cold; 21,000 intrinsic gas, the EIP-7623 calldata floor and refund
 |---|---|
 | `LeanSphincsVerifier.verify`, valid signature | 98,545 (98,437–98,678) |
 | `SafuOwner.isValidSignature`, verifier cold | 105,150 |
-| Native transfer from a 1-of-1 Safe | 265,912 |
-| Native transfer from a 2-of-3 Safe | 478,700 |
+| Native transfer from a 1-of-1 Safe | 265,648 |
+| Native transfer from a 2-of-3 Safe | 478,730 |
 | SafuOwner deployment | 311,609 |
 | Upgrade of an ECDSA Safe (v1.4.1), 1-of-1 | 425,530 |
 | Upgrade of a Safu 2.0.5 Safe, 1-of-1 | 624,286 |
@@ -72,7 +72,8 @@ security), which Safu 2.0.6 does not accept. The same seed gives both keys, so a
 2.0.5 owners sign one `SafuMigration.migrate`, which installs the 2.0.6 keys of their seeds and clears the Safe's
 modules and guards. Before that, each owner registers its new key, signed through its 2.0.5 owner contract, so that the
 others can check the keys they install; the app does this when an unlocked owner opens the Safe, and an owner who has
-not registered can be left out.
+not registered can be left out. Safu 2.0.5 keeps up to 8 guards and 8 module guards; 2.0.6 has Safe's one of each
+(`setGuard`, `setModuleGuard`), for the owners to set again if they still need it.
 
 ## Deployments
 
@@ -84,8 +85,8 @@ contracts go to the same addresses on every chain (CREATE2 through the determini
 |---|---|
 | LeanSphincsVerifier | `0x5DFCF4eC8c53C430d9b2c7DC39cA8F0A863Ddaee` |
 | SafuOwnerFactory | `0xf3e505ef59Ec3e33D765B1D4710600aa5063E8E0` |
-| Safu | `0xF0361B007b53A08f39E0c0154039fB5A0Bc0ac86` |
-| SafuMigration | `0x9EeFD9Fe18170af196b85a9c12605a681d4Ac5bA` |
+| Safu | `0x3529db5Fc819E8b2FBc034e1A23c1ea6F2e68D19` |
+| SafuMigration | `0x94A5deC705f1858C9d235cb395629cda64F4441C` |
 
 Safu 2.0.5 is deployed at the same addresses on Ethereum and Gnosis, verified on Sourcify (both chains) and Blockscout
 (Ethereum); its deployment payloads are in `contracts/test/fixtures/deployments-2.0.5.json`.

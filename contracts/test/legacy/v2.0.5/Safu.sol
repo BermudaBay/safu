@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-only
 pragma solidity 0.8.39;
 
-import {Safe} from "../../../src/safe/Safe.sol";
-import {Enum} from "../../../src/safe/libraries/Enum.sol";
+import {Safe} from "./safe/Safe.sol";
+import {Enum} from "./safe/libraries/Enum.sol";
 import {SafuOwnerFactory} from "./SafuOwnerFactory.sol";
 
 /**

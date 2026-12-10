@@ -17,7 +17,8 @@ import {SafuOwnerFactory} from "../src/SafuOwnerFactory.sol";
 import {SafuMigration as SafuMigration205} from "./legacy/v2.0.5/SafuMigration.sol";
 import {SafuOwnerFactory as SafuOwnerFactory205} from "./legacy/v2.0.5/SafuOwnerFactory.sol";
 
-/// Counts its calls; accepts every interface, so it serves as transaction and module guard of every Safe version.
+/// Counts its checks, of Safe and module transactions alike; accepts every interface, so it serves as transaction and
+/// module guard of every Safe version.
 contract CountingGuard {
     uint256 public pre;
     uint256 public post;
@@ -35,6 +36,15 @@ contract CountingGuard {
     }
 
     function checkAfterExecution(bytes32, bool) external {
+        ++post;
+    }
+
+    function checkModuleTransaction(address, uint256, bytes memory, Enum.Operation, address) external returns (bytes32) {
+        require(!blocked, "Blocked by guard");
+        return bytes32(++pre);
+    }
+
+    function checkAfterModuleExecution(bytes32, bool) external {
         ++post;
     }
 
@@ -93,13 +103,13 @@ abstract contract Base is Test {
     /// source-identical copies at their addresses.
     function deployAll() internal returns (address[] memory addresses) {
         if (ARACHNID.code.length == 0) vm.etch(ARACHNID, ARACHNID_CODE);
-        official("SafeProxyFactory.sol:SafeProxyFactory", SAFE_PROXY_FACTORY);
-        official("CompatibilityFallbackHandler.sol:CompatibilityFallbackHandler", COMPATIBILITY_FALLBACK_HANDLER);
-        official("MultiSend.sol:MultiSend", MULTI_SEND);
-        official("MultiSendCallOnly.sol:MultiSendCallOnly", MULTI_SEND_CALL_ONLY);
-        official("CreateCall.sol:CreateCall", CREATE_CALL);
-        official("SignMessageLib.sol:SignMessageLib", SIGN_MESSAGE_LIB);
-        official("SimulateTxAccessor.sol:SimulateTxAccessor", SIMULATE_TX_ACCESSOR);
+        official("src/safe/proxies/SafeProxyFactory.sol:SafeProxyFactory", SAFE_PROXY_FACTORY);
+        official("src/safe/handler/CompatibilityFallbackHandler.sol:CompatibilityFallbackHandler", COMPATIBILITY_FALLBACK_HANDLER);
+        official("src/safe/libraries/MultiSend.sol:MultiSend", MULTI_SEND);
+        official("src/safe/libraries/MultiSendCallOnly.sol:MultiSendCallOnly", MULTI_SEND_CALL_ONLY);
+        official("src/safe/libraries/CreateCall.sol:CreateCall", CREATE_CALL);
+        official("src/safe/libraries/SignMessageLib.sol:SignMessageLib", SIGN_MESSAGE_LIB);
+        official("src/safe/accessors/SimulateTxAccessor.sol:SimulateTxAccessor", SIMULATE_TX_ACCESSOR);
         handler = CompatibilityFallbackHandler(COMPATIBILITY_FALLBACK_HANDLER);
         proxyFactory = SafeProxyFactory(SAFE_PROXY_FACTORY);
         multiSendCallOnly = MultiSendCallOnly(MULTI_SEND_CALL_ONLY);
