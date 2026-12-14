@@ -3,10 +3,10 @@ pragma solidity 0.8.39;
 
 import {ILeanSphincsVerifier} from "../../src/verifier/ILeanSphincsVerifier.sol";
 
-/// @notice Executable specification of leanSPHINCS verification, leanSPHINCS:n18:h5.5.18:k16a10w16v36T340, as
-/// ethereum/lean-sphincs formal/Scheme/Spec.lean (164608f) specifies it and leanVM pull request #1076 (d0eafcd)
-/// crates/lean_sphincs implements it; the notices name leanVM's functions. Written for reading, not for gas: it is the
-/// oracle that lean-sphincs/src/LeanSphincs.sol is checked against, input for input.
+/// @notice Executable specification of leanSPHINCS verification, leanSPHINCS:160-v1, as ethereum/lean-sphincs
+/// formal/Scheme/Spec.lean (b8baf1b) specifies it and Safu's n20 signer (leanVM's crates/lean_sphincs with n20.patch,
+/// sdk/wasm/vendor/leanvm) implements it; the notices name leanVM's functions. Written for reading, not for gas: it is
+/// the oracle that lean-sphincs/src/LeanSphincs.sol is checked against, input for input.
 contract LeanSphincsSpec is ILeanSphincsVerifier {
     struct OtsKey {
         uint256 layer;
@@ -14,28 +14,28 @@ contract LeanSphincsSpec is ILeanSphincsVerifier {
         uint32 leaf;
     }
 
-    uint256 internal constant N = 18;
+    uint256 internal constant N = 20;
     uint256 internal constant COUNTER_LEN = 4;
     uint256 internal constant W = 4;
     uint256 internal constant CHAIN_LEN = 1 << W;
-    uint256 internal constant V = 36;
-    uint256 internal constant TARGET_SUM = 340;
+    uint256 internal constant V = 40;
+    uint256 internal constant TARGET_SUM = 375;
     uint256 internal constant LAYERS = 3;
     uint256 internal constant BOTTOM_HEIGHT = 5;
     uint256 internal constant MIDDLE_HEIGHT = 5;
-    uint256 internal constant TOP_HEIGHT = 18;
+    uint256 internal constant TOP_HEIGHT = 20;
     uint256 internal constant H = BOTTOM_HEIGHT + MIDDLE_HEIGHT + TOP_HEIGHT;
-    uint256 internal constant FORS_TREES = 16;
+    uint256 internal constant FORS_TREES = 17;
     uint256 internal constant FORS_HEIGHT = 10;
     uint256 internal constant MD_BYTES = (FORS_TREES * FORS_HEIGHT + 7) / 8;
     uint256 internal constant TREE_INDEX_BYTES = (H - BOTTOM_HEIGHT + 7) / 8;
     uint256 internal constant LEAF_INDEX_BYTES = (BOTTOM_HEIGHT + 7) / 8;
     uint256 internal constant FORS_OPENING_SIZE = N + FORS_HEIGHT * N;
-    uint256 internal constant MESSAGE_LEN = 36;
+    uint256 internal constant MESSAGE_LEN = 40;
     uint256 internal constant SIG_SIZE = N + FORS_TREES * FORS_OPENING_SIZE + LAYERS * (COUNTER_LEN + V * N) + H * N;
 
     /// @notice hash.rs CONTEXT, the signed context.
-    bytes internal constant CONTEXT = "leanSPHINCS:n18:h5.5.18:k16a10w16v36T340";
+    bytes internal constant CONTEXT = "leanSPHINCS:160-v1";
 
     uint8 internal constant CHAIN = 0;
     uint8 internal constant WOTS_PK = 1;
@@ -45,19 +45,19 @@ contract LeanSphincsSpec is ILeanSphincsVerifier {
     uint8 internal constant ENCODING = 7;
 
     /// @notice scheme.rs verify on the reference verifier's inputs: whether sig, of SIG_SIZE bytes, signs the message
-    /// m0 ‖ m1[0..4) under PK.seed ‖ PK.root = P[0..18) ‖ root[0..18). A nonzero byte after P's or root's 18 bytes or
-    /// after m1's 4 returns false, as the reference verifier does.
+    /// m0 ‖ m1[0..8) under PK.seed ‖ PK.root = P[0..20) ‖ root[0..20). A nonzero byte after P's or root's 20 bytes or
+    /// after m1's 8 returns false, as the reference verifier does.
     function verify(bytes32 P, bytes32 root, bytes32 m0, bytes32 m1, bytes calldata sig) external pure returns (bool) {
         if (uint256(P) << (8 * N) != 0 || uint256(root) << (8 * N) != 0) return false;
         if (uint256(m1) << (8 * (MESSAGE_LEN - 32)) != 0 || sig.length != SIG_SIZE) return false;
-        bytes18 pkSeed = bytes18(P);
-        bytes18 pkRoot = bytes18(root);
+        bytes20 pkSeed = bytes20(P);
+        bytes20 pkRoot = bytes20(root);
         (uint64 idx, uint256[FORS_TREES] memory leaves) =
-            digestFields(hMsg(digestAt(sig, 0), pkSeed, pkRoot, abi.encodePacked(m0, bytes4(m1))));
-        bytes18 signed = forsRecover(pkSeed, idx, leaves, sig);
+            digestFields(hMsg(digestAt(sig, 0), pkSeed, pkRoot, abi.encodePacked(m0, bytes8(m1))));
+        bytes20 signed = forsRecover(pkSeed, idx, leaves, sig);
         for (uint256 layer; layer < LAYERS; ++layer) {
             OtsKey memory key = otsKeyOfIndex(layer, idx);
-            (bool admissible, bytes18 leaf) = wotsLeaf(pkSeed, key, signed, sig);
+            (bool admissible, bytes20 leaf) = wotsLeaf(pkSeed, key, signed, sig);
             if (!admissible) return false;
             signed = treeFold(pkSeed, key, leaf, sig);
         }
@@ -80,8 +80,8 @@ contract LeanSphincsSpec is ILeanSphincsVerifier {
     }
 
     /// @notice keccak256 th: F, H and T_l, Trunc_n(keccak256(PK.seed ‖ ADRSc ‖ payload)).
-    function th(bytes18 pkSeed, bytes22 adrsc, bytes memory payload) public pure returns (bytes18) {
-        return bytes18(keccak256(abi.encodePacked(pkSeed, adrsc, payload)));
+    function th(bytes20 pkSeed, bytes22 adrsc, bytes memory payload) public pure returns (bytes20) {
+        return bytes20(keccak256(abi.encodePacked(pkSeed, adrsc, payload)));
     }
 
     /// @notice hash.rs FRAME: pure SLH-DSA's framing of the context, 0 ‖ len(CONTEXT) ‖ CONTEXT.
@@ -90,13 +90,13 @@ contract LeanSphincsSpec is ILeanSphincsVerifier {
     }
 
     /// @notice hash.rs message_digest: keccak256(X), X = R ‖ PK.seed ‖ PK.root ‖ FRAME ‖ M, all 32 bytes, of which
-    /// digestFields reads the first 24.
-    function hMsg(bytes18 r, bytes18 pkSeed, bytes18 pkRoot, bytes memory message) public pure returns (bytes memory) {
+    /// digestFields reads the first 27.
+    function hMsg(bytes20 r, bytes20 pkSeed, bytes20 pkRoot, bytes memory message) public pure returns (bytes memory) {
         return abi.encodePacked(keccak256(abi.encodePacked(r, pkSeed, pkRoot, frame(), message)));
     }
 
     /// @notice scheme.rs digest_fields: the leaf of each FORS tree, a bits each from the first MD_BYTES; then the index,
-    /// the bottom tree from the next three bytes modulo 2^(h - h_0) and the bottom leaf from the low h_0 bits of the
+    /// the bottom tree from the next four bytes modulo 2^(h - h_0) and the bottom leaf from the low h_0 bits of the
     /// byte after them.
     function digestFields(bytes memory digest) public pure returns (uint64 idx, uint256[FORS_TREES] memory leaves) {
         for (uint256 c; c < FORS_TREES; ++c) {
@@ -122,31 +122,31 @@ contract LeanSphincsSpec is ILeanSphincsVerifier {
     }
 
     /// @notice fors.rs fors_leaf: leaf s of FORS tree c, Th of its secret.
-    function forsLeaf(bytes18 pkSeed, uint64 idx, uint256 c, uint256 s, bytes18 secret) public pure returns (bytes18) {
+    function forsLeaf(bytes20 pkSeed, uint64 idx, uint256 c, uint256 s, bytes20 secret) public pure returns (bytes20) {
         return th(pkSeed, forsNodeAdrs(idx, c, 0, s), abi.encodePacked(secret));
     }
 
     /// @notice fors.rs fors_node: node j at height z of FORS tree c, from its two children.
-    function forsNode(bytes18 pkSeed, uint64 idx, uint256 c, uint256 z, uint256 j, bytes18 left, bytes18 right)
+    function forsNode(bytes20 pkSeed, uint64 idx, uint256 c, uint256 z, uint256 j, bytes20 left, bytes20 right)
         public
         pure
-        returns (bytes18)
+        returns (bytes20)
     {
         return th(pkSeed, forsNodeAdrs(idx, c, z, j), abi.encodePacked(left, right));
     }
 
     /// @notice fors.rs fors_pk: Th over the roots of the FORS trees, the FORS public key.
-    function forsKey(bytes18 pkSeed, uint64 idx, bytes18[] memory roots) public pure returns (bytes18) {
+    function forsKey(bytes20 pkSeed, uint64 idx, bytes20[] memory roots) public pure returns (bytes20) {
         return th(pkSeed, keyAdrs(otsKeyOfIndex(0, idx), FORS_ROOTS, 0, 0), flatten(roots));
     }
 
     /// @notice fors.rs fors_recover: the FORS public key that the openings in sig reach at leaves.
-    function forsRecover(bytes18 pkSeed, uint64 idx, uint256[FORS_TREES] memory leaves, bytes calldata sig)
+    function forsRecover(bytes20 pkSeed, uint64 idx, uint256[FORS_TREES] memory leaves, bytes calldata sig)
         public
         pure
-        returns (bytes18)
+        returns (bytes20)
     {
-        bytes18[] memory roots = new bytes18[](FORS_TREES);
+        bytes20[] memory roots = new bytes20[](FORS_TREES);
         for (uint256 c; c < FORS_TREES; ++c) {
             roots[c] = forsRoot(pkSeed, idx, c, leaves[c], sig);
         }
@@ -155,7 +155,7 @@ contract LeanSphincsSpec is ILeanSphincsVerifier {
 
     /// @notice wots.rs encoding then codeword: the digits of keccak256(PK.seed ‖ ADRSc_enc ‖ M ‖ BE32(counter)), the
     /// first N bytes, a codeword if they sum to TARGET_SUM.
-    function encode(bytes18 pkSeed, OtsKey memory key, bytes18 message, uint32 counter)
+    function encode(bytes20 pkSeed, OtsKey memory key, bytes20 message, uint32 counter)
         public
         pure
         returns (bool admissible, uint256[V] memory x)
@@ -165,8 +165,8 @@ contract LeanSphincsSpec is ILeanSphincsVerifier {
 
     /// @notice wots.rs digits and codeword: the four-bit digits, most significant first, admissible if they sum to
     /// TARGET_SUM.
-    function codeword(bytes18 digest) public pure returns (bool admissible, uint256[V] memory x) {
-        uint144 d = uint144(digest);
+    function codeword(bytes20 digest) public pure returns (bool admissible, uint256[V] memory x) {
+        uint160 d = uint160(digest);
         uint256 sum;
         for (uint256 i; i < V; ++i) {
             x[i] = (d >> (W * (V - 1 - i))) & (CHAIN_LEN - 1);
@@ -176,10 +176,10 @@ contract LeanSphincsSpec is ILeanSphincsVerifier {
     }
 
     /// @notice wots.rs chain: steps hashes up chain i from start; a step's address word3 is the position it leaves.
-    function chain(bytes18 pkSeed, OtsKey memory key, uint256 i, uint256 start, uint256 steps, bytes18 value)
+    function chain(bytes20 pkSeed, OtsKey memory key, uint256 i, uint256 start, uint256 steps, bytes20 value)
         public
         pure
-        returns (bytes18)
+        returns (bytes20)
     {
         for (uint256 from = start; from < start + steps; ++from) {
             value = th(pkSeed, keyAdrs(key, CHAIN, uint32(i), uint32(from)), abi.encodePacked(value));
@@ -188,26 +188,26 @@ contract LeanSphincsSpec is ILeanSphincsVerifier {
     }
 
     /// @notice wots.rs wots_pk: Th over the chain ends, the Merkle leaf of a one-time key.
-    function wotsLeafHash(bytes18 pkSeed, OtsKey memory key, bytes18[] memory ends) public pure returns (bytes18) {
+    function wotsLeafHash(bytes20 pkSeed, OtsKey memory key, bytes20[] memory ends) public pure returns (bytes20) {
         return th(pkSeed, keyAdrs(key, WOTS_PK, 0, 0), flatten(ends));
     }
 
     /// @notice wots.rs wots_leaf: the leaf that the one-time signature of key's layer in sig recovers, if admissible.
-    function wotsLeaf(bytes18 pkSeed, OtsKey memory key, bytes18 message, bytes calldata sig)
+    function wotsLeaf(bytes20 pkSeed, OtsKey memory key, bytes20 message, bytes calldata sig)
         public
         pure
-        returns (bool, bytes18)
+        returns (bool, bytes20)
     {
         (bool admissible, uint256[V] memory x) = encode(pkSeed, key, message, sigCounter(sig, key.layer));
-        if (!admissible) return (false, bytes18(0));
+        if (!admissible) return (false, bytes20(0));
         return (true, wotsLeafHash(pkSeed, key, chainEnds(pkSeed, key, x, sig)));
     }
 
     /// @notice scheme.rs tree_node: node j at height z of key's tree, from its two children, the key pair word zero.
-    function treeNode(bytes18 pkSeed, OtsKey memory key, uint256 z, uint256 j, bytes18 left, bytes18 right)
+    function treeNode(bytes20 pkSeed, OtsKey memory key, uint256 z, uint256 j, bytes20 left, bytes20 right)
         public
         pure
-        returns (bytes18)
+        returns (bytes20)
     {
         return
             th(pkSeed, adrs(uint8(key.layer), key.tree, TREE, 0, uint32(z), uint32(j)), abi.encodePacked(left, right));
@@ -215,46 +215,46 @@ contract LeanSphincsSpec is ILeanSphincsVerifier {
 
     /// @notice scheme.rs tree_fold: the root that key's leaf and the path of key's layer in sig reach. The top layer's
     /// path is the kept subtree's nodes, then the surrogates above them: the verifier cannot tell them apart.
-    function treeFold(bytes18 pkSeed, OtsKey memory key, bytes18 leaf, bytes calldata sig)
+    function treeFold(bytes20 pkSeed, OtsKey memory key, bytes20 leaf, bytes calldata sig)
         public
         pure
-        returns (bytes18 node)
+        returns (bytes20 node)
     {
         node = leaf;
         for (uint256 z; z < layerHeight(key.layer); ++z) {
-            (bytes18 left, bytes18 right) = children(key.leaf, z, node, sigPathNode(sig, key.layer, z));
+            (bytes20 left, bytes20 right) = children(key.leaf, z, node, sigPathNode(sig, key.layer, z));
             node = treeNode(pkSeed, key, z + 1, (key.leaf >> z) >> 1, left, right);
         }
     }
 
-    function forsRoot(bytes18 pkSeed, uint64 idx, uint256 c, uint256 s, bytes calldata sig)
+    function forsRoot(bytes20 pkSeed, uint64 idx, uint256 c, uint256 s, bytes calldata sig)
         internal
         pure
-        returns (bytes18 node)
+        returns (bytes20 node)
     {
         node = forsLeaf(pkSeed, idx, c, s, sigForsSecret(sig, c));
         for (uint256 z; z < FORS_HEIGHT; ++z) {
-            (bytes18 left, bytes18 right) = children(s, z, node, sigForsPathNode(sig, c, z));
+            (bytes20 left, bytes20 right) = children(s, z, node, sigForsPathNode(sig, c, z));
             node = forsNode(pkSeed, idx, c, z + 1, (s >> z) >> 1, left, right);
         }
     }
 
-    function chainEnds(bytes18 pkSeed, OtsKey memory key, uint256[V] memory x, bytes calldata sig)
+    function chainEnds(bytes20 pkSeed, OtsKey memory key, uint256[V] memory x, bytes calldata sig)
         internal
         pure
-        returns (bytes18[] memory ends)
+        returns (bytes20[] memory ends)
     {
-        ends = new bytes18[](V);
+        ends = new bytes20[](V);
         for (uint256 i; i < V; ++i) {
-            bytes18 value = sigChainValue(sig, key.layer, i);
+            bytes20 value = sigChainValue(sig, key.layer, i);
             ends[i] = chain(pkSeed, key, i, x[i], CHAIN_LEN - 1 - x[i], value);
         }
     }
 
-    function children(uint256 index, uint256 z, bytes18 node, bytes18 sibling)
+    function children(uint256 index, uint256 z, bytes20 node, bytes20 sibling)
         internal
         pure
-        returns (bytes18 left, bytes18 right)
+        returns (bytes20 left, bytes20 right)
     {
         if ((index >> z) & 1 == 0) return (node, sibling);
         return (sibling, node);
@@ -283,11 +283,11 @@ contract LeanSphincsSpec is ILeanSphincsVerifier {
         }
     }
 
-    function sigForsSecret(bytes calldata sig, uint256 c) internal pure returns (bytes18) {
+    function sigForsSecret(bytes calldata sig, uint256 c) internal pure returns (bytes20) {
         return digestAt(sig, N + c * FORS_OPENING_SIZE);
     }
 
-    function sigForsPathNode(bytes calldata sig, uint256 c, uint256 z) internal pure returns (bytes18) {
+    function sigForsPathNode(bytes calldata sig, uint256 c, uint256 z) internal pure returns (bytes20) {
         return digestAt(sig, N + c * FORS_OPENING_SIZE + N + z * N);
     }
 
@@ -296,19 +296,19 @@ contract LeanSphincsSpec is ILeanSphincsVerifier {
         return uint32(bytes4(sig[offset:offset + COUNTER_LEN]));
     }
 
-    function sigChainValue(bytes calldata sig, uint256 layer, uint256 i) internal pure returns (bytes18) {
+    function sigChainValue(bytes calldata sig, uint256 layer, uint256 i) internal pure returns (bytes20) {
         return digestAt(sig, layerOffset(layer) + COUNTER_LEN + i * N);
     }
 
-    function sigPathNode(bytes calldata sig, uint256 layer, uint256 z) internal pure returns (bytes18) {
+    function sigPathNode(bytes calldata sig, uint256 layer, uint256 z) internal pure returns (bytes20) {
         return digestAt(sig, layerOffset(layer) + COUNTER_LEN + V * N + z * N);
     }
 
-    function digestAt(bytes calldata data, uint256 offset) internal pure returns (bytes18) {
-        return bytes18(data[offset:offset + N]);
+    function digestAt(bytes calldata data, uint256 offset) internal pure returns (bytes20) {
+        return bytes20(data[offset:offset + N]);
     }
 
-    function flatten(bytes18[] memory values) internal pure returns (bytes memory flat) {
+    function flatten(bytes20[] memory values) internal pure returns (bytes memory flat) {
         for (uint256 i; i < values.length; ++i) {
             flat = bytes.concat(flat, values[i]);
         }

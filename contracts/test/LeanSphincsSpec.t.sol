@@ -5,18 +5,18 @@ import {Test} from "forge-std/Test.sol";
 import {KnownAnswer, LeanSphincsFixtures, RejectCase} from "./fixtures/leansphincs/LeanSphincsFixtures.sol";
 import {LeanSphincsSpec} from "./spec/LeanSphincsSpec.sol";
 
-/// Checks the executable leanSPHINCS specification against leanVM pull request #1076's test vectors and layout.
+/// Checks the executable leanSPHINCS specification against Safu's n20 test vectors and leanVM's layout.
 contract LeanSphincsSpecTest is Test, LeanSphincsFixtures {
-    uint256 private constant N = 18;
-    uint256 private constant V = 36;
+    uint256 private constant N = 20;
+    uint256 private constant V = 40;
     uint256 private constant LAYERS = 3;
-    uint256 private constant FORS_TREES = 16;
+    uint256 private constant FORS_TREES = 17;
     uint256 private constant LOWER_HEIGHT = 5;
     uint256 private constant CHAIN_END = 15;
-    uint256 private constant TARGET_SUM = 340;
-    uint256 private constant PUBLIC_KEY_LENGTH = 36;
-    uint256 private constant MESSAGE_LENGTH = 36;
-    uint256 private constant SIGNATURE_LENGTH = 5646;
+    uint256 private constant TARGET_SUM = 375;
+    uint256 private constant PUBLIC_KEY_LENGTH = 40;
+    uint256 private constant MESSAGE_LENGTH = 40;
+    uint256 private constant SIGNATURE_LENGTH = 6772;
     uint256 private constant DIGIT_SUM_CASES = 6;
 
     LeanSphincsSpec private spec;
@@ -48,10 +48,10 @@ contract LeanSphincsSpecTest is Test, LeanSphincsFixtures {
         for (uint256 i; i < cases.length; ++i) {
             RejectCase memory c = cases[i];
             if (!startsWith(c.name, "digit_sum_")) continue;
-            (bytes18 root, uint256[LAYERS] memory sums) = rootOfAnySum(c.publicKey, c.message, c.signature);
-            assertEq(root, bytes18(slice(c.publicKey, N, N)), c.name);
+            (bytes20 root, uint256[LAYERS] memory sums) = rootOfAnySum(c.publicKey, c.message, c.signature);
+            assertEq(root, bytes20(slice(c.publicKey, N, N)), c.name);
             uint256 layer = uint8(bytes(c.name)[bytes(c.name).length - 1]) - uint8(bytes1("0"));
-            uint256 sum = startsWith(c.name, "digit_sum_339_") ? TARGET_SUM - 1 : TARGET_SUM + 1;
+            uint256 sum = startsWith(c.name, "digit_sum_374_") ? TARGET_SUM - 1 : TARGET_SUM + 1;
             for (uint256 l; l < LAYERS; ++l) {
                 assertEq(sums[l], l == layer ? sum : TARGET_SUM, c.name);
             }
@@ -82,7 +82,7 @@ contract LeanSphincsSpecTest is Test, LeanSphincsFixtures {
         assertFalse(specVerifies(answer.publicKey, answer.message, slice(answer.signature, 0, length)));
     }
 
-    /// P and root are 18 bytes and m1 4 bytes at the start of their words: a nonzero bit after any of them rejects.
+    /// P and root are 20 bytes and m1 8 bytes at the start of their words: a nonzero bit after any of them rejects.
     function testFuzz_verify_rejectsANonzeroBitAfterTheKeyHalvesOrTheMessage(uint256 which, uint256 bit) public view {
         KnownAnswer memory answer = knownAnswer();
         bytes32[4] memory words = [
@@ -105,36 +105,36 @@ contract LeanSphincsSpecTest is Test, LeanSphincsFixtures {
     }
 
     function test_frame_isTheContextFramedAsPureSlhDsa() public view {
-        assertEq(spec.frame(), bytes.concat(hex"0028", "leanSPHINCS:n18:h5.5.18:k16a10w16v36T340"));
+        assertEq(spec.frame(), bytes.concat(hex"0012", "leanSPHINCS:160-v1"));
     }
 
     function test_hMsg_isOneKeccakCallOnTheFramedMessage() public view {
-        bytes18 r = bytes18(uint144(0x111111111111111111111111111111111111));
-        bytes18 pkSeed = bytes18(uint144(0x0102030405060708090a0b0c0d0e0f101112));
-        bytes18 root = bytes18(uint144(0x222222222222222222222222222222222222));
+        bytes20 r = bytes20(hex"1111111111111111111111111111111111111111");
+        bytes20 pkSeed = bytes20(hex"0102030405060708090a0b0c0d0e0f1011121314");
+        bytes20 root = bytes20(hex"2222222222222222222222222222222222222222");
         bytes memory message = slice(knownAnswer().message, 0, MESSAGE_LENGTH);
-        bytes memory x = bytes.concat(r, pkSeed, root, hex"0028", "leanSPHINCS:n18:h5.5.18:k16a10w16v36T340", message);
-        assertEq(x.length, 132);
+        bytes memory x = bytes.concat(r, pkSeed, root, hex"0012", "leanSPHINCS:160-v1", message);
+        assertEq(x.length, 120);
         assertEq(spec.hMsg(r, pkSeed, root, message), bytes.concat(keccak256(x)));
     }
 
-    /// The FORS leaves from bytes 0 to 19, the bottom tree from bytes 20 to 22 modulo 2^23, the leaf from byte 23
-    /// modulo 2^5; bytes 24 to 31 are not read.
-    function test_digestFields_readsTheTreeIndexModulo2To23AndTheLeafFromByte23() public view {
+    /// The FORS leaves from bits 0 to 169 (bytes 0 to 21), the bottom tree from bytes 22 to 25 modulo 2^25, the leaf
+    /// from byte 26 modulo 2^5; the last 6 bits of byte 21 and bytes 27 to 31 are not read.
+    function test_digestFields_readsTheTreeIndexModulo2To25AndTheLeafFromByte26() public view {
         bytes memory digest = new bytes(32);
-        (digest[20], digest[21], digest[22], digest[23]) = (0xff, 0x12, 0x34, 0x56);
-        (digest[0], digest[1], digest[19]) = (0xc0, 0x40, 0x01);
-        for (uint256 i = 24; i < 32; ++i) {
+        (digest[22], digest[23], digest[24], digest[25], digest[26]) = (0xff, 0x12, 0x34, 0x56, 0x78);
+        (digest[0], digest[1], digest[20], digest[21]) = (0xc0, 0x40, 0x00, 0x7f);
+        for (uint256 i = 27; i < 32; ++i) {
             digest[i] = 0xff;
         }
         (uint64 idx, uint256[FORS_TREES] memory leaves) = spec.digestFields(digest);
-        assertEq(idx, (uint64(0x7f1234) << 5) | 0x16);
+        assertEq(idx, (uint64(0x1123456) << 5) | 0x18);
         assertEq(leaves[0], 0x301);
         assertEq(leaves[FORS_TREES - 1], 1);
     }
 
     function test_codeword_readsDigitsMostSignificantFirst() public view {
-        (, uint256[V] memory x) = spec.codeword(bytes18(uint144(0xf00000000000000000000000000000000001)));
+        (, uint256[V] memory x) = spec.codeword(bytes20(hex"f000000000000000000000000000000000000001"));
         assertEq(x[0], 15);
         assertEq(x[V - 1], 1);
         for (uint256 i = 1; i < V - 1; ++i) {
@@ -143,12 +143,12 @@ contract LeanSphincsSpecTest is Test, LeanSphincsFixtures {
     }
 
     function test_codeword_admitsExactlyTheTargetSum() public view {
-        // 32 nines and f, f, f, 7: 288 + 52 = 340
-        (bool admissible,) = spec.codeword(bytes18(uint144(0x99999999999999999999999999999999fff7)));
+        // 36 nines and f, f, f, 6: 324 + 51 = 375
+        (bool admissible,) = spec.codeword(bytes20(hex"999999999999999999999999999999999999fff6"));
         assertTrue(admissible);
-        (admissible,) = spec.codeword(bytes18(uint144(0x99999999999999999999999999999999fff6)));
+        (admissible,) = spec.codeword(bytes20(hex"999999999999999999999999999999999999fff5"));
         assertFalse(admissible);
-        (admissible,) = spec.codeword(bytes18(uint144(0x99999999999999999999999999999999fff8)));
+        (admissible,) = spec.codeword(bytes20(hex"999999999999999999999999999999999999fff7"));
         assertFalse(admissible);
     }
 
@@ -156,20 +156,20 @@ contract LeanSphincsSpecTest is Test, LeanSphincsFixtures {
     function rootOfAnySum(bytes memory publicKey, bytes memory message, bytes memory sig)
         public
         view
-        returns (bytes18 node, uint256[LAYERS] memory sums)
+        returns (bytes20 node, uint256[LAYERS] memory sums)
     {
-        bytes18 pkSeed = bytes18(publicKey);
+        bytes20 pkSeed = bytes20(publicKey);
         (uint64 idx, uint256[FORS_TREES] memory leaves) =
-            spec.digestFields(spec.hMsg(bytes18(sig), pkSeed, bytes18(slice(publicKey, N, N)), message));
+            spec.digestFields(spec.hMsg(bytes20(sig), pkSeed, bytes20(slice(publicKey, N, N)), message));
         node = spec.forsRecover(pkSeed, idx, leaves, sig);
         for (uint256 layer; layer < LAYERS; ++layer) {
             LeanSphincsSpec.OtsKey memory key = spec.otsKeyOfIndex(layer, idx);
             uint256 offset = N + FORS_TREES * 11 * N + layer * (4 + V * N + LOWER_HEIGHT * N);
             (, uint256[V] memory x) = spec.encode(pkSeed, key, node, uint32(bytes4(slice(sig, offset, 4))));
-            bytes18[] memory ends = new bytes18[](V);
+            bytes20[] memory ends = new bytes20[](V);
             for (uint256 i; i < V; ++i) {
                 sums[layer] += x[i];
-                bytes18 value = bytes18(slice(sig, offset + 4 + i * N, N));
+                bytes20 value = bytes20(slice(sig, offset + 4 + i * N, N));
                 ends[i] = spec.chain(pkSeed, key, i, x[i], CHAIN_END - x[i], value);
             }
             node = spec.treeFold(pkSeed, key, spec.wotsLeafHash(pkSeed, key, ends), sig);

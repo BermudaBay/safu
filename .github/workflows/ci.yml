@@ -15,12 +15,15 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
         with:
           version: v1.10.1
-      - name: Build the leanVM leanSPHINCS signer (forge tests call it over FFI)
+      - name: Build the leanSPHINCS signer, leanVM with n20.patch (forge tests call it over FFI)
         working-directory: sdk/wasm
         run: CARGO_TARGET_DIR="$GITHUB_WORKSPACE/contracts/cache/cargo" cargo build --release --locked -p lean-sphincs-signer --bin lean-sphincs-signer
-      - name: Vendored leanSPHINCS conformance tests and the signer's tests
+      - name: Vendored leanSPHINCS tests and the signer's, against ethereum/lean-sphincs' vectors
         working-directory: sdk/wasm
         run: CARGO_TARGET_DIR="$GITHUB_WORKSPACE/contracts/cache/cargo" cargo test --release --locked
+      - name: The vendored leanVM crates are leanVM's but for signing-key.patch and n20.patch
+        working-directory: sdk/wasm
+        run: t=$(mktemp -d) && cp -R vendor/leanvm "$t" && cd "$t/leanvm" && patch -R -p1 < n20.patch && patch -R -p1 < signing-key.patch && shasum -a 256 -c SHA256SUMS
       - working-directory: contracts
         run: forge build --sizes
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

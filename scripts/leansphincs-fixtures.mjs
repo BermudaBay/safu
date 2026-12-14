@@ -1,21 +1,19 @@
-// Converts leanVM's leanSPHINCS test vectors to the JSON fixtures in contracts/test/fixtures/leansphincs.
+// Converts the leanSPHINCS test vectors of Safu's n20 signer (sdk/wasm/vendor/leanvm, written by its
+// write_known_answers test) to the JSON fixtures in contracts/test/fixtures/leansphincs.
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const LEANVM_COMMIT = 'd0eafcdc75e3f71390c8ed137381cb855474ddb1';
-const KNOWN_ANSWER_SHA256 = '0a74b0ba492a2f158146ff23e907eccb3a83d1f8a46331f355f1d541c5fe2ad9';
-const REJECTS_SHA256 = '0ab03addfab46c24b4f25390f05145c27e5961a92375d0675882b3e4c138762c';
-const LENGTHS = { publicKey: 36, message: 36, signature: 5646 };
+const KNOWN_ANSWER_SHA256 = '36de3fc35da014653adf9b31152243c7a0dabe196dcc70dacf3cbe67e3893b3a';
+const REJECTS_SHA256 = 'f8a787435bfbe20b252699babeb5f7d7b42491e3306552e96cc5e0b08161b1e6';
+const LENGTHS = { publicKey: 40, message: 40, signature: 6772 };
 const REJECT_CASES = 21;
 
-if (process.argv.length !== 3) {
-  throw new Error(`usage: node scripts/leansphincs-fixtures.mjs <leanVM checkout at ${LEANVM_COMMIT}>`);
-}
-const tests = join(process.argv[2], 'crates/lean_sphincs/tests/lean_sphincs');
+const tests = new URL('../sdk/wasm/vendor/leanvm/lean_sphincs/tests/lean_sphincs/', import.meta.url);
 const fixtures = new URL('../contracts/test/fixtures/leansphincs/', import.meta.url);
 
-const read = (path, sha256) => {
+const read = (file, sha256) => {
+  const path = fileURLToPath(new URL(file, tests));
   const bytes = readFileSync(path);
   const actual = createHash('sha256').update(bytes).digest('hex');
   if (actual !== sha256) throw new Error(`${path}: sha256 ${actual}, pinned ${sha256}`);
@@ -32,10 +30,10 @@ const hex = (name, text, length) => {
 const bytes = (length, step, offset) =>
   `0x${Buffer.from(Array.from({ length }, (_, i) => (step * i + offset) & 0xff)).toString('hex')}`;
 
-const [publicKey, signature, ...rest] = read(join(tests, 'known_answer.hex'), KNOWN_ANSWER_SHA256).split('\n');
+const [publicKey, signature, ...rest] = read('known_answer.hex', KNOWN_ANSWER_SHA256).split('\n');
 if (rest.join('') !== '') throw new Error('known_answer.hex: not two lines');
 
-const cases = read(join(tests, 'known_answer_rejects.hex'), REJECTS_SHA256)
+const cases = read('known_answer_rejects.hex', REJECTS_SHA256)
   .trimEnd()
   .split('\n')
   .map((line) => {

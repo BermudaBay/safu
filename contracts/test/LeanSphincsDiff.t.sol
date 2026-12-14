@@ -22,24 +22,24 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
 
     string private constant SIGNER = "cache/cargo/release/lean-sphincs-signer";
     int32 private constant SIGNER_REJECTS = 2;
-    uint256 private constant PUBLIC_KEY_LENGTH = 36;
-    uint256 private constant MESSAGE_LENGTH = 36;
-    uint256 private constant SIGNATURE_LENGTH = 5646;
+    uint256 private constant PUBLIC_KEY_LENGTH = 40;
+    uint256 private constant MESSAGE_LENGTH = 40;
+    uint256 private constant SIGNATURE_LENGTH = 6772;
     uint256 private constant NON_CANONICAL_SIGNATURE_OFFSET = 0xc0;
-    uint256 private constant NODE_LENGTH = 18;
+    uint256 private constant NODE_LENGTH = 20;
     uint256 private constant COUNTER_LENGTH = 4;
-    uint256 private constant CHAINS = 36;
+    uint256 private constant CHAINS = 40;
     uint256 private constant LAYERS = 3;
-    uint256 private constant FORS_START = 18;
-    uint256 private constant FORS_TREES = 16;
+    uint256 private constant FORS_START = 20;
+    uint256 private constant FORS_TREES = 17;
     uint256 private constant FORS_HEIGHT = 10;
     uint256 private constant FORS_OPENING_LENGTH = (1 + FORS_HEIGHT) * NODE_LENGTH;
-    uint256 private constant BOTTOM_LAYER_START = 3186;
-    uint256 private constant MIDDLE_LAYER_START = 3928;
-    uint256 private constant TOP_LAYER_START = 4670;
+    uint256 private constant BOTTOM_LAYER_START = 3760;
+    uint256 private constant MIDDLE_LAYER_START = 4664;
+    uint256 private constant TOP_LAYER_START = 5568;
     uint256 private constant BOTTOM_HEIGHT = 5;
     uint256 private constant MIDDLE_HEIGHT = 5;
-    uint256 private constant TOP_HEIGHT = 18;
+    uint256 private constant TOP_HEIGHT = 20;
     uint256 private constant WOTS_SIGNATURE_LENGTH = COUNTER_LENGTH + CHAINS * NODE_LENGTH;
     uint256 private constant BOTTOM_LAYER_LENGTH = WOTS_SIGNATURE_LENGTH + BOTTOM_HEIGHT * NODE_LENGTH;
     uint256 private constant RANDOMIZER_AND_FORS_NODES = 1 + FORS_TREES * (1 + FORS_HEIGHT);
@@ -55,8 +55,8 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
     uint256 private constant MESSAGE_TAIL_LENGTH = MESSAGE_LENGTH - 32;
     uint256 private constant RANDOM_SIGNATURES_PER_RUN = 16;
     uint256 private constant GAS_SAMPLES = 128;
-    uint256 private constant ADMISSIBLE_SIGNATURE_GAS_CEILING = 99_500;
-    uint256 private constant EARLY_REJECT_GAS_CEILING = 59_500;
+    uint256 private constant ADMISSIBLE_SIGNATURE_GAS_CEILING = 109_000;
+    uint256 private constant EARLY_REJECT_GAS_CEILING = 54_500;
 
     ILeanSphincsVerifier private verifier;
     LeanSphincsSpec private spec;
@@ -130,7 +130,7 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
     function testFuzz_verify_agreesWithTheSignerOnItsSignaturesAndTheirMutations(
         bytes32 seed,
         bytes32 messageHigh,
-        bytes4 messageLow,
+        bytes8 messageLow,
         bytes32 entropy
     ) public skippedUnderCoverage {
         bytes memory message = bytes.concat(messageHigh, messageLow);
@@ -148,8 +148,8 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
     {
         for (uint256 i; i < RANDOM_SIGNATURES_PER_RUN; ++i) {
             Input memory random = input(
-                bytes.concat(publicKey, bytes4(entropy)),
-                bytes.concat(message, bytes4(publicKey)),
+                bytes.concat(publicKey, bytes8(entropy)),
+                bytes.concat(message, bytes8(publicKey)),
                 randomBytes(keccak256(abi.encode(entropy, i)), SIGNATURE_LENGTH)
             );
             bool accepted = verifies(random);
@@ -190,7 +190,7 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
     /// @notice The verifier's gas on the signer's signature for sample, which it must accept.
     function signerSignatureGas(uint256 sample) external returns (uint256) {
         bytes32 seed = keccak256(abi.encode("seed", sample));
-        bytes memory message = bytes.concat(keccak256(abi.encode("message", sample)), bytes4(seed));
+        bytes memory message = bytes.concat(keccak256(abi.encode("message", sample)), bytes8(seed));
         Input memory signed = input(signerPublicKey(seed), message, signerSignature(seed, message));
         assertTrue(verifier.verify(signed.P, signed.root, signed.m0, signed.m1, signed.sig));
         return vm.lastFrameGas().gasTotalUsed;
@@ -230,7 +230,7 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
         assertEq(specVerifies(given), verdict);
     }
 
-    /// The signer's verdict on the 36-byte public key and message the input's words begin with; it never sees the
+    /// The signer's verdict on the 40-byte public key and message the input's words begin with; it never sees the
     /// rest of the words, which `canonical` checks.
     function signerAccepts(Input memory given) private returns (bool) {
         (bool rejected, bool accepted) = signerVerdict(publicKeyOf(given), messageOf(given), given.sig);
@@ -250,7 +250,7 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
         return abi.encodeCall(ILeanSphincsVerifier.verify, (given.P, given.root, given.m0, given.m1, given.sig));
     }
 
-    /// The input of a 36-byte public key PK.seed ‖ PK.root and a 36-byte message.
+    /// The input of a 40-byte public key PK.seed ‖ PK.root and a 40-byte message.
     function input(bytes memory publicKey, bytes memory message, bytes memory sig) private pure returns (Input memory) {
         return Input(
             word(publicKey, 0, NODE_LENGTH),
@@ -262,14 +262,14 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
     }
 
     function publicKeyOf(Input memory given) private pure returns (bytes memory) {
-        return bytes.concat(bytes18(given.P), bytes18(given.root));
+        return bytes.concat(bytes20(given.P), bytes20(given.root));
     }
 
     function messageOf(Input memory given) private pure returns (bytes memory) {
-        return bytes.concat(given.m0, bytes4(given.m1));
+        return bytes.concat(given.m0, bytes8(given.m1));
     }
 
-    /// Whether every byte after P's and root's 18 and m1's 4 is zero.
+    /// Whether every byte after P's and root's 20 and m1's 8 is zero.
     function canonical(Input memory given) private pure returns (bool) {
         return uint256(given.P) << (8 * NODE_LENGTH) == 0 && uint256(given.root) << (8 * NODE_LENGTH) == 0
             && uint256(given.m1) << (8 * MESSAGE_TAIL_LENGTH) == 0;
@@ -301,7 +301,7 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
         returns (bool rejected, bool accepted)
     {
         string[] memory args = new string[](7);
-        (args[0], args[1], args[2], args[3]) = (SIGNER, "--scheme", "n18", "verify");
+        (args[0], args[1], args[2], args[3]) = (SIGNER, "--scheme", "n20", "verify");
         (args[4], args[5], args[6]) = (vm.toString(publicKey), vm.toString(message), vm.toString(sig));
         Vm.FfiResult memory result = vm.tryFfi(args);
         if (result.exitCode == SIGNER_REJECTS) return (true, false);
@@ -312,13 +312,13 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
 
     function signerKeyGen(bytes memory seed) private returns (Vm.FfiResult memory) {
         string[] memory args = new string[](5);
-        (args[0], args[1], args[2], args[3], args[4]) = (SIGNER, "--scheme", "n18", "keygen", vm.toString(seed));
+        (args[0], args[1], args[2], args[3], args[4]) = (SIGNER, "--scheme", "n20", "keygen", vm.toString(seed));
         return vm.tryFfi(args);
     }
 
     function signerSign(bytes memory seed, bytes memory message) private returns (Vm.FfiResult memory) {
         string[] memory args = new string[](6);
-        (args[0], args[1], args[2], args[3]) = (SIGNER, "--scheme", "n18", "sign");
+        (args[0], args[1], args[2], args[3]) = (SIGNER, "--scheme", "n20", "sign");
         (args[4], args[5]) = (vm.toString(seed), vm.toString(message));
         return vm.tryFfi(args);
     }
@@ -346,7 +346,7 @@ contract LeanSphincsDiffTest is Test, LeanSphincsFixtures {
                 (out.P, out.root) = (word(publicKey, 0, NODE_LENGTH), word(publicKey, NODE_LENGTH, NODE_LENGTH));
             }
         } else {
-            // A nonzero bit after the 18 bytes of P or root, or after m1's 4.
+            // A nonzero bit after the 20 bytes of P or root, or after m1's 8.
             uint256 which = draw(entropy, 0) % 3;
             uint256 used = which == 2 ? MESSAGE_TAIL_LENGTH : NODE_LENGTH;
             bytes32 bit = bytes32(uint256(1) << (draw(entropy, 1) % (8 * (32 - used))));
