@@ -30,12 +30,12 @@ export function factoryScheme(factory: Address): Scheme {
   return factoryOf(factory).scheme;
 }
 
-/** The SafuOwner constructor arguments after the verifier: (bytes18 PK.seed, bytes18 PK.root) for n18, (bytes32 publicKey) for n16. */
+/** The SafuOwner constructor arguments after the verifier: (bytes20 PK.seed, bytes20 PK.root) for n20, (bytes32 publicKey) for n16. */
 function ownerArgs(verifier: Address, publicKey: Hex, scheme: Scheme): Hex {
   if (!isHex(publicKey) || size(publicKey) !== SCHEMES[scheme].publicKeyLength) throw new Error(`not an ${scheme} public key: ${publicKey}`);
   return scheme === 'n16'
     ? encodeAbiParameters([{ type: 'address' }, { type: 'bytes32' }], [verifier, publicKey])
-    : encodeAbiParameters([{ type: 'address' }, { type: 'bytes18' }, { type: 'bytes18' }], [verifier, slice(publicKey, 0, 18), slice(publicKey, 18)]);
+    : encodeAbiParameters([{ type: 'address' }, { type: 'bytes20' }, { type: 'bytes20' }], [verifier, slice(publicKey, 0, 20), slice(publicKey, 20)]);
 }
 
 /** The SafuOwner address of a public key under `factory` (CREATE2, salt 0, with that factory's SafuOwner and verifier), deployed or not. */
@@ -54,7 +54,7 @@ export function keyOwners(publicKey: Hex, scheme: Scheme): Address[] {
   return factories.filter((f) => f.scheme === scheme).map((f) => ownerAddress(publicKey, f.factory));
 }
 
-/** The account key that signs as `owner` and its scheme: the n18 key for its current owner, the n16 key for its Safu 2.0.5 owner, else undefined. */
+/** The account key that signs as `owner` and its scheme: the n20 key for its current owner, the n16 key for its Safu 2.0.5 owner, else undefined. */
 export function ownerKey(owner: Address, keys: AccountKeys): { scheme: Scheme; publicKey: Hex } | undefined {
   for (const { factory, scheme } of factories) {
     const publicKey = schemeKey(keys, scheme);

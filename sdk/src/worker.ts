@@ -1,4 +1,4 @@
-// Module worker holding one seed's n18 and n16 key for its life. Message [id, op, arg] -> reply [id, result, error].
+// Module worker holding one seed's n20 and n16 key for its life. Message [id, op, arg] -> reply [id, result, error].
 import type { Hex } from 'viem';
 import { initSync, Signer, SignerN16, type Scheme } from './lean-sphincs.ts';
 
@@ -23,7 +23,7 @@ scope.onmessage = ({ data: [id, op, arg] }) => {
       result = { publicKey: signer.publicKey, legacyPublicKey: signerN16.publicKey };
     } else if (op === 'sign') {
       const [message, scheme] = arg as [Hex, Scheme];
-      if (scheme !== 'n18' && scheme !== 'n16') throw new Error(`unknown scheme ${scheme}`);
+      if (scheme !== 'n20' && scheme !== 'n16') throw new Error(`unknown scheme ${scheme}`);
       const key = scheme === 'n16' ? signerN16 : signer;
       if (!key) throw new Error('no key loaded');
       result = key.sign(message);

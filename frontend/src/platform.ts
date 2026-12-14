@@ -8,7 +8,7 @@ export type Eip1193 = {
   removeListener?(event: string, listener: (arg: never) => void): void;
 };
 
-/** The PQ key: its n18 and n16 public keys, the n18 key's owner contract and the n18 key's KeyProof signature. */
+/** The PQ key: its n20 and n16 public keys, the n20 key's owner contract and the n20 key's KeyProof signature. */
 export type PqAccount = AccountKeys & { owner: Address; proof: Hex };
 export type SignSafeTxRequest = { chainId: number; safe: Address; owner: Address; tx: SafeTx };
 export type SignSafeMessageRequest = { chainId: number; safe: Address; owner: Address; hash: Hex };
@@ -36,11 +36,11 @@ export type Platform = {
     available(): boolean;
     /** null when there is no key, it is locked, or (non-interactive) the site is not connected yet. */
     account(interactive?: boolean): Promise<PqAccount | null>;
-    /** The signature of the key `owner` holds (5,646 bytes n18, 7,740 n16); the signer recomputes the hash and applies the signing policy. */
+    /** The signature of the key `owner` holds (6,772 bytes n20, 7,740 n16); the signer recomputes the hash and applies the signing policy. */
     signSafeTx(req: SignSafeTxRequest): Promise<Hex>;
     /** The signature over the Safe's message hash for `hash` (an off-chain ERC-1271 signature). */
     signSafeMessage(req: SignSafeMessageRequest): Promise<Hex>;
-    /** The n18 key's registration for a Safu 2.0.5 Safe, signed by the n16 key's owner in it; only while unlocked, without asking. */
+    /** The n20 key's registration for a Safu 2.0.5 Safe, signed by the n16 key's owner in it; only while unlocked, without asking. */
     signRegistration(req: SignRegistrationRequest): Promise<Registration>;
   };
   /** The gas-paying wallet (also the ECDSA owner during migration). */
@@ -74,9 +74,9 @@ type Win = Window & { safu?: Eip1193; ethereum?: Eip1193 };
 
 const isKey = (k: unknown, bytes: number): k is Hex => typeof k === 'string' && isHex(k) && size(k) === bytes;
 
-/** An account as this app reads it: both keys, and the owner of the n18 key under Safu's factory (an extension from before n18 has neither). */
+/** An account as this app reads it: both keys, and the owner of the n20 key under Safu's factory (an extension from before n20 fails the check). */
 function isAccount(acc: PqAccount): boolean {
-  return isKey(acc.publicKey, SCHEMES.n18.publicKeyLength) && isKey(acc.legacyPublicKey, SCHEMES.n16.publicKeyLength)
+  return isKey(acc.publicKey, SCHEMES.n20.publicKeyLength) && isKey(acc.legacyPublicKey, SCHEMES.n16.publicKeyLength)
     && typeof acc.owner === 'string' && acc.owner.toLowerCase() === ownerAddress(acc.publicKey).toLowerCase();
 }
 

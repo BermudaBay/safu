@@ -162,7 +162,7 @@ test("the payloads deploy Safu 2.0.6, the fixture Safu 2.0.5's verifier, owner f
   assert.deepEqual(info.owners, [{ address: oldA, publicKey: a.legacyPublicKey }, { address: oldB, publicKey: b.legacyPublicKey }]);
 });
 
-test('only n18 KeyProofs under the current verifier prove a key; a Safu 2.0.5 one, stored or sent, proves nothing', { skip }, async () => {
+test('only n20 KeyProofs under the current verifier prove a key; a Safu 2.0.5 one, stored or sent, proves nothing', { skip }, async () => {
   assert.equal(await client.readContract({
     address: oldA, abi: safuOwnerAbi, functionName: 'isValidSignature', args: [hashTypedData(keyProof205(a.legacyPublicKey)), proof205],
   }), MAGIC);
@@ -175,7 +175,7 @@ test('only n18 KeyProofs under the current verifier prove a key; a Safu 2.0.5 on
   assert.deepEqual(await api.key(b.publicKey), { proven: false });
 });
 
-test("a Safu 2.0.5 SafuOwner registers its holder's n18 key by ERC-1271; the key, owner, proven-key, signature and superseded checks hold", { skip }, async () => {
+test("a Safu 2.0.5 SafuOwner registers its holder's n20 key by ERC-1271; the key, owner, proven-key, signature and superseded checks hold", { skip }, async () => {
   // The registration stored for 2.0.5 is of a key no KeyProof proves any more.
   assert.deepEqual(await api.registrations(CHAIN_ID, safe), []);
   const regA = a.signRegistration({ chainId: CHAIN_ID, safe, owner: oldA });
@@ -183,7 +183,7 @@ test("a Safu 2.0.5 SafuOwner registers its holder's n18 key by ERC-1271; the key
   await rejects(api.putRegistration(CHAIN_ID, ecdsaRegistration205), 400, /bad publicKey/);
   await rejects(api.putRegistration(CHAIN_ID, { ...regA, publicKey: a.legacyPublicKey }), 400, /bad publicKey/);
   await rejects(api.putRegistration(CHAIN_ID, c.signRegistration({ chainId: CHAIN_ID, safe, owner: oldC })), 400, /not an owner/);
-  // The n18 key cannot sign for its n16 owner, nor one owner for another.
+  // The n20 key cannot sign for its n16 owner, nor one owner for another.
   const digest = ownerDigest(oldA, registrationHash({ chainId: CHAIN_ID, safe, publicKey: a.publicKey }));
   await rejects(api.putRegistration(CHAIN_ID, { ...regA, signature: signWith(Signer, seeds[0], digest) }), 400, /bad signature/);
   await rejects(api.putRegistration(CHAIN_ID, { ...regA, signer: oldB }), 400, /bad signature/);
@@ -208,7 +208,7 @@ test('a migrate on a rekey Safe that installs an n16 key is refused by the prove
   assert.deepEqual(await api.txs(CHAIN_ID, safe), []);
 });
 
-test("n16 owners' signatures verify on chain: the upgrade to the registered n18 keys is proposed, signed and executed", { skip }, async () => {
+test("n16 owners' signatures verify on chain: the upgrade to the registered n20 keys is proposed, signed and executed", { skip }, async () => {
   const tx = toSafeTx(editOwners([a.publicKey, b.publicKey], 2), 0n);
   const hash = safeTxHash({ chainId: CHAIN_ID, safe, tx });
   const sigA = { ...a.signSafeTx({ chainId: CHAIN_ID, safe, tx, owner: oldA }), kind: 'pq' as const };
@@ -241,10 +241,10 @@ test("n16 owners' signatures verify on chain: the upgrade to the registered n18 
   }
   assert.deepEqual([done.executed, done.executionTxHash], [true, txHash]);
 
-  // From now on only the n18 owners sign, with 5,646-byte signatures.
+  // From now on only the n20 owners sign, with 6,772-byte signatures.
   const next = toSafeTx(ethTransfer(from, 0n), 1n);
   await rejects(api.proposeTx(CHAIN_ID, safe, next, { ...a.signSafeTx({ chainId: CHAIN_ID, safe, tx: next, owner: oldA }), kind: 'pq' }), 400, /not an owner/);
   const sigNext = { ...a.signSafeTx({ chainId: CHAIN_ID, safe, tx: next }), kind: 'pq' as const };
-  assert.equal(sigNext.signature.length, 2 + 2 * 5646);
+  assert.equal(sigNext.signature.length, 2 + 2 * 6772);
   assert.equal((await api.proposeTx(CHAIN_ID, safe, next, sigNext)).proposer, a.owner);
 });

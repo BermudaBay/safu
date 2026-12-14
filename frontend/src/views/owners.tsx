@@ -8,7 +8,7 @@ import { errMsg, isKey, sameHex, shortAddr } from '../lib/utils.ts';
 import { AddressText, Button, Card, Field, Input, Loading, Notice, Select } from '../ui/kit.tsx';
 import { Review } from './tx.tsx';
 
-/** Editable list of 36-byte PQ (n18) public keys. */
+/** Editable list of 40-byte PQ (n20) public keys. */
 export function KeyList({ keys, setKeys }: { keys: string[]; setKeys: (k: string[]) => void }) {
   const { account } = useApp();
   return (
@@ -18,7 +18,7 @@ export function KeyList({ keys, setKeys }: { keys: string[]; setKeys: (k: string
           key={i}
           label={account && sameHex(k, account.publicKey) ? `Owner ${i + 1} (you)` : `Owner ${i + 1}`}
           htmlFor={`key-${i}`}
-          error={k && !isKey(k.trim()) ? '36-byte public key, 0x…' : null}
+          error={k && !isKey(k.trim()) ? '40-byte public key, 0x…' : null}
           aside={<Button variant="ghost" size="icon-sm" aria-label="Remove owner" onClick={() => setKeys(keys.filter((_, j) => j !== i))}><Trash2 /></Button>}
         >
           <Input id={`key-${i}`} mono placeholder="0x… public key" value={k} onChange={(e) => setKeys(keys.map((x, j) => (j === i ? e.target.value : x)))} />
@@ -108,7 +108,7 @@ function OwnerFlow({ flow, keys, threshold, hidden, onCancel, onNext }: {
         <Field
           label="New owner"
           htmlFor="new-owner"
-          error={key && !isKey(key.trim()) ? '36-byte public key, 0x…' : null}
+          error={key && !isKey(key.trim()) ? '40-byte public key, 0x…' : null}
           hint={mine && <Button variant="link" size="sm" onClick={() => setKey(mine)}>Use my key</Button>}
         >
           <Input id="new-owner" mono autoFocus placeholder="0x… public key" value={key} onChange={(e) => setKey(e.target.value)} />

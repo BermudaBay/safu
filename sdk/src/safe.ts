@@ -46,15 +46,15 @@ export type SafeTx = Call & {
 export type OwnerSignature = { owner: Address; signature: Hex };
 
 export const MAX_THRESHOLD = 12;
-/** Most bytes of a tx the signing policy accepts (execTxBytes). At MAX_THRESHOLD a call without data takes 69,616 of
- *  them with n18 signatures, leaving about 61 KB for its data (about 36 KB with n16). */
+/** Most bytes of a tx the signing policy accepts (execTxBytes). At MAX_THRESHOLD a call without data takes 83,120 of
+ *  them with n20 signatures, leaving about 48 KB for its data (about 36 KB with n16). */
 export const MAX_TX_BYTES = 128 * 1024;
 /** Most distinct call targets with data per tx (one getCode each). */
 export const MAX_TARGETS = 64;
 /** A relayed tx's gasPrice may be at most this many times the chain's current max fee. */
 export const MAX_GAS_PRICE_FACTOR = 4n;
 const SENTINEL = '0x0000000000000000000000000000000000000001';
-/** The scheme with the shortest signatures (n18), for a size bound that holds before the Safe's scheme is known. */
+/** The scheme with the shortest signatures (n20), for a size bound that holds before the Safe's scheme is known. */
 const SHORTEST_SCHEME = (Object.keys(SCHEMES) as Scheme[]).reduce((a, b) => (SCHEMES[b].signatureLength < SCHEMES[a].signatureLength ? b : a));
 const FALLBACK_HANDLER_SLOT = '0x6c9a6c4a39284e37ed1cf53d337577d14212a4870fb976a4366c693b939918d5';
 const GUARD_SLOT = '0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8';
@@ -97,11 +97,11 @@ export function safeTxHash(args: { chainId: number; safe: Address; tx: SafeTx })
   return hashTypedData(safeTxTypedData(args));
 }
 
-/** What a SafuOwner's key signs: bytes4(0) ‖ keccak256(abi.encode(owner, hash)) for an n18 owner (36 bytes), the bare
- *  keccak256(abi.encode(owner, hash)) for an n16 owner of Safu 2.0.5. */
+/** What a SafuOwner's key signs: keccak256(abi.encode(owner, hash)) left-padded with zeros to the scheme's message
+ *  length, so bytes8(0) ‖ keccak256(…) for an n20 owner (40 bytes), the bare keccak256(…) for a Safu 2.0.5 n16 owner. */
 export function ownerDigest(owner: Address, hash: Hex, scheme: Scheme = safuScheme): Hex {
   const digest = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'bytes32' }], [owner, hash]));
-  return scheme === 'n16' ? digest : concat(['0x00000000', digest]);
+  return pad(digest, { size: SCHEMES[scheme].messageLength });
 }
 
 function sortByOwner(sigs: OwnerSignature[]): OwnerSignature[] {
@@ -243,7 +243,7 @@ export function execTxBytes(tx: SafeTx, threshold: number, scheme: Scheme = safu
  *  receiver, its exact fee transfers, safeTxGas > 0, gasPrice ≤ 4× the current max fee, baseGas within the relay gas
  *  model), delegatecall only to the safu allowlist (no nested delegatecall in batches), calls with data only to code
  *  (≤ 64 targets), the current threshold and every threshold the tx sets ≤ 12, owners of a PQ Safe added only through
- *  migrate with n18 keys (36 bytes, so never a Safu 2.0.5 key), and the tx ≤ 128 KiB. */
+ *  migrate with n20 keys (40 bytes, so never a Safu 2.0.5 key), and the tx ≤ 128 KiB. */
 export async function checkSigningPolicy(client: PublicClient, safe: Address, tx: SafeTx, relay?: RelayInfo): Promise<void> {
   const fail = (m: string): never => { throw new PolicyError(m); };
   if (tx.gasPrice === 0n) {

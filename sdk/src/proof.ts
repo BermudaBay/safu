@@ -5,7 +5,7 @@ import { deployments } from './deployments.ts';
 import { verifierArgs } from './lean-sphincs.ts';
 import { ownerDigest } from './safe.ts';
 
-/** Proof of key possession: EIP-712 KeyProof(bytes publicKey) of a 36-byte n18 key, not bound to a chain. */
+/** Proof of key possession: EIP-712 KeyProof(bytes publicKey) of a 40-byte n20 key, not bound to a chain. */
 export function keyProofTypedData(publicKey: Hex) {
   return {
     domain: { name: 'safu', version: '1' },
@@ -15,7 +15,7 @@ export function keyProofTypedData(publicKey: Hex) {
   } as const;
 }
 
-/** The 36-byte message the key signs: ownerDigest(its SafuOwner, hash(KeyProof)). */
+/** The 40-byte message the key signs: ownerDigest(its SafuOwner, hash(KeyProof)). */
 export function keyProofDigest(publicKey: Hex): Hex {
   return ownerDigest(ownerAddress(publicKey), hashTypedData(keyProofTypedData(publicKey)));
 }

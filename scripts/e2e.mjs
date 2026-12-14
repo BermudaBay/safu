@@ -2,7 +2,7 @@
 // FORK_URL must serve that block) and the backend (:8788, relayer on with anvil account #1), deploys Safu 2.0.6 from the
 // payloads and Safu 2.0.5 from its recorded payloads (contracts/test/fixtures), then runs the flows through @safu/sdk and
 // the backend HTTP API. On both chains: KeyProofs, a 2-of-3 Safu, proposals, PQ-signed transfers, key rotation, a relayed
-// transfer, and the upgrade of Safu 2.0.5 Safes to 2.0.6 with their owners' n18 keys; on Ethereum also batches through
+// transfer, and the upgrade of Safu 2.0.5 Safes to 2.0.6 with their owners' n20 keys; on Ethereum also batches through
 // WETH, relayed USDC transfers, approvals and failing calls, and the migration of a Safe 1.4.1 with ECDSA owners. A random
 // anvil-funded EOA stands in for the user's wallet: it sends and pays, with no authority over any Safu.
 // Usage: node scripts/e2e.mjs [ethereum|gnosis]
@@ -113,7 +113,7 @@ async function main() {
     await until(`${label} indexed`, async () => (await api.tx(CHAIN_ID, safeTxHash)).executionTxHash === receipt.transactionHash);
     return { tx, safeTxHash };
   }
-  /** `owner`: the signer's owner in the Safe, by default its n18 key's (its n16 key's Safu 2.0.5 owner signs with that key). */
+  /** `owner`: the signer's owner in the Safe, by default its n20 key's (its n16 key's Safu 2.0.5 owner signs with that key). */
   const pq = (signer, safe, owner) => async (tx) => ({ ...signer.signSafeTx({ chainId: CHAIN_ID, safe, tx, owner }), kind: 'pq' });
   const ecdsa = (account, safe) => async (tx) =>
     ({ owner: account.address, signature: await account.signTypedData(safeTxTypedData({ chainId: CHAIN_ID, safe, tx })), kind: 'ecdsa' });
@@ -324,7 +324,7 @@ async function main() {
   await assert.rejects(api.proposeTx(CHAIN_ID, safe, zeroReceiver, await pq(s1, safe)(zeroReceiver)), /refundReceiver/);
   log('refundReceiver 0 refused by the SDK policy and the backend');
 
-  // 9. Safu 2.0.5 Safes upgrade to 2.0.6: their n16 owners register and sign, and the same seeds' n18 keys take over.
+  // 9. Safu 2.0.5 Safes upgrade to 2.0.6: their n16 owners register and sign, and the same seeds' n20 keys take over.
   await upgradeFlows();
 
   console.log('\ngas used (receipts):');
@@ -398,7 +398,7 @@ async function main() {
     const regs = await registrations(before);
     assert.deepEqual(regs.map((r) => [r.signer, r.publicKey]).sort(), [a, b, c].map((s) => [n16Owner(s), s.publicKey]).sort());
     assert.deepEqual(upgradeOwners(before, regs, keysOf(a)).map((o) => o.status), ['you', 'registered', 'registered']);
-    log(`Safu 2.0.5 ${relayedSafe}: 3 n16 owners, threshold 2; each owner registered its n18 key through its 2.0.5 SafuOwner (ERC-1271)`);
+    log(`Safu 2.0.5 ${relayedSafe}: 3 n16 owners, threshold 2; each owner registered its n20 key through its 2.0.5 SafuOwner (ERC-1271)`);
 
     // An n16 key cannot own Safu 2.0.6: the SDK will not build such a migrate, so it is encoded by hand.
     const smuggledKeys = [a.publicKey, b.publicKey, c.legacyPublicKey];
@@ -439,13 +439,13 @@ async function main() {
     fees[`upgrade to ${safuVersion}`] = { quote, refund: event.args.payment, cost };
     await until('upgrade indexed', async () => (await api.tx(CHAIN_ID, queued.safeTxHash)).executionTxHash === txHash);
     await assertUpgraded(relayedSafe, [a, b, c]);
-    log(`relayed upgrade signed by 2 n16 keys: Safu ${safuVersion}, owned 2-of-3 by the owners of the n18 keys`);
+    log(`relayed upgrade signed by 2 n16 keys: Safu ${safuVersion}, owned 2-of-3 by the owners of the n20 keys`);
 
-    await execute('ETH send by the n18 keys (relayed upgrade)', relayedSafe, ethTransfer(payee, parseEther('0.1')), [pq(a, relayedSafe), pq(c, relayedSafe)]);
+    await execute('ETH send by the n20 keys (relayed upgrade)', relayedSafe, ethTransfer(payee, parseEther('0.1')), [pq(a, relayedSafe), pq(c, relayedSafe)]);
     assert.equal(await client.getBalance({ address: payee }), parseEther('0.1'));
     const late = toSafeTx(ethTransfer(payee, 1n), await nonceOf(relayedSafe));
     await assert.rejects(api.proposeTx(CHAIN_ID, relayedSafe, late, await pq(b, relayedSafe, n16Owner(b))(late)), /not an owner/);
-    log('the n18 keys sign a transfer; the n16 keys no longer can');
+    log('the n20 keys sign a transfer; the n16 keys no longer can');
 
     const walletSafe = await createSafu205();
     const n16Signers = [pq(a, walletSafe, n16Owner(a)), pq(b, walletSafe, n16Owner(b))];
@@ -466,9 +466,9 @@ async function main() {
 
     await execute(`upgrade Safu 2.0.5 -> ${safuVersion}, 2 of 3 owners kept`, walletSafe, editOwners(kept, 2), n16Signers);
     await assertUpgraded(walletSafe, [a, b]);
-    await execute('ETH send by the n18 keys (wallet upgrade)', walletSafe, ethTransfer(payee, 1n), [pq(a, walletSafe), pq(b, walletSafe)]);
+    await execute('ETH send by the n20 keys (wallet upgrade)', walletSafe, ethTransfer(payee, 1n), [pq(a, walletSafe), pq(b, walletSafe)]);
     assert.equal(await client.getBalance({ address: payee }), parseEther('0.1') + 1n);
-    log(`wallet-executed upgrade: Safu ${safuVersion}, owned 2-of-2 by the owners of the registered n18 keys, which sign a transfer; module and guards cleared`);
+    log(`wallet-executed upgrade: Safu ${safuVersion}, owned 2-of-2 by the owners of the registered n20 keys, which sign a transfer; module and guards cleared`);
   }
 }
 

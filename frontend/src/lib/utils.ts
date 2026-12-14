@@ -1,7 +1,8 @@
+import { SCHEMES } from '@safu/sdk';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import {
-  BaseError, formatUnits, getAddress, HttpRequestError, InternalRpcError, InvalidInputRpcError, isAddress, parseUnits, TimeoutError, TransactionRejectedRpcError,
+  BaseError, formatUnits, getAddress, HttpRequestError, InternalRpcError, InvalidInputRpcError, isAddress, isHex, parseUnits, TimeoutError, TransactionRejectedRpcError,
   UnknownRpcError, type Hex,
 } from 'viem';
 
@@ -24,8 +25,8 @@ export const nameAndAddr = (address: string, name?: string) => (name ? `${shortA
 
 export const sameHex = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
-/** A leanSPHINCS n18 public key, as Safu owners hold. */
-export const isKey = (k: string): k is Hex => /^0x[0-9a-fA-F]{72}$/.test(k);
+/** A leanSPHINCS n20 public key, as Safu owners hold. */
+export const isKey = (k: string): k is Hex => isHex(k) && k.length === 2 + 2 * SCHEMES.n20.publicKeyLength;
 
 /** A USD value (8 decimals, as PRICE_DECIMALS) as Safe{Wallet} shows it: $1,234.56, or < $0.01 for dust. */
 export function usd(v: bigint, decimals = 8): string {

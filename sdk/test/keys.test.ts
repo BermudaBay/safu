@@ -48,11 +48,11 @@ test('25-word backup round trip; wallet phrases and bad tags are refused', () =>
   assert.throws(() => wordsToSeed(tag.join(' ')), /not a safu backup/);
 });
 
-test('publicKeysOf gives both keys of a seed: n18 (36 bytes) and n16 (32 bytes)', async () => {
+test('publicKeysOf gives both keys of a seed: n20 (40 bytes) and n16 (32 bytes)', async () => {
   assert.deepEqual(await publicKeysOf(seed), keys);
-  assert.equal((keys.publicKey.length - 2) / 2, 36);
+  assert.equal((keys.publicKey.length - 2) / 2, 40);
   assert.equal(keys.legacyPublicKey, sealedV2.publicKey);
-  assert.equal(schemeKey(keys, 'n18'), keys.publicKey);
+  assert.equal(schemeKey(keys, 'n20'), keys.publicKey);
   assert.equal(schemeKey(keys, 'n16'), keys.legacyPublicKey);
   assert.notDeepEqual(await publicKeysOf(new Uint8Array(32)), keys);
 });

@@ -9,7 +9,7 @@ export function buildMigrationTx({ publicKeys, threshold }: { safe?: Address; pu
   return editOwners(publicKeys, threshold);
 }
 
-/** EIP-712 attestation by a current owner of `safe` that the n18 key `publicKey` is theirs: an ECDSA signature, or one a
+/** EIP-712 attestation by a current owner of `safe` that the n20 key `publicKey` is theirs: an ECDSA signature, or one a
  *  contract owner accepts by ERC-1271 (on Safu 2.0.5, the n16 key of the same seed signs ownerDigest(owner, its hash)). */
 export function registrationTypedData({ chainId, safe, publicKey }: { chainId: number; safe: Address; publicKey: Hex }) {
   return {
@@ -31,7 +31,7 @@ export async function verifyRegistration({ chainId, safe, owners, reg, client }:
   chainId: number; safe: Address; owners: readonly Address[]; reg: Registration; client?: PublicClient;
 }): Promise<boolean> {
   if (!isAddressEqual(reg.safe, safe) || !owners.some((o) => isAddressEqual(o, reg.signer))) return false;
-  if (!isHex(reg.publicKey) || size(reg.publicKey) !== SCHEMES.n18.publicKeyLength || !isHex(reg.signature)) return false;
+  if (!isHex(reg.publicKey) || size(reg.publicKey) !== SCHEMES.n20.publicKeyLength || !isHex(reg.signature)) return false;
   const typed = registrationTypedData({ chainId, safe, publicKey: reg.publicKey });
   try {
     if (size(reg.signature) === 65 && isAddressEqual(await recoverTypedDataAddress({ ...typed, signature: reg.signature }), reg.signer)) return true;

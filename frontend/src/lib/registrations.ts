@@ -5,17 +5,17 @@ import { sameHex } from './utils.ts';
 
 export type UpgradeOwner = { address: Address; status: 'you' | 'registered'; key: Hex } | { address: Address; status: 'waiting' };
 
-/** Every owner address of the account: its n18 key's under Safu 2.0.6's factory, its n16 key's under Safu 2.0.5's. */
+/** Every owner address of the account: its n20 key's under Safu 2.0.6's factory, its n16 key's under Safu 2.0.5's. */
 export function accountOwners(keys: AccountKeys): Address[] {
-  return [...keyOwners(keys.publicKey, 'n18'), ...keyOwners(keys.legacyPublicKey, 'n16')];
+  return [...keyOwners(keys.publicKey, 'n20'), ...keyOwners(keys.legacyPublicKey, 'n16')];
 }
 
-/** A Safe whose owners move to other keys with migrate: ECDSA owners to leanSPHINCS keys, or a Safu 2.0.5 Safe's owners to their n18 keys. */
+/** A Safe whose owners move to other keys with migrate: ECDSA owners to leanSPHINCS keys, or a Safu 2.0.5 Safe's owners to their n20 keys. */
 export function changesKeys(info: Pick<SafeInfo, 'isPQ' | 'rekey'>): boolean {
   return !info.isPQ || info.rekey;
 }
 
-/** Each current owner of a rekey (Safu 2.0.5) Safe and the n18 key it moves to: the account's own for its owner, else that of the owner's verified registration. */
+/** Each current owner of a rekey (Safu 2.0.5) Safe and the n20 key it moves to: the account's own for its owner, else that of the owner's verified registration. */
 export function upgradeOwners(info: Pick<SafeInfo, 'singleton' | 'owners'>, registrations: readonly Registration[], keys?: AccountKeys | null): UpgradeOwner[] {
   const mine = keys ? keyOwnerOf(info, keys) : undefined;
   return info.owners.map(({ address }): UpgradeOwner => {
@@ -33,13 +33,13 @@ export function attestedKeys(info: Pick<SafeInfo, 'isPQ' | 'singleton' | 'owners
   return new Map(pairs.map(([key, owner]) => [key.toLowerCase(), owner]));
 }
 
-/** Whether a verified registration of the Safe links the account's n18 key to the account's owner in it. */
+/** Whether a verified registration of the Safe links the account's n20 key to the account's owner in it. */
 export function keyRegistered(info: Pick<SafeInfo, 'singleton' | 'owners'>, registrations: readonly Registration[], keys: AccountKeys): boolean {
   const mine = keyOwnerOf(info, keys);
   return !!mine && registrations.some((r) => sameHex(r.signer, mine) && sameHex(r.publicKey, keys.publicKey));
 }
 
-/** Registers the account's n18 key with a rekey Safe it owns and publishes it, true once published; signs at most once per chain, Safe and key, and asks again only after a refused signature. */
+/** Registers the account's n20 key with a rekey Safe it owns and publishes it, true once published; signs at most once per chain, Safe and key, and asks again only after a refused signature. */
 export function keyRegistrar(api: Pick<Api, 'putKey' | 'putRegistration'>, sign: (req: SignRegistrationRequest) => Promise<Registration>) {
   let busy = false;
   const signed = new Set<string>();

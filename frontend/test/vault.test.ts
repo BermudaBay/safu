@@ -53,7 +53,7 @@ beforeEach(() => {
   client = safuSafe;
 });
 
-test('a new key is sealed as version 4 with both public keys and its n18 KeyProof, and stays unlocked in a worker', async () => {
+test('a new key is sealed as version 4 with both public keys and its n20 KeyProof, and stays unlocked in a worker', async () => {
   const vault = make();
   assert.deepEqual(await vault.state(), { status: 'none' });
   assert.equal(vault.stored(), false);
@@ -63,9 +63,9 @@ test('a new key is sealed as version 4 with both public keys and its n18 KeyProo
   const rec = record()!;
   assert.deepEqual(Object.keys(rec).sort(), ['ct', 'iterations', 'iv', 'kdf', 'legacyPublicKey', 'proof', 'publicKey', 'salt', 'v']);
   assert.deepEqual({ v: rec.v, publicKey: rec.publicKey, legacyPublicKey: rec.legacyPublicKey, iterations: rec.iterations }, { v: 4, ...keys, iterations: 600_000 });
-  assert.equal(size(rec.publicKey), SCHEMES.n18.publicKeyLength);
+  assert.equal(size(rec.publicKey), SCHEMES.n20.publicKeyLength);
   assert.deepEqual(await open(rec, pw), seed);
-  assert.equal(size(rec.proof), SCHEMES.n18.signatureLength);
+  assert.equal(size(rec.proof), SCHEMES.n20.signatureLength);
   assert.ok(verify(keys.publicKey, keyProofDigest(keys.publicKey), rec.proof));
   assert.equal(rec.proof, local.keyProof());
   assert.deepEqual(vault.account(), { ...keys, owner: local.owner, proof: rec.proof });
@@ -162,7 +162,7 @@ test('signing uses the key of the owner\'s scheme, checks the owner and the sign
   const hash = safeTxHash({ chainId: 100, safe, tx });
 
   const sig = await vault.sign({ chainId: 100, safe, owner: local.owner, tx });
-  assert.equal(size(sig), SCHEMES.n18.signatureLength);
+  assert.equal(size(sig), SCHEMES.n20.signatureLength);
   assert.ok(verify(keys.publicKey, ownerDigest(local.owner, hash), sig));
   assert.equal(sig, local.signSafeTx({ chainId: 100, safe, tx }).signature);
   assert.equal(await vault.signMessage({ chainId: 100, safe, owner: local.owner, hash }), local.signSafeMessage({ chainId: 100, safe, hash }).signature);
@@ -201,7 +201,7 @@ test('a locked key keeps its account, and signing unlocks it through the passwor
   assert.deepEqual(await vault.state(), { status: 'unlocked', publicKey: keys.publicKey });
 });
 
-test('the n18 key is registered only while unlocked, without asking, and only with a Safu 2.0.5 Safe the n16 key\'s owner owns', async () => {
+test('the n20 key is registered only while unlocked, without asking, and only with a Safu 2.0.5 Safe the n16 key\'s owner owns', async () => {
   const vault = make(pw);
   client = safe205;
   await assert.rejects(vault.signRegistration({ chainId: 100, safe }), /No key/);

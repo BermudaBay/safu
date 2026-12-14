@@ -32,8 +32,8 @@ export const proxyFactoryAbi = parseAbi([
 
 export const safuOwnerAbi = parseAbi([
   'function VERIFIER() view returns (address)',
-  'function PK_SEED() view returns (bytes18)',
-  'function PK_ROOT() view returns (bytes18)',
+  'function PK_SEED() view returns (bytes20)',
+  'function PK_ROOT() view returns (bytes20)',
   'function publicKey() view returns (bytes)',
   'function isValidSignature(bytes32 hash, bytes signature) view returns (bytes4)',
 ]);

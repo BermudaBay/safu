@@ -15,8 +15,8 @@ const SIGNER_A: Address = '0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
 const SIGNER_B: Address = '0xb0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0';
 const oldKey: Hex = `0x${'aa'.repeat(32)}`;
 const oldProof: Hex = `0x${'a1'.repeat(7740)}`;
-const newKey: Hex = `0x${'bb'.repeat(36)}`;
-const newProof: Hex = `0x${'b1'.repeat(5646)}`;
+const newKey: Hex = `0x${'bb'.repeat(40)}`;
+const newProof: Hex = `0x${'b1'.repeat(6772)}`;
 
 const dbPath = () => join(mkdtempSync(join(tmpdir(), 'safu-db-')), 'safu.sqlite');
 
