@@ -7,6 +7,12 @@ Parts under other licenses:
   (contracts/lean-sphincs/LICENSE-MIT, contracts/lean-sphincs/LICENSE-APACHE).
 - test/fixtures/safu-2.0.5-owners.json embeds Safu 2.0.5's compiled SafuOwnerFactory, LGPL-3.0-only, and its
   LeanSphincsVerifier, MIT (contracts/test/legacy/v2.0.5/verifier/LICENSE).
-- wasm/vendor/leanvm (leanVM PR #1076 at d0eafcd, n18) and wasm/vendor/leanvm-b813e67 (leanVM b813e67, n16), leanVM's
-  lean_sphincs and keccak256 with safu's signing-key.patch, and what is built from them (src/wasm/lean_sphincs_signer*):
-  leanVM's licences, LICENSE-MIT (Copyright (c) 2026 leanEthereum) and LICENSE-APACHE in each of the two.
+- wasm/vendor/leanvm (leanVM ae8153d, the merge of PR #1076) and wasm/vendor/leanvm-b813e67 (leanVM b813e67, n16),
+  leanVM's lean_sphincs and keccak256 with safu's signing-key.patch, and what is built from them
+  (src/wasm/lean_sphincs_signer*): leanVM's licences, LICENSE-MIT (Copyright (c) 2026 leanEthereum) and
+  LICENSE-APACHE in each of the two. wasm/vendor/leanvm also carries safu's n20.patch, which modifies leanVM's scheme
+  to ethereum/lean-sphincs' leanSPHINCS:160-v1, and the two known-answer files the patched crate writes
+  (lean_sphincs/tests/lean_sphincs/*.hex), which replace leanVM's.
+- wasm/signer/tests/lean_spec_known_answer.hex holds data from ethereum/lean-sphincs b8baf1b, formal/Tests/Spec.lean,
+  and the signer's tests read the vectors of contracts/lean-sphincs/test/LeanSphincs.t.sol: MIT OR Apache-2.0
+  (contracts/lean-sphincs/LICENSE-MIT, contracts/lean-sphincs/LICENSE-APACHE).
