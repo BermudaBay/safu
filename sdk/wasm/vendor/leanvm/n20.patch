@@ -1,0 +1,412 @@
+--- a/lean_sphincs/src/lib.rs
++++ b/lean_sphincs/src/lib.rs
+@@ -1,10 +1,11 @@
+-//! leanSPHINCS over Keccak-256: the stateless scheme specified in `doc/lean_sphincs/main.tex`, SLH-DSA (FIPS 205) with
++//! leanSPHINCS over Keccak-256: the stateless scheme `formal/Scheme/Spec.lean` of ethereum/lean-sphincs b8baf1b
++//! specifies (`leanSPHINCS:160-v1`), SLH-DSA (FIPS 205) with
+ //! WOTS+C as its one-time signature and a hypertree of layers of different heights. A message digest picks a FORS
+-//! instance, and one leaf in each of its 16 trees. The FORS signature signs the message, and a hypertree of three
+-//! layers of WOTS+C keys, of heights 5, 5 and 18 from the bottom, signs the FORS public key up to the public key. A
+-//! public key is 36 bytes, a signature 5646, and a verification 812 Keccak-256 calls, 829 permutations.
++//! instance, and one leaf in each of its 17 trees. The FORS signature signs the message, and a hypertree of three
++//! layers of WOTS+C keys, of heights 5, 5 and 20 from the bottom, signs the FORS public key up to the public key. A
++//! public key is 40 bytes, a signature 6772, and a verification 900 Keccak-256 calls, 920 permutations.
+ //!
+-//! `F`, `H` and `T_l` are `Th(P, A, x) = Trunc_n(Keccak-256(P | A | x))`, `n = 18`, `P` = `PK.seed`, `A` FIPS 205's
++//! `F`, `H` and `T_l` are `Th(P, A, x) = Trunc_n(Keccak-256(P | A | x))`, `n = 20`, `P` = `PK.seed`, `A` FIPS 205's
+ //! 22-byte compressed address and `x` the values concatenated. `H_msg` is one call on `R | P | PK.root | FRAME | M`,
+ //! `FRAME` pure SLH-DSA's framing of a fixed context, and `PRF_msg` hashes `SK.prf | P | FRAME | M`. WOTS+C's encoding
+ //! hashes `P | A | M | counter` under an address type of its own (the `hash` and `wots` modules).
+@@ -42,9 +43,9 @@
+ /// `b`: the height of the subtree of the top tree a key keeps, its first `2^b` leaves.
+ pub const KEPT_HEIGHT: usize = 10;
+ 
+-/// You should never sign more than [`SIGNATURE_LIMIT`] different messages with one key, in order to keep 143 bits of
+-/// SUF security in the random-permutation model.
+-pub const SIGNATURE_LIMIT: u64 = 340_000;
++/// You should never make more than [`SIGNATURE_LIMIT`] signing requests with one key, repeats included, in order to keep
++/// 159 bits of SUF-CMA security in the random-permutation model.
++pub const SIGNATURE_LIMIT: u64 = 130_687;
+ 
+ /// number of bytes in a secret key
+ pub const SECRET_KEY_LEN: usize = 32;
+@@ -55,7 +56,7 @@
+ pub(crate) const SEED_TAG: &[u8] = b"leanSPHINCS";
+ 
+ /// number of bytes in a message
+-pub const MESSAGE_LEN: usize = 36;
++pub const MESSAGE_LEN: usize = 40;
+ /// message = [`MESSAGE_LEN`] bytes
+ pub type Message = [u8; MESSAGE_LEN];
+ 
+@@ -84,7 +85,7 @@
+     use crate::{LeanSphincsPublicKey, LeanSphincsSignature};
+ 
+     /// `n`: the security parameter, the length of every hash value, `PK.seed` and node.
+-    pub const N: usize = 18;
++    pub const N: usize = 20;
+     pub type Digest = [u8; N];
+ 
+     /// The serialized width of an encoding counter.
+@@ -96,28 +97,28 @@
+     /// `w`: the positions of a hash chain, one more than its steps.
+     pub const CHAIN_LEN: usize = 1 << W;
+     /// `v`: code length, one hash chain per digit.
+-    pub const V: usize = 36;
+-    /// `T`: the sum every codeword has. Above the mean `v(w - 1)/2 = 270`, so verification walks fewer chain steps and
++    pub const V: usize = 40;
++    /// `T`: the sum every codeword has. Above the mean `v(w - 1)/2 = 300`, so verification walks fewer chain steps and
+     /// the signer grinds a counter for it.
+-    pub const TARGET_SUM: usize = 340;
++    pub const TARGET_SUM: usize = 375;
+ 
+     // The hypertree.
+     /// `d`: the layers.
+     pub const LAYERS: usize = 3;
+     /// The height of each layer's trees, bottom first.
+-    pub const LAYER_HEIGHTS: [usize; LAYERS] = [5, 5, 18];
++    pub const LAYER_HEIGHTS: [usize; LAYERS] = [5, 5, 20];
+     /// `h`: the bits of an index, which names a bottom leaf and its FORS instance.
+     pub const H: usize = LAYER_HEIGHTS[0] + LAYER_HEIGHTS[1] + LAYER_HEIGHTS[2];
+ 
+     // The few-time signature (FORS).
+     /// `k`: the trees of a FORS instance.
+-    pub const FORS_TREES: usize = 16;
++    pub const FORS_TREES: usize = 17;
+     /// `a`: the height of a FORS tree.
+     pub const FORS_HEIGHT: usize = 10;
+ 
+-    /// The digest's bytes that hold the FORS leaves, `a` bits a tree, most significant first; the index follows, in the
+-    /// next four bytes (`digest_fields`).
+-    pub const MD_BYTES: usize = FORS_TREES * FORS_HEIGHT / 8;
++    /// The digest's bytes that hold the FORS leaves, `a` bits a tree, most significant first, the last byte's low bits
++    /// unused; the index follows, in the next five bytes (`digest_fields`).
++    pub const MD_BYTES: usize = (FORS_TREES * FORS_HEIGHT).div_ceil(8);
+ 
+     /// One FORS tree's opening: the secret, then the path.
+     pub const FORS_OPENING_SIZE: usize = N + FORS_HEIGHT * N;
+@@ -187,8 +188,8 @@
+ 
+ const _: () = assert!(W * V == 8 * N && 8 % W == 0);
+ const _: () = assert!(TARGET_SUM < V * (CHAIN_LEN - 1));
+-const _: () = assert!(H == 28 && MD_BYTES == 20 && MESSAGE_LEN == 36);
++const _: () = assert!(H == 30 && MD_BYTES == 22 && MESSAGE_LEN == 40);
+ const _: () = assert!(KEPT_HEIGHT < LAYER_HEIGHTS[2]);
+-const _: () = assert!(PUB_KEY_SIZE == 36);
+-const _: () = assert!(SIG_SIZE == 5646);
+-const _: () = assert!(VERIFY_CALLS == 812 && VERIFY_PERMUTATIONS == 829);
++const _: () = assert!(PUB_KEY_SIZE == 40);
++const _: () = assert!(SIG_SIZE == 6772);
++const _: () = assert!(VERIFY_CALLS == 900 && VERIFY_PERMUTATIONS == 920);
+--- a/lean_sphincs/src/hash.rs
++++ b/lean_sphincs/src/hash.rs
+@@ -2,13 +2,13 @@
+ //!
+ //! `F`, `H` and `T_l` are one function, [`th`]: `Th(P, A, x) = Trunc_n(Keccak-256(P | A | x))`, `P` = `PK.seed`, `A`
+ //! FIPS 205's 22-byte compressed address ([`adrs`]) and `x` the `n`-byte values concatenated, no padding: value `k`
+-//! starts at byte `40 + n k`.
++//! starts at byte `42 + n k`.
+ //!
+ //! The secrets are SHAKE256, a function other than Keccak-256, of `P | A | SK.seed`, one call per one-time key, per
+ //! FORS tree and for a key's surrogates, `A` of type `WOTS_PRF`, `FORS_PRF` or `SURROGATE`; the key derivation's call
+ //! has type `KEYS`, `KEYS_PREFIX` for `P`. Distinct Keccak-256 calls of one key differ: in the address after `P`, or,
+ //! a key's encoding attempts sharing one, in the counter. The encoding's input has a type of its own; `PRF_msg`'s input
+-//! (`SK.prf | P | FRAME | M`, 128 bytes) and the message digest's (`R | P | root | FRAME | M`, 132 bytes) have lengths no
++//! (`SK.prf | P | FRAME | M`, 112 bytes) and the message digest's (`R | P | root | FRAME | M`, 120 bytes) have lengths no
+ //! `Th` input has.
+ 
+ use keccak256::Hasher;
+@@ -49,11 +49,11 @@
+ }
+ 
+ /// The signed context.
+-pub const CONTEXT: [u8; 40] = *b"leanSPHINCS:n18:h5.5.18:k16a10w16v36T340";
++pub const CONTEXT: [u8; 18] = *b"leanSPHINCS:160-v1";
+ /// FIPS 205's pure framing, `0 | len(CONTEXT) | CONTEXT`.
+ pub const FRAME: [u8; CONTEXT.len() + 2] = keccak256::frame(&CONTEXT);
+ 
+-/// `PRF_msg(SK.prf, opt_rand, M) = Trunc_n(Keccak-256(SK.prf | opt_rand | FRAME | M))`, 128 bytes.
++/// `PRF_msg(SK.prf, opt_rand, M) = Trunc_n(Keccak-256(SK.prf | opt_rand | FRAME | M))`, 112 bytes.
+ pub(crate) fn prf_msg(sk_prf: &[u8; 32], opt_rand: &[u8; N], m: &Message) -> Digest {
+     keccak256::truncate(
+         Hasher::new()
+@@ -67,8 +67,8 @@
+ 
+ /// Bytes of the message digest's input `X = R | P | root | FRAME | M`.
+ pub const DIGEST_INPUT_LEN: usize = 3 * N + FRAME.len() + MESSAGE_LEN;
+-const _: () = assert!(DIGEST_INPUT_LEN == 132 && DIGEST_INPUT_LEN < keccak256::RATE);
+-const _: () = assert!(SEED_TAG.len() < N - 1 && 32 + N + FRAME.len() + MESSAGE_LEN == 128);
++const _: () = assert!(DIGEST_INPUT_LEN == 120 && DIGEST_INPUT_LEN < keccak256::RATE);
++const _: () = assert!(SEED_TAG.len() < N - 1 && 32 + N + FRAME.len() + MESSAGE_LEN == 112);
+ 
+ /// The message digest's input `X = R | P | root | FRAME | M`.
+ pub fn digest_input(r: &Digest, pk_seed: &PkSeed, root: &Digest, m: &Message) -> [u8; DIGEST_INPUT_LEN] {
+@@ -82,7 +82,7 @@
+     out
+ }
+ 
+-/// `H_msg`: `Keccak-256(X)`, all 32 bytes, of which [`digest_fields`] reads the first 24.
++/// `H_msg`: `Keccak-256(X)`, all 32 bytes, of which [`digest_fields`] reads the first 27.
+ pub fn message_digest(r: &Digest, pk_seed: &PkSeed, root: &Digest, m: &Message) -> keccak256::Hash {
+     keccak256::hash(&digest_input(r, pk_seed, root, m))
+ }
+--- a/lean_sphincs/src/wots.rs
++++ b/lean_sphincs/src/wots.rs
+@@ -65,7 +65,7 @@
+ 
+ /// Bytes of the encoding's input `P | ADRSc(layer, tree, ENCODING, leaf) | M | counter`.
+ pub const ENCODING_INPUT_LEN: usize = PREFIX_LEN + N + COUNTER_LEN;
+-const _: () = assert!(ENCODING_INPUT_LEN == 62);
++const _: () = assert!(ENCODING_INPUT_LEN == 66);
+ 
+ /// The encoding's input, the counter big endian.
+ pub fn encoding_input(pk_seed: &PkSeed, key: &OtsKey, message: &Digest, counter: u32) -> [u8; ENCODING_INPUT_LEN] {
+--- a/lean_sphincs/src/scheme.rs
++++ b/lean_sphincs/src/scheme.rs
+@@ -154,17 +154,17 @@
+ }
+ 
+ /// The index and the FORS leaves a digest spells (FIPS 205 Algorithm 19): its first [`MD_BYTES`] give each tree's leaf,
+-/// `a` bits a tree most significant first (`base_2b`); its next three bytes, a big-endian integer cut to its low
++/// `a` bits a tree most significant first (`base_2b`); its next four bytes, a big-endian integer cut to its low
+ /// `h - h_0` bits, the bottom layer's tree, and the low `h_0` bits of the byte after them its leaf, `h_0` the bottom
+ /// layer's height. The index is the tree then the leaf.
+ pub fn digest_fields(digest: &keccak256::Hash) -> (u64, [usize; FORS_TREES]) {
+-    const _: () = assert!(MD_BYTES == 20 && H - LAYER_HEIGHTS[0] <= 24 && LAYER_HEIGHTS[0] <= 8);
++    const _: () = assert!(MD_BYTES == 22 && H - LAYER_HEIGHTS[0] <= 32 && LAYER_HEIGHTS[0] <= 8);
+     let bit = |p: usize| usize::from(digest[p / 8] >> (7 - p % 8) & 1);
+     let leaves = core::array::from_fn(|c| (0..FORS_HEIGHT).fold(0, |v, j| v << 1 | bit(FORS_HEIGHT * c + j)));
+     let mut tree_bytes = [0; 8];
+-    tree_bytes[5..].copy_from_slice(&digest[MD_BYTES..MD_BYTES + 3]);
++    tree_bytes[4..].copy_from_slice(&digest[MD_BYTES..MD_BYTES + 4]);
+     let tree = u64::from_be_bytes(tree_bytes) & ((1 << (H - LAYER_HEIGHTS[0])) - 1);
+-    let leaf = u64::from(digest[MD_BYTES + 3]) & ((1 << LAYER_HEIGHTS[0]) - 1);
++    let leaf = u64::from(digest[MD_BYTES + 4]) & ((1 << LAYER_HEIGHTS[0]) - 1);
+     (tree << LAYER_HEIGHTS[0] | leaf, leaves)
+ }
+ 
+@@ -285,7 +285,7 @@
+     }
+ }
+ 
+-/// `keygen`: the public key of `secret_key`. It hashes the `2^10` one-time keys the top tree keeps, about 565
++/// `keygen`: the public key of `secret_key`. It hashes the `2^10` one-time keys the top tree keeps, about 629
+ /// thousand permutations, on one thread: the key derivation's SHAKE256, then [`TopTree::build`]'s calls.
+ #[cfg(feature = "std")]
+ pub fn key_gen(secret_key: &SecretKey) -> LeanSphincsPublicKey {
+@@ -310,8 +310,9 @@
+     r
+ }
+ 
+-/// `sign`. Deterministic and stateless. A key signs at most [`SIGNATURE_LIMIT`] messages. Each call builds the kept
+-/// part of the top tree again, as [`key_gen`] does: about 565 thousand permutations, before the signature's own.
++/// `sign`. Deterministic and stateless. A key serves at most [`SIGNATURE_LIMIT`] signing requests, repeats included.
++/// Each call builds the kept part of the top tree again, as [`key_gen`] does: about 629 thousand permutations, before
++/// the signature's own.
+ ///
+ /// # Panics
+ ///
+@@ -331,7 +332,7 @@
+ }
+ 
+ /// A secret key with its public key and the top tree it keeps, built once for many [`sign`]s: a signature then skips
+-/// the kept subtree's 565 thousand permutations. Its copies of `SK.seed` and `SK.prf` are wiped on drop.
++/// the kept subtree's 629 thousand permutations. Its copies of `SK.seed` and `SK.prf` are wiped on drop.
+ #[cfg(feature = "std")]
+ pub struct SigningKey {
+     key: ExpandedKey,
+--- a/lean_sphincs/tests/lean_sphincs/scheme.rs
++++ b/lean_sphincs/tests/lean_sphincs/scheme.rs
+@@ -5,18 +5,18 @@
+     std::array::from_fn(|i| x.wrapping_mul(31).wrapping_add(i as u8))
+ }
+ 
+-/// `PK.seed | SK.prf`, by the layout: SHAKE256 of the 18-byte block `"leanSPHINCS" | 0^6 | 10`, `10` the kept height
+-/// of the top tree, the `KEYS` address (type 9, the rest zero), then `SK.seed`, read to 50 bytes.
++/// `PK.seed | SK.prf`, by the layout: SHAKE256 of the 20-byte block `"leanSPHINCS" | 0^8 | 10`, `10` the kept height
++/// of the top tree, the `KEYS` address (type 9, the rest zero), then `SK.seed`, read to 52 bytes.
+ fn keys(sk: &SecretKey) -> [u8; N + 32] {
+     let input = [
+         b"leanSPHINCS".as_slice(),
+-        &[0; 6],
++        &[0; 8],
+         &[10],
+         &adrs_bytes(0, 0, 9, 0, 0, 0),
+         sk,
+     ]
+     .concat();
+-    assert_eq!(input.len(), 72);
++    assert_eq!(input.len(), 74);
+     let mut out = [0; N + 32];
+     keccak256::shake256(&[&input], &mut out);
+     out
+@@ -26,8 +26,8 @@
+ fn signatures_verify_and_tampered_ones_do_not() {
+     let sk = seed(3);
+     let pk = key_gen(&sk);
+-    assert_eq!((KEPT_HEIGHT, SIGNATURE_LIMIT), (10, 340_000));
+-    // The seed is SK.seed, and PK.seed the first N bytes of SHAKE256("leanSPHINCS" | 0^6 | 10 | ADRSc(KEYS) | SK.seed).
++    assert_eq!((KEPT_HEIGHT, SIGNATURE_LIMIT), (10, 130_687));
++    // The seed is SK.seed, and PK.seed the first N bytes of SHAKE256("leanSPHINCS" | 0^8 | 10 | ADRSc(KEYS) | SK.seed).
+     assert_eq!(pk_seed(&pk)[..], keys(&seed(3))[..N]);
+     let message: Message = std::array::from_fn(|i| (3 + i) as u8);
+     let signature = sign(&sk, &message);
+@@ -70,9 +70,9 @@
+ 
+ /// The index of a signature's digest, by the layout.
+ fn index_of(r: &[u8], p: &[u8], root: &[u8], message: &Message) -> u64 {
+-    let x = [r, p, root, &[0x00, 0x28], &CONTEXT, message].concat();
++    let x = [r, p, root, &[0x00, 0x12], &CONTEXT, message].concat();
+     let d = keccak256::hash(&x);
+-    (u64::from_be_bytes([0, 0, 0, 0, 0, d[20], d[21], d[22]]) % (1 << 23)) << 5 | u64::from(d[23] % 32)
++    (u64::from_be_bytes([0, 0, 0, 0, d[22], d[23], d[24], d[25]]) % (1 << 25)) << 5 | u64::from(d[26] % 32)
+ }
+ 
+ /// Known answers, byte for byte: the key whose `SK.seed` is `S[i] = 37 i + 11` and its signature of `m[i] = 7 i + 3`,
+@@ -92,21 +92,21 @@
+     // 2^10, over the framed message.
+     let (p, root) = (&pk_bytes[..N], &pk_bytes[N..]);
+     let sk_prf = &keys(&seed)[N..];
+-    let prf = |context: &[u8; 40]| keccak256::hash(&[sk_prf, p, &[0, 40], context, &message].concat());
++    let prf = |context: &[u8; 18]| keccak256::hash(&[sk_prf, p, &[0, 18], context, &message].concat());
+     let first = prf(&CONTEXT);
+-    let start = u128::from_be_bytes(first[2..N].try_into().unwrap());
+-    assert_eq!(sig_bytes[..2], first[..2]);
+-    let r = u128::from_be_bytes(sig_bytes[2..N].try_into().unwrap());
+-    let candidate = |k: u128| [&sig_bytes[..2], &(start + k).to_be_bytes()[..]].concat();
++    let start = u128::from_be_bytes(first[4..N].try_into().unwrap());
++    assert_eq!(sig_bytes[..4], first[..4]);
++    let r = u128::from_be_bytes(sig_bytes[4..N].try_into().unwrap());
++    let candidate = |k: u128| [&sig_bytes[..4], &(start + k).to_be_bytes()[..]].concat();
+     assert_eq!(candidate(r - start), sig_bytes[..N]);
+     assert!(index_of(&sig_bytes[..N], p, root, &message) >> 20 == 0);
+     for k in 0..r - start {
+         assert!(index_of(&candidate(k), p, root, &message) >> 20 != 0);
+     }
+-    // The top layer's path ends in the 8 surrogates, one SHAKE256 call on P | ADRSc(2, 0, SURROGATE) | SK.seed.
+-    let mut surrogates = [0; 8 * N];
++    // The top layer's path ends in the 10 surrogates, one SHAKE256 call on P | ADRSc(2, 0, SURROGATE) | SK.seed.
++    let mut surrogates = [0; 10 * N];
+     keccak256::shake256(&[p, &adrs_bytes(2, 0, 8, 0, 0, 0), &seed], &mut surrogates);
+-    assert_eq!(sig_bytes[SIG_SIZE - 8 * N..], surrogates);
++    assert_eq!(sig_bytes[SIG_SIZE - 10 * N..], surrogates);
+ }
+ 
+ /// `ADRSc = layer | tree | type | keypair | word2 | word3`, big endian, built by hand.
+@@ -176,7 +176,7 @@
+     };
+     let value = [9u8; N];
+     let input = [pre(1, 0x2_0304, 0, 0x15, 17, 2), value.to_vec()].concat();
+-    assert_eq!(input.len(), 58);
++    assert_eq!(input.len(), 62);
+     assert_eq!(chain_step(&p, &key, 17, 2, &value), th(&input));
+     let one = th(&[pre(1, 0x2_0304, 0, 0x15, 17, 13), value.to_vec()].concat());
+     let two = th(&[pre(1, 0x2_0304, 0, 0x15, 17, 14), one.to_vec()].concat());
+@@ -184,7 +184,7 @@
+ 
+     let ends: [Digest; V] = std::array::from_fn(|i| [i as u8; N]);
+     let input = [pre(1, 0x2_0304, 1, 0x15, 0, 0), ends.as_flattened().to_vec()].concat();
+-    assert_eq!(input.len(), 688);
++    assert_eq!(input.len(), 842);
+     assert_eq!(wots_pk(&p, &key, &ends), th(&input));
+ 
+     let m = [0x33u8; N];
+@@ -194,14 +194,14 @@
+         0x0102_0304u32.to_be_bytes().to_vec(),
+     ]
+     .concat();
+-    assert_eq!(input.len(), 62);
++    assert_eq!(input.len(), 66);
+     let enc = keccak256::hash(&input);
+     assert_eq!(encoding(&p, &key, &m, 0x0102_0304), enc);
+     assert_eq!(digits(&enc).map(u32::from).to_vec(), msb_digits(&enc));
+ 
+     let (left, right) = ([3u8; N], [4u8; N]);
+     let input = [pre(1, 0x2_0304, 2, 0, 5, 7), left.to_vec(), right.to_vec()].concat();
+-    assert_eq!(input.len(), 76);
++    assert_eq!(input.len(), 82);
+     assert_eq!(tree_node(&p, &key, 5, 7, &[left, right]), th(&input));
+ 
+     let bottom = OtsKey {
+@@ -221,15 +221,15 @@
+     assert_eq!(fors_node(&p, &bottom, 15, 4, 40, &[left, right]), th(&input));
+     let roots: [Digest; FORS_TREES] = std::array::from_fn(|c| [c as u8 + 100; N]);
+     let input = [pre(0, 0x3_0405, 4, 0x0e, 0, 0), roots.as_flattened().to_vec()].concat();
+-    assert_eq!(input.len(), 328);
++    assert_eq!(input.len(), 382);
+     assert_eq!(fors_pk(&p, &bottom, &roots), th(&input));
+ 
+     let (r, root): (Digest, Digest) = ([0x11; N], [0x22; N]);
+     let message: Message = std::array::from_fn(|i| i as u8);
+-    let context = b"leanSPHINCS:n18:h5.5.18:k16a10w16v36T340";
++    let context = b"leanSPHINCS:160-v1";
+     assert_eq!(&CONTEXT, context);
+-    let x = [&r[..], &p, &root, &[0x00, 0x28], context, &message].concat();
+-    assert_eq!(x.len(), 132);
++    let x = [&r[..], &p, &root, &[0x00, 0x12], context, &message].concat();
++    assert_eq!(x.len(), 120);
+     let digest = keccak256::hash(&x);
+     assert_eq!(message_digest(&r, &p, &root, &message), digest);
+     let (idx, leaves) = digest_fields(&digest);
+@@ -252,11 +252,11 @@
+         keccak256::shake256(&[&pre(layer, tree, typ, keypair, 0, word3), &seed], &mut out);
+         out
+     };
+-    let digest = keccak256::hash(&[&sig[..N], p, root, &[0x00, 0x28], context, &message].concat());
++    let digest = keccak256::hash(&[&sig[..N], p, root, &[0x00, 0x12], context, &message].concat());
+     let idx = index_of(&sig[..N], p, root, &message);
+     let (tree, leaf) = (idx >> 5, (idx % 32) as u32);
+     let fors = sig[N..].chunks(N).collect::<Vec<_>>();
+-    let roots: Vec<u8> = (0..16u32)
++    let roots: Vec<u8> = (0..17u32)
+         .flat_map(|c| {
+             let s = (0..10).fold(0u32, |v, j| v << 1 | bit(&digest, 10 * c as usize + j));
+             let opening = &fors[11 * c as usize..11 * c as usize + 11];
+@@ -275,22 +275,22 @@
+         })
+         .collect();
+     let mut signed = th(&[pre(0, tree, 4, leaf, 0, 0), roots].concat());
+-    let mut at = N + 16 * 11 * N;
+-    for (layer, height) in [5usize, 5, 18].into_iter().enumerate() {
+-        let below: usize = [5, 5, 18][..layer].iter().sum();
++    let mut at = N + 17 * 11 * N;
++    for (layer, height) in [5usize, 5, 20].into_iter().enumerate() {
++        let below: usize = [5, 5, 20][..layer].iter().sum();
+         let e = idx >> below;
+         let (tree, leaf) = (e >> height, (e & ((1 << height) - 1)) as u32);
+         let counter = &sig[at..at + 4];
+         let enc = keccak256::hash(&[pre(layer as u8, tree, 7, leaf, 0, 0), signed.to_vec(), counter.to_vec()].concat());
+         let x = msb_digits(&enc);
+-        assert_eq!(x.iter().sum::<u32>(), 340);
++        assert_eq!(x.iter().sum::<u32>(), 375);
+         let values = sig[at + 4..].chunks(N);
+         // A chain opened at digit 0 reveals its start.
+-        let starts = secrets(layer as u8, tree, 5, leaf, 0, 36);
+-        for (i, value) in values.clone().take(36).enumerate().filter(|&(i, _)| x[i] == 0) {
++        let starts = secrets(layer as u8, tree, 5, leaf, 0, 40);
++        for (i, value) in values.clone().take(40).enumerate().filter(|&(i, _)| x[i] == 0) {
+             assert_eq!(value, &starts[i * N..][..N]);
+         }
+-        let ends: Vec<u8> = (0..36u32)
++        let ends: Vec<u8> = (0..40u32)
+             .zip(values.clone())
+             .flat_map(|(i, value)| {
+                 (x[i as usize]..15).fold(value.to_vec(), |v, j| {
+@@ -299,7 +299,7 @@
+             })
+             .collect();
+         let start = th(&[pre(layer as u8, tree, 1, leaf, 0, 0), ends].concat());
+-        let path = values.skip(36).take(height);
++        let path = values.skip(40).take(height);
+         signed = (1..=height as u32).zip(path).fold(start, |current, (z, sibling)| {
+             let i = leaf >> (z - 1);
+             let pair = if i & 1 == 0 {
+@@ -309,7 +309,7 @@
+             };
+             th(&[pre(layer as u8, tree, 2, 0, z, i >> 1), pair].concat())
+         });
+-        at += 4 + (36 + height) * N;
++        at += 4 + (40 + height) * N;
+     }
+     assert_eq!(at, SIG_SIZE);
+     assert_eq!(signed[..], root[..]);

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
-//! leanSPHINCS over byte slices of checked lengths, in two parameter sets: [`n18`], leanVM pull request #1076's
-//! (Safu 2.0.6's owners, the crate root re-exports it), and [`n16`], leanVM b813e67's (Safu 2.0.5's owners, which
-//! sign their Safe's upgrade). One 32-byte seed is the whole secret key of a key in each.
+//! leanSPHINCS over byte slices of checked lengths, in two parameter sets: [`n20`], ethereum/lean-sphincs b8baf1b's
+//! `leanSPHINCS:160-v1` on leanVM ae8153d (Safu 2.0.6's owners, the crate root re-exports it), and [`n16`], leanVM
+//! b813e67's (Safu 2.0.5's owners, which sign their Safe's upgrade). One 32-byte seed is the whole secret key of a key
+//! in each.
 
 #![forbid(unsafe_code)]
 
@@ -124,9 +125,9 @@ macro_rules! scheme {
 }
 
 scheme!(
-    /// leanSPHINCS as leanVM pull request #1076 (d0eafcd) implements it, `leanSPHINCS:n18:h5.5.18:k16a10w16v36T340`:
-    /// 36-byte public keys and messages, 5,646-byte signatures, at most 340,000 signatures a key.
-    n18,
+    /// leanSPHINCS as ethereum/lean-sphincs b8baf1b specifies it, `leanSPHINCS:160-v1`, on leanVM ae8153d with
+    /// `n20.patch`: 40-byte public keys and messages, 6,772-byte signatures, at most 130,687 signing requests a key.
+    n20,
     lean_sphincs
 );
 
@@ -137,4 +138,4 @@ scheme!(
     lean_sphincs_n16
 );
 
-pub use n18::{MESSAGE_LEN, PUB_KEY_SIZE, SIG_SIZE, Signer, key_gen, verify};
+pub use n20::{MESSAGE_LEN, PUB_KEY_SIZE, SIG_SIZE, Signer, key_gen, verify};
