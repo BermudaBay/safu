@@ -6,9 +6,9 @@ import { initSync, keyGen, keyGenN16, verify, verifyN16, WorkerSigner, type Sche
 
 initSync();
 const seed = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
-/** An n16 message is 32 bytes; an n18 message is 36. */
+/** An n16 message is 32 bytes; an n20 message is 40. */
 const messageN16 = keccak256(stringToHex('safu'));
-const message = concat(['0x00000000', messageN16]);
+const message = concat(['0x0000000000000000', messageN16]);
 
 class ModuleWorker {
   static spawned: ModuleWorker[] = [];
@@ -47,22 +47,22 @@ test('a worker signer loads both keys of a seed and signs with the key of the sc
   assert.deepEqual(caller, seed);
   assert.equal(signer.publicKey, keyGen(seed));
   assert.equal(signer.legacyPublicKey, keyGenN16(seed));
-  const [signature, signatureN16] = await Promise.all([signer.sign(message, 'n18'), signer.sign(messageN16, 'n16')]);
+  const [signature, signatureN16] = await Promise.all([signer.sign(message, 'n20'), signer.sign(messageN16, 'n16')]);
   assert.equal(verify(signer.publicKey, message, signature), true);
   assert.equal(verifyN16(signer.legacyPublicKey, messageN16, signatureN16), true);
-  assert.equal(verify(signer.publicKey, concat(['0x00000001', messageN16]), signature), false);
+  assert.equal(verify(signer.publicKey, concat(['0x0000000000000001', messageN16]), signature), false);
   assert.equal(verify(signer.publicKey, message, signatureN16), false);
   assert.equal(verifyN16(signer.legacyPublicKey, messageN16, signature), false);
   await assert.rejects(signer.sign(message, 'other' as Scheme), /unknown scheme other/);
-  await assert.rejects(signer.sign(messageN16, 'n18'), /message: expected 36 bytes, got 32/);
-  await assert.rejects(signer.sign(message, 'n16'), /message: expected 32 bytes, got 36/);
+  await assert.rejects(signer.sign(messageN16, 'n20'), /message: expected 40 bytes, got 32/);
+  await assert.rejects(signer.sign(message, 'n16'), /message: expected 32 bytes, got 40/);
   signer.terminate();
 });
 
 test('terminate() kills the worker and rejects pending and later calls', async () => {
   const signer = await WorkerSigner.create(seed);
   const worker = ModuleWorker.spawned.at(-1)!;
-  const pending = signer.sign(message, 'n18');
+  const pending = signer.sign(message, 'n20');
   signer.terminate();
   assert.equal(worker.terminated, true);
   await assert.rejects(pending, /worker signer terminated/);
@@ -79,7 +79,7 @@ test('a failed load rejects and terminates the worker', async () => {
 test('a worker that errors rejects the pending calls', async () => {
   const signer = await WorkerSigner.create(seed);
   const worker = ModuleWorker.spawned.at(-1)!;
-  const pending = signer.sign(message, 'n18');
+  const pending = signer.sign(message, 'n20');
   worker.onerror?.({ message: 'worker crashed' });
   await assert.rejects(pending, /worker crashed/);
   signer.terminate();
@@ -94,7 +94,7 @@ function request(worker: ModuleWorker, id: number, op: string, arg: unknown): Pr
 
 test('the worker holds one seed for its life, wipes the copy it is given, and refuses anything else', async () => {
   const worker = new ModuleWorker(new URL('../src/worker.ts', import.meta.url), { type: 'module' });
-  assert.deepEqual(await request(worker, 1, 'sign', [message, 'n18']), [1, undefined, 'no key loaded']);
+  assert.deepEqual(await request(worker, 1, 'sign', [message, 'n20']), [1, undefined, 'no key loaded']);
   const shared = new Uint8Array(new SharedArrayBuffer(32));
   shared.set(seed);
   assert.deepEqual(await request(worker, 2, 'load', shared), [2, { publicKey: keyGen(seed), legacyPublicKey: keyGenN16(seed) }]);

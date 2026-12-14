@@ -9,8 +9,8 @@ import {
 
 const SAFE = getAddress('0x5afe5afe5afe5afe5afe5afe5afe5afe5afe5afe');
 const SAFU_205 = earlierDeployments[0];
-// PQ1, PQ2: SafuOwners of n18 keys; PQ3, PQ4: Safu 2.0.5 SafuOwners of n16 keys.
-const KEYS = (['11', '22'] as const).map((b) => `0x${b.repeat(36)}` as Hex);
+// PQ1, PQ2: SafuOwners of n20 keys; PQ3, PQ4: Safu 2.0.5 SafuOwners of n16 keys.
+const KEYS = (['11', '22'] as const).map((b) => `0x${b.repeat(40)}` as Hex);
 const KEYS_N16 = (['33', '44'] as const).map((b) => `0x${b.repeat(32)}` as Hex);
 const [PQ1, PQ2] = KEYS.map((k) => ownerAddress(k));
 const [PQ3, PQ4] = KEYS_N16.map((k) => ownerAddress(k, SAFU_205.factory));

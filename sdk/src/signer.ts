@@ -7,7 +7,7 @@ import { registrationHash } from './migrate.ts';
 import { keyProofTypedData } from './proof.ts';
 import { ownerDigest, safeTxHash, type SafeTx } from './safe.ts';
 
-/** A PQ owner for scripts and tests: one seed's n18 and n16 key, each signing as the owners of its scheme. */
+/** A PQ owner for scripts and tests: one seed's n20 and n16 key, each signing as the owners of its scheme. */
 export class LocalSigner {
   #signer: Signer;
   #signerN16: SignerN16;
@@ -43,13 +43,13 @@ export class LocalSigner {
     return { owner, signature: this.#signAs(owner, safeMessageHash({ chainId, safe, hash })) };
   }
 
-  /** Registers the n18 key for `safe`, signed as `owner`, the seed's owner in it (ERC-1271 of that SafuOwner). */
+  /** Registers the n20 key for `safe`, signed as `owner`, the seed's owner in it (ERC-1271 of that SafuOwner). */
   signRegistration({ chainId, safe, owner }: { chainId: number; safe: Address; owner: Address }): Registration {
     const publicKey = this.publicKey;
     return { safe, publicKey, signer: owner, signature: this.#signAs(owner, registrationHash({ chainId, safe, publicKey })) };
   }
 
-  /** The n18 key's KeyProof. */
+  /** The n20 key's KeyProof. */
   keyProof(): Hex {
     return this.#signAs(this.owner, hashTypedData(keyProofTypedData(this.publicKey)));
   }

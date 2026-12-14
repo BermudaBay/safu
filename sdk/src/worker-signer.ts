@@ -37,7 +37,7 @@ export class WorkerSigner {
     };
   }
 
-  /** The n18 key, PK.seed ‖ PK.root (36 bytes). */
+  /** The n20 key, PK.seed ‖ PK.root (40 bytes). */
   get publicKey(): Hex {
     return this.#keys.publicKey;
   }
@@ -56,7 +56,7 @@ export class WorkerSigner {
     });
   }
 
-  /** The signature by the key of `scheme`: 5,646 bytes of a 36-byte message (n18), 7,740 bytes of a 32-byte one (n16). */
+  /** The signature by the key of `scheme`: 6,772 bytes of a 40-byte message (n20), 7,740 bytes of a 32-byte one (n16). */
   sign(message: Hex, scheme: Scheme): Promise<Hex> {
     return this.#call('sign', [message, scheme]) as Promise<Hex>;
   }

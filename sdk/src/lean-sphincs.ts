@@ -7,34 +7,34 @@ import {
 import { WASM_BASE64 } from './wasm/lean_sphincs_signer_inline.ts';
 
 /**
- * A SafuOwner's leanSPHINCS parameter set: 'n18' (leanSPHINCS:n18:h5.5.18:k16a10w16v36T340, as leanVM pull request
- * #1076 and ethereum/lean-sphincs specify it: about 143-bit security for at most SIGNATURE_LIMIT signatures a key) for
- * Safu 2.0.6 owners, 'n16' (leanVM b813e67, 127-bit) for the owners of Safu 2.0.5, an earlier deployment.
+ * A SafuOwner's leanSPHINCS parameter set: 'n20' (leanSPHINCS:160-v1 of ethereum/lean-sphincs b8baf1b: 159-bit security
+ * for at most SIGNATURE_LIMIT signing requests a key) for Safu 2.0.6 owners, 'n16' (leanVM b813e67, 127-bit) for the
+ * owners of Safu 2.0.5, an earlier deployment.
  */
 export type Scheme = typeof safuScheme | (typeof earlierDeployments)[number]['scheme'];
 
 /** The byte lengths of each scheme's public key (PK.seed ‖ PK.root), message and signature. */
 export const SCHEMES = {
-  n18: { publicKeyLength: 36, messageLength: 36, signatureLength: 5646 },
+  n20: { publicKeyLength: 40, messageLength: 40, signatureLength: 6772 },
   n16: { publicKeyLength: 32, messageLength: 32, signatureLength: 7740 },
 } as const satisfies Record<Scheme, { publicKeyLength: number; messageLength: number; signatureLength: number }>;
 
-/** The length of a signature of the current scheme, n18. */
-export const SIGNATURE_LENGTH = SCHEMES.n18.signatureLength;
+/** The length of a signature of the current scheme, n20. */
+export const SIGNATURE_LENGTH = SCHEMES.n20.signatureLength;
 
 /**
- * The most signatures an n18 key may make: its security claim (143-bit SUF-CMA) holds up to 340,000, and weakens past
- * it. Nothing counts them, the signer included.
+ * The most signing requests an n20 key may serve, repeats included: its security claim (159-bit SUF-CMA) holds up to
+ * 130,687, and weakens past it. Nothing counts them, the signer included.
  */
-export const SIGNATURE_LIMIT = 340_000;
+export const SIGNATURE_LIMIT = 130_687;
 
 /**
- * The arguments of Safu 2.0.6's LeanSphincsVerifier.verify(P, root, m0, m1, sig) for an n18 public key PK.seed ‖ PK.root
- * and 36-byte message: each key half and the message's last 4 bytes at the start of a zeroed word, as SafuOwner passes
+ * The arguments of Safu 2.0.6's LeanSphincsVerifier.verify(P, root, m0, m1, sig) for an n20 public key PK.seed ‖ PK.root
+ * and 40-byte message: each key half and the message's last 8 bytes at the start of a zeroed word, as SafuOwner passes
  * them. Throws for a key or message of any other length.
  */
 export function verifierArgs(publicKey: Hex, message: Hex, signature: Hex): readonly [Hex, Hex, Hex, Hex, Hex] {
-  const { publicKeyLength, messageLength } = SCHEMES.n18;
+  const { publicKeyLength, messageLength } = SCHEMES.n20;
   if (size(publicKey) !== publicKeyLength || size(message) !== messageLength) {
     throw new Error(`lean-sphincs: expected a ${publicKeyLength}-byte public key and a ${messageLength}-byte message`);
   }
@@ -96,7 +96,7 @@ abstract class WasmKeySigner {
   }
 }
 
-/** A key of the current scheme, n18: 36-byte public key and message, 5,646-byte signature (Safu 2.0.6 owners). */
+/** A key of the current scheme, n20: 40-byte public key and message, 6,772-byte signature (Safu 2.0.6 owners). */
 export class Signer extends WasmKeySigner {
   constructor(seed: Uint8Array) {
     assertInitialized();
@@ -112,7 +112,7 @@ export class SignerN16 extends WasmKeySigner {
   }
 }
 
-/** The 36-byte n18 public key PK.seed ‖ PK.root of a 32-byte seed. */
+/** The 40-byte n20 public key PK.seed ‖ PK.root of a 32-byte seed. */
 export function keyGen(seed: Uint8Array): Hex {
   assertInitialized();
   return bytesToHex(wasmKeyGen(seed));
@@ -133,9 +133,9 @@ export function verifyWith(scheme: Scheme, publicKey: Hex, message: Hex, signatu
   return (scheme === 'n16' ? wasmVerifyN16 : wasmVerify)(pk, msg, sig);
 }
 
-/** Off-chain verification of an n18 signature, the verdict of Safu 2.0.6's LeanSphincsVerifier.verify. */
+/** Off-chain verification of an n20 signature, the verdict of Safu 2.0.6's LeanSphincsVerifier.verify. */
 export function verify(publicKey: Hex, message: Hex, signature: Hex): boolean {
-  return verifyWith('n18', publicKey, message, signature);
+  return verifyWith('n20', publicKey, message, signature);
 }
 
 /** Off-chain verification of an n16 signature, the verdict of Safu 2.0.5's LeanSphincsVerifier.verify. */

@@ -9,7 +9,7 @@ import type { Address, Hex, PublicClient } from 'viem';
 import type { KeysApi, KeyState, PqAccount, SignRegistrationRequest, SignSafeMessageRequest, SignSafeTxRequest } from '../platform.ts';
 import { sameHex } from './utils.ts';
 
-/** The sealed seed (version 4, both keys) and its n18 key's KeyProof. */
+/** The sealed seed (version 4, both keys) and its n20 key's KeyProof. */
 type VaultRecord = SealedSeed & { proof: Hex };
 /** Also a record an earlier app sealed: version 3 (Safu 2.0.5) or 2, of the n16 key, its KeyProof one Safu 2.0.6 does not take. */
 type StoredRecord = VaultRecord | ((SealedSeedV3 | SealedSeedV2) & { proof: Hex });

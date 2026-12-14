@@ -4,7 +4,7 @@ import { concat, sha256, toBytes, type Hex } from 'viem';
 import { safuScheme } from './deployments.ts';
 import { init, keyGen, keyGenN16, type Scheme } from './lean-sphincs.ts';
 
-/** One seed's public keys: `publicKey` (n18) owns through Safu 2.0.6 owners, `legacyPublicKey` (n16) through Safu 2.0.5 ones. */
+/** One seed's public keys: `publicKey` (n20) owns through Safu 2.0.6 owners, `legacyPublicKey` (n16) through Safu 2.0.5 ones. */
 export type AccountKeys = { publicKey: Hex; legacyPublicKey: Hex };
 
 /** 32 bytes from the platform CSPRNG: the whole private key. Never derive it from an ECDSA key or signature. */
@@ -70,7 +70,7 @@ export function wordsToSeed(words: string): Uint8Array<ArrayBuffer> {
   throw new TypeError('not a safu backup: check the words');
 }
 
-/** A seed sealed with PBKDF2-SHA256 and AES-256-GCM, its AAD binding both public keys (n18, then n16). */
+/** A seed sealed with PBKDF2-SHA256 and AES-256-GCM, its AAD binding both public keys (n20, then n16). */
 export type SealedSeed = { v: 4; kdf: 'PBKDF2-SHA256'; iterations: number; salt: string; iv: string; ct: string } & AccountKeys;
 /** A seed sealed for Safu 2.0.5, its AAD binding its n16 key `publicKey`: it still opens, and sealing the seed again gives a SealedSeed. */
 export type SealedSeedV3 = { v: 3; kdf: 'PBKDF2-SHA256'; iterations: number; salt: string; iv: string; ct: string; publicKey: Hex };
@@ -84,7 +84,7 @@ const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
 const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const aad = (rec: AnySealedSeed) =>
   enc.encode(
-    rec.v === 4 ? `safu/leansphincs-seed/v4:n18:${rec.publicKey}:n16:${rec.legacyPublicKey}`
+    rec.v === 4 ? `safu/leansphincs-seed/v4:n20:${rec.publicKey}:n16:${rec.legacyPublicKey}`
     : rec.v === 3 ? `safu/leansphincs-seed/v3:${rec.publicKey}`
     : `safu/leansphincs-seed/v2:${rec.publicKey}:${rec.legacyPublicKey}`,
   );

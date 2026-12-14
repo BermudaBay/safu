@@ -24,10 +24,11 @@ const knownAnswer = (dir: string) => {
 const seed = Uint8Array.from({ length: 32 }, (_, i) => 37 * i + 11);
 const messageOf = (length: number) => bytesToHex(Uint8Array.from({ length }, (_, i) => 7 * i + 3));
 
-/** Each scheme's calls and leanVM known answer (seed 37i + 11, message 7i + 3), and the top layer's authentication path
- *  in a signature: the 10 nodes of the key's own subtree for n18 (the 8 above them are the same in every signature). */
+/** Each scheme's calls and vendored known answer (seed 37i + 11, message 7i + 3: n20's written by the patched crate in
+ *  vendor/leanvm, n16's leanVM b813e67's), and the top layer's authentication path in a signature: the 10 nodes of the
+ *  key's own subtree for n20 (the 10 above them are the same in every signature). */
 const schemes = {
-  n18: { Signer, keyGen, verify, cliScheme: 'n18', ...knownAnswer('leanvm'), message: messageOf(36), topPath: [5322, 5502] },
+  n20: { Signer, keyGen, verify, cliScheme: 'n20', ...knownAnswer('leanvm'), message: messageOf(40), topPath: [6372, 6572] },
   n16: { Signer: SignerN16, keyGen: keyGenN16, verify: verifyN16, cliScheme: 'n16', ...knownAnswer('leanvm-b813e67'), message: messageOf(32), topPath: [7580, 7740] },
 } as const;
 const each = Object.entries(schemes) as [Scheme, (typeof schemes)[Scheme]][];
@@ -54,16 +55,17 @@ function fragmentCounts(secret: Uint8Array): number[] {
   return counts;
 }
 
-/** SK.prf of a seed: n16 Keccak-256("leanSPHINCS" ‖ SK.seed ‖ 1); n18 the last 32 of the n + 32 bytes of
- *  SHAKE256(KEYS_PREFIX ‖ ADRSc(KEYS) ‖ SK.seed), KEYS_PREFIX being the name, zeros and the top tree's height 10. */
+/** SK.prf of a seed: n16 Keccak-256("leanSPHINCS" ‖ SK.seed ‖ 1); n20 the last 32 of the n + 32 bytes of
+ *  SHAKE256(KEYS_PREFIX ‖ ADRSc(KEYS) ‖ SK.seed), KEYS_PREFIX being the name, zeros and the kept height 10 (n bytes). */
 function skPrf(scheme: Scheme, secret: Uint8Array): Uint8Array {
   if (scheme === 'n16') return keccak256(concat([stringToBytes('leanSPHINCS'), secret, Uint8Array.of(1)]), 'bytes');
-  const prefix = new Uint8Array(18);
+  const n = SCHEMES[scheme].publicKeyLength / 2;
+  const prefix = new Uint8Array(n);
   prefix.set(stringToBytes('leanSPHINCS'));
-  prefix[17] = 10;
+  prefix[n - 1] = 10;
   const adrs = new Uint8Array(22);
   adrs[9] = 9;
-  return createHash('shake256', { outputLength: 50 }).update(prefix).update(adrs).update(secret).digest().subarray(18);
+  return createHash('shake256', { outputLength: n + 32 }).update(prefix).update(adrs).update(secret).digest().subarray(n);
 }
 
 function flip(hex: Hex, at: number): Hex {
@@ -75,26 +77,26 @@ function flip(hex: Hex, at: number): Hex {
 
 test('the scheme lengths are those of the verifier contracts', () => {
   assert.deepEqual(SCHEMES, {
-    n18: { publicKeyLength: 36, messageLength: 36, signatureLength: 5646 },
+    n20: { publicKeyLength: 40, messageLength: 40, signatureLength: 6772 },
     n16: { publicKeyLength: 32, messageLength: 32, signatureLength: 7740 },
   });
 });
 
-test("verifierArgs puts an n18 key's halves and the message's last 4 bytes at the start of zeroed words", () => {
-  const { publicKey, message, signature } = schemes.n18;
+test("verifierArgs puts an n20 key's halves and the message's last 8 bytes at the start of zeroed words", () => {
+  const { publicKey, message, signature } = schemes.n20;
   const [P, root, m0, m1, sig] = verifierArgs(publicKey, message, signature);
-  assert.equal(P, `0x${publicKey.slice(2, 38)}${'00'.repeat(14)}`);
-  assert.equal(root, `0x${publicKey.slice(38)}${'00'.repeat(14)}`);
+  assert.equal(P, `0x${publicKey.slice(2, 42)}${'00'.repeat(12)}`);
+  assert.equal(root, `0x${publicKey.slice(42)}${'00'.repeat(12)}`);
   assert.equal(m0, `0x${message.slice(2, 66)}`);
-  assert.equal(m1, `0x${message.slice(66)}${'00'.repeat(28)}`);
+  assert.equal(m1, `0x${message.slice(66)}${'00'.repeat(24)}`);
   assert.equal(sig, signature);
-  const length = /expected a 36-byte public key and a 36-byte message/;
+  const length = /expected a 40-byte public key and a 40-byte message/;
   assert.throws(() => verifierArgs(schemes.n16.publicKey, message, signature), length);
   assert.throws(() => verifierArgs(publicKey, schemes.n16.message, signature), length);
 });
 
 for (const [scheme, s] of each) {
-  test(`${scheme}: the signer reproduces the leanVM known answer`, () => {
+  test(`${scheme}: the signer reproduces the vendored known answer`, () => {
     const signer = new s.Signer(seed);
     assert.equal(signer.publicKey, s.publicKey);
     assert.equal(signer.sign(s.message), s.signature);
@@ -177,7 +179,7 @@ for (const [scheme, s] of each) {
   test(`${scheme}: the wasm signs, derives keys and verifies as the native CLI does`, () => {
     const other = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
     const otherHex = bytesToHex(other);
-    const digest = `0x${concat([keccak256(stringToHex('safu')), '0xa1b2c3d4']).slice(-2 * SCHEMES[scheme].messageLength)}` as Hex;
+    const digest = `0x${concat(['0xe5f60718', keccak256(stringToHex('safu')), '0xa1b2c3d4']).slice(-2 * SCHEMES[scheme].messageLength)}` as Hex;
     const signer = new s.Signer(other);
     const signature = signer.sign(digest);
     assert.equal(cli('--scheme', s.cliScheme, 'keygen', otherHex), signer.publicKey);
@@ -190,14 +192,14 @@ for (const [scheme, s] of each) {
 }
 
 test('one seed has one key per scheme, and neither verifies the other scheme\'s signature', () => {
-  const n18 = schemes.n18;
+  const n20 = schemes.n20;
   const n16 = schemes.n16;
-  assert.notEqual(n18.publicKey.slice(0, 66), n16.publicKey);
-  assert.equal(verifyWith('n18', n18.publicKey, n18.message, n18.signature), true);
+  assert.notEqual(n20.publicKey.slice(0, 66), n16.publicKey);
+  assert.equal(verifyWith('n20', n20.publicKey, n20.message, n20.signature), true);
   assert.equal(verifyWith('n16', n16.publicKey, n16.message, n16.signature), true);
-  assert.equal(verifyWith('n16', n18.publicKey, n18.message, n18.signature), false);
-  assert.equal(verifyWith('n18', n16.publicKey, n16.message, n16.signature), false);
-  assert.equal(verifyWith('n16', n16.publicKey, n16.message, n18.signature), false);
+  assert.equal(verifyWith('n16', n20.publicKey, n20.message, n20.signature), false);
+  assert.equal(verifyWith('n20', n16.publicKey, n16.message, n16.signature), false);
+  assert.equal(verifyWith('n16', n16.publicKey, n16.message, n20.signature), false);
 });
 
 test('a signer whose wasm free() throws is disposed all the same', () => {
@@ -212,7 +214,7 @@ test('a signer whose wasm free() throws is disposed all the same', () => {
   } finally {
     WasmSigner.prototype.free = free;
   }
-  assert.throws(() => signer.sign(schemes.n18.message), /lean-sphincs: signer disposed/);
+  assert.throws(() => signer.sign(schemes.n20.message), /lean-sphincs: signer disposed/);
 });
 
 test('initSync() overtaking init() keeps the instance that signers live in', () => {
@@ -221,8 +223,8 @@ const pending = init();
 initSync();
 const signer = new Signer(Uint8Array.from(${JSON.stringify([...seed])}));
 await pending;
-process.stdout.write(signer.sign(${JSON.stringify(schemes.n18.message)}));`;
-  assert.equal(execFileSync(process.execPath, ['--input-type=module', '--eval', script], { encoding: 'utf8' }), schemes.n18.signature);
+process.stdout.write(signer.sign(${JSON.stringify(schemes.n20.message)}));`;
+  assert.equal(execFileSync(process.execPath, ['--input-type=module', '--eval', script], { encoding: 'utf8' }), schemes.n20.signature);
 });
 
 test('calls before init throw, and init() resolves to a working module', async () => {
@@ -232,8 +234,8 @@ test('calls before init throw, and init() resolves to a working module', async (
   assert.throws(() => fresh.keyGenN16(seed), uninitialized);
   assert.throws(() => new fresh.Signer(seed), uninitialized);
   assert.throws(() => new fresh.SignerN16(seed), uninitialized);
-  assert.throws(() => fresh.verify(schemes.n18.publicKey, schemes.n18.message, schemes.n18.signature), uninitialized);
+  assert.throws(() => fresh.verify(schemes.n20.publicKey, schemes.n20.message, schemes.n20.signature), uninitialized);
   await fresh.init();
-  assert.equal(fresh.keyGen(seed), schemes.n18.publicKey);
+  assert.equal(fresh.keyGen(seed), schemes.n20.publicKey);
   assert.equal(fresh.keyGenN16(seed), schemes.n16.publicKey);
 });

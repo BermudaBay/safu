@@ -135,7 +135,7 @@ const SINGLETONS: Address[] = [
 type Body = Record<string, unknown>;
 const address = (v: unknown, what: string): Address => (typeof v === 'string' && isAddress(v, { strict: false }) ? getAddress(v) : bad(`bad ${what}`));
 const bytes32 = (v: unknown, what: string): Hex => (typeof v === 'string' && /^0x[0-9a-fA-F]{64}$/.test(v) ? (v.toLowerCase() as Hex) : bad(`bad ${what}`));
-/** A public key of the current scheme (n18, 36 bytes): the only keys KeyProofs and registrations take. */
+/** A public key of the current scheme (n20, 40 bytes): the only keys KeyProofs and registrations take. */
 const KEY_HEX = new RegExp(`^0x[0-9a-fA-F]{${2 * SCHEMES[safuScheme].publicKeyLength}}$`);
 const publicKey = (v: unknown, what: string): Hex => (typeof v === 'string' && KEY_HEX.test(v) ? (v.toLowerCase() as Hex) : bad(`bad ${what}`));
 /** A PQ signature is as long as one of its scheme's; the owner's isValidSignature decides. */

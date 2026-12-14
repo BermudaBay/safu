@@ -41,7 +41,7 @@ let client: PublicClient;
 let from: Address;
 let send: (to: Address, data: Hex) => Promise<void>;
 let signer: LocalSigner;
-/** The seed's n18 owner (Safu 2.0.6) and its n16 owner (Safu 2.0.5). */
+/** The seed's n20 owner (Safu 2.0.6) and its n16 owner (Safu 2.0.5). */
 let currentOwner: Address;
 let oldOwner: Address;
 
@@ -128,7 +128,7 @@ test('each factory deploys a SafuOwner where the SDK derives it, from its own cr
   }
   assert.equal(await client.readContract({ address: deployments.SafuOwnerFactory, abi: ownerFactoryAbi, functionName: 'isSafuOwner', args: [oldOwner] }), false);
   assert.equal(await client.readContract({ address: SAFU_205.factory, abi: ownerFactoryAbi, functionName: 'isSafuOwner', args: [currentOwner] }), false);
-  // Safu 2.0.6 takes 36-byte keys only.
+  // Safu 2.0.6 takes 40-byte keys only.
   await assert.rejects(client.readContract({ address: deployments.SafuOwnerFactory, abi: ownerFactoryAbi, functionName: 'ownerOf', args: [signer.legacyPublicKey] }));
 });
 
@@ -153,18 +153,18 @@ test("a SafuOwner accepts signatures of its own scheme's key, of the hash it is 
     assert.equal(await isValidSignature(owner, hash, signature), INVALID);
     assert.equal(await isValidSignature(owner, txHash, flip(signature, 4300)), INVALID);
   }
-  const n18 = ownerDigest(currentOwner, hash);
-  assert.equal(await isValidSignature(currentOwner, hash, signWith(Signer, seed, n18)), MAGIC);
-  assert.equal(await isValidSignature(currentOwner, hash, signWith(Signer, seed, concat(['0x00000001', slice(n18, 4)]))), INVALID);
+  const n20 = ownerDigest(currentOwner, hash);
+  assert.equal(await isValidSignature(currentOwner, hash, signWith(Signer, seed, n20)), MAGIC);
+  assert.equal(await isValidSignature(currentOwner, hash, signWith(Signer, seed, concat(['0x0000000000000001', slice(n20, 8)]))), INVALID);
   assert.equal(await isValidSignature(currentOwner, hash, signWith(SignerN16, seed, ownerDigest(currentOwner, hash, 'n16'))), INVALID);
-  assert.equal(await isValidSignature(currentOwner, hash, signWith(Signer, otherSeed, n18)), INVALID);
+  assert.equal(await isValidSignature(currentOwner, hash, signWith(Signer, otherSeed, n20)), INVALID);
   const n16 = ownerDigest(oldOwner, hash, 'n16');
   assert.equal(await isValidSignature(oldOwner, hash, signWith(SignerN16, seed, n16)), MAGIC);
   assert.equal(await isValidSignature(oldOwner, hash, signWith(Signer, seed, ownerDigest(oldOwner, hash))), INVALID);
   assert.equal(await isValidSignature(oldOwner, hash, signWith(SignerN16, otherSeed, n16)), INVALID);
 });
 
-test("verifyKeyProof accepts the n18 key's KeyProof under the current verifier only", { skip }, async () => {
+test("verifyKeyProof accepts the n20 key's KeyProof under the current verifier only", { skip }, async () => {
   const proof = signer.keyProof();
   assert.equal(await verifyKeyProof(client, signer.publicKey, proof), true);
   assert.equal(await verifyKeyProof(client, signer.publicKey, flip(proof, 3000)), false);
@@ -174,7 +174,7 @@ test("verifyKeyProof accepts the n18 key's KeyProof under the current verifier o
   other.dispose();
 });
 
-test("a Safu 2.0.5 owner registers its account's n18 key by ERC-1271, and verifyRegistration checks it on chain", { skip }, async () => {
+test("a Safu 2.0.5 owner registers its account's n20 key by ERC-1271, and verifyRegistration checks it on chain", { skip }, async () => {
   const reg = signer.signRegistration({ chainId: CHAIN_ID, safe: SAFE, owner: oldOwner });
   assert.equal(reg.publicKey, signer.publicKey);
   const owners = [EOA, oldOwner] as const;
@@ -190,14 +190,14 @@ test("a Safu 2.0.5 owner registers its account's n18 key by ERC-1271, and verify
   const otherOld = ownerAddress(other.legacyPublicKey, SAFU_205.factory);
   assert.equal(await check({ reg: { ...reg, signature: other.signRegistration({ chainId: CHAIN_ID, safe: SAFE, owner: otherOld }).signature } }), false);
   other.dispose();
-  // The n18 key cannot sign for its n16 owner.
+  // The n20 key cannot sign for its n16 owner.
   assert.equal(await check({ reg: { ...reg, signature: signWith(Signer, seed, ownerDigest(oldOwner, registrationHash({ chainId: CHAIN_ID, safe: SAFE, publicKey: signer.publicKey }))) } }), false);
   const current = signer.signRegistration({ chainId: CHAIN_ID, safe: SAFE, owner: currentOwner });
   assert.equal(await verifyRegistration({ chainId: CHAIN_ID, safe: SAFE, owners: [currentOwner], reg: current, client }), true);
 });
 
 test("RELAY_GAS.pqVerify covers a PQ signer's verifier frame of either scheme with Safu's per-signer overhead", { skip }, async () => {
-  for (const [scheme, owner, verifier] of [['n18', currentOwner, deployments.LeanSphincsVerifier], ['n16', oldOwner, SAFU_205.verifier]] as const) {
+  for (const [scheme, owner, verifier] of [['n20', currentOwner, deployments.LeanSphincsVerifier], ['n16', oldOwner, SAFU_205.verifier]] as const) {
     let most = 0n;
     for (let i = 0; i < 6; i++) {
       const hash = keccak256(stringToHex(`message ${i}`));

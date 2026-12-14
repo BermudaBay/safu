@@ -17,20 +17,20 @@ const B = getAddress('0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb');
 const SAFE = getAddress('0x5afe5afe5afe5afe5afe5afe5afe5afe5afe5afe');
 const TOKEN = getAddress('0x7070707070707070707070707070707070707070');
 const EOA = getAddress('0xe0a0e0a0e0a0e0a0e0a0e0a0e0a0e0a0e0a0e0a0');
-const sig = (b: number) => toHex(new Uint8Array(5646).fill(b));
+const sig = (b: number) => toHex(new Uint8Array(6772).fill(b));
 
 test('PQ signature packing layout', () => {
   const packed = packPqSignatures([{ owner: B, signature: sig(2) }, { owner: A, signature: sig(1) }]);
-  assert.equal(size(packed), 130 + 2 * (32 + 5646));
+  assert.equal(size(packed), 130 + 2 * (32 + 6772));
   assert.equal(slice(packed, 0, 32), pad(A).toLowerCase());
   assert.equal(slice(packed, 32, 64), toHex(130, { size: 32 }));
   assert.equal(slice(packed, 64, 65), '0x00');
   assert.equal(slice(packed, 65, 97), pad(B).toLowerCase());
-  assert.equal(slice(packed, 97, 129), toHex(130 + 32 + 5646, { size: 32 }));
+  assert.equal(slice(packed, 97, 129), toHex(130 + 32 + 6772, { size: 32 }));
   assert.equal(slice(packed, 129, 130), '0x00');
-  assert.equal(slice(packed, 130, 162), toHex(5646, { size: 32 }));
-  assert.equal(slice(packed, 162, 162 + 5646), sig(1));
-  assert.equal(slice(packed, 162 + 5646 + 32), sig(2));
+  assert.equal(slice(packed, 130, 162), toHex(6772, { size: 32 }));
+  assert.equal(slice(packed, 162, 162 + 6772), sig(1));
+  assert.equal(slice(packed, 162 + 6772 + 32), sig(2));
   assert.throws(() => packPqSignatures([{ owner: A, signature: sig(1) }, { owner: A.toLowerCase() as Address, signature: sig(2) }]));
   const e = (b: number) => toHex(new Uint8Array(65).fill(b));
   assert.equal(packEcdsaSignatures([{ owner: B, signature: e(2) }, { owner: A, signature: e(1) }]), concat([e(1), e(2)]));
@@ -112,7 +112,7 @@ test('signing policy', async () => {
   await ok(self('changeThreshold', [12n]));
   await no(toSafeTx(self('changeThreshold', [13n]), 0n), /threshold 13 > 12/);
   await no(toSafeTx(batch([ethTransfer(EOA, 1n), self('addOwnerWithThreshold', [EOA, 13n])]), 0n), /threshold 13 > 12/);
-  const keys = Array.from({ length: 20 }, (_, i) => pad(toHex(i + 1), { size: 36 }));
+  const keys = Array.from({ length: 20 }, (_, i) => pad(toHex(i + 1), { size: 40 }));
   const migrate = (t: bigint) => ({ to: deployments.SafuMigration, value: 0n, operation: 1 as const,
     data: encodeFunctionData({ abi: migrationAbi, functionName: 'migrate', args: [keys, t] }) });
   await no(toSafeTx(migrate(13n), 0n), /threshold 13 > 12/);
@@ -134,7 +134,7 @@ test('relay fees, relayed form and its policy', async () => {
   assert.deepEqual(relayFees(SAFE, batch([erc20Transfer(TOKEN, EOA, 20_000n), contractCall(TOKEN, from), ethTransfer(B, 1n), contractCall(TOKEN, foreign)]), terms),
     [{ asset: TOKEN, amount: 25n }, { asset: zero, amount: 1n }]);
   assert.deepEqual(relayFees(SAFE, approve, terms), [{ asset: zero, amount: 6_300_000_000_000n }]);
-  assert.deepEqual(relayFees(SAFE, editOwners([pad('0x01', { size: 36 }), pad('0x02', { size: 36 })], 1), terms), []);
+  assert.deepEqual(relayFees(SAFE, editOwners([pad('0x01', { size: 40 }), pad('0x02', { size: 40 })], 1), terms), []);
   assert.deepEqual(relayFees(SAFE, approve, { feeBps: 5, minFee: '0' }), []);
 
   const quote = (c: Call) => ({ safeTxGas: 50_000n, baseGas: 600_000n, gasPrice: 3n, refundReceiver: A, fees: relayFees(SAFE, c, terms) });
@@ -143,7 +143,7 @@ test('relay fees, relayed form and its policy', async () => {
   assert.equal(relayed.to, deployments.MultiSendCallOnly);
   assert.deepEqual(decodeSafeTx(relayed).relay, { maxRefund: 690_000n * 3n, receiver: A, fees: [{ asset: zero, amount: 5n * 10n ** 14n }] });
   await checkSigningPolicy(client, SAFE, relayed, terms);
-  const edit = editOwners([pad('0x01', { size: 36 }), pad('0x02', { size: 36 })], 1);
+  const edit = editOwners([pad('0x01', { size: 40 }), pad('0x02', { size: 40 })], 1);
   const relayedEdit = applyRelayQuote(toSafeTx(edit, 4n), quote(edit));
   assert.equal(relayedEdit.data, edit.data);
   await checkSigningPolicy(client, SAFE, relayedEdit, terms);
@@ -182,9 +182,9 @@ test('relay fees, relayed form and its policy', async () => {
   assert.equal(kept.gasPrice + kept.safeTxGas + kept.baseGas, 0n);
 });
 
-test('verifyRegistration: an owner of the Safe registers an n18 key', async () => {
+test('verifyRegistration: an owner of the Safe registers an n20 key', async () => {
   const account = privateKeyToAccount(keccak256(stringToHex('owner')));
-  const publicKey = pad('0x1234', { size: 36 });
+  const publicKey = pad('0x1234', { size: 40 });
   const signature = await account.signTypedData(registrationTypedData({ chainId: 1, safe: SAFE, publicKey }));
   const reg = { safe: SAFE, publicKey, signer: account.address, signature };
   assert.equal(registrationHash({ chainId: 1, safe: SAFE, publicKey }), hashTypedData(registrationTypedData({ chainId: 1, safe: SAFE, publicKey })));
@@ -193,7 +193,7 @@ test('verifyRegistration: an owner of the Safe registers an n18 key', async () =
   assert.equal(await v({ chainId: 10 }), false);
   assert.equal(await v({ owners: [A] }), false);
   assert.equal(await v({ safe: B }), false);
-  assert.equal(await v({ reg: { ...reg, publicKey: pad('0x1235', { size: 36 }) } }), false);
+  assert.equal(await v({ reg: { ...reg, publicKey: pad('0x1235', { size: 40 }) } }), false);
   assert.equal(await v({ reg: { ...reg, signer: A } }), false);
   // An n16 key cannot own Safu 2.0.6, even signed for.
   const n16 = pad('0x1234');
@@ -201,14 +201,14 @@ test('verifyRegistration: an owner of the Safe registers an n18 key', async () =
   assert.equal(await v({ reg: n16Reg }), false);
 });
 
-/** An n18 key (36 bytes) and an n16 key (32 bytes). */
-const key = (b: number) => pad(toHex(b), { size: 36 });
+/** An n20 key (40 bytes) and an n16 key (32 bytes). */
+const key = (b: number) => pad(toHex(b), { size: 40 });
 const keyN16 = (b: number) => pad(toHex(b), { size: 32 });
 const SAFU_205 = earlierDeployments[0];
 const SAFE_141 = getAddress('0x41675C099F32341bf84BFc5382aF534df5C7461a');
 const IMPOSTOR = getAddress('0x1111111111111111111111111111111111111111');
 
-/** Each address in `layouts` is a SafuOwner: an n18 one answers publicKey(), a Safu 2.0.5 (n16) one PUBLIC_KEY(). */
+/** Each address in `layouts` is a SafuOwner: an n20 one answers publicKey(), a Safu 2.0.5 (n16) one PUBLIC_KEY(). */
 type Layouts = Map<Address, { publicKey: Hex; n16: boolean }>;
 
 const GUARD_SLOT = '0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8';
@@ -272,7 +272,7 @@ test('isPQSingleton: Safu and Safu 2.0.5; isRekeySingleton: Safu 2.0.5 only, who
   assert.equal(isRekeySingleton(SAFU_205.singleton), true);
   assert.equal(isRekeySingleton(deployments.Safu), false);
   assert.equal(isRekeySingleton(SAFE_141), false);
-  assert.deepEqual([singletonScheme(deployments.Safu), singletonScheme(SAFU_205.singleton)], ['n18', 'n16']);
+  assert.deepEqual([singletonScheme(deployments.Safu), singletonScheme(SAFU_205.singleton)], ['n20', 'n16']);
   assert.deepEqual([ownerFactory(deployments.Safu), ownerFactory(SAFU_205.singleton)], [deployments.SafuOwnerFactory, SAFU_205.factory]);
 });
 
@@ -313,7 +313,7 @@ test('getSafe reads one guard per slot on Safu and ECDSA Safes, and the guard li
   assert.deepEqual([old.guards, old.moduleGuards], [[G1, G2, G3], [G3]]);
 });
 
-test("keyOwnerOf finds an account's owner by the Safe's factory: the n16 key's on Safu 2.0.5, the n18 key's on Safu", () => {
+test("keyOwnerOf finds an account's owner by the Safe's factory: the n16 key's on Safu 2.0.5, the n20 key's on Safu", () => {
   const keys = { publicKey: key(1), legacyPublicKey: keyN16(2) };
   const oldOwner = ownerAddress(keys.legacyPublicKey, SAFU_205.factory);
   const info = (singleton: Address, owners: Address[]) => ({ singleton, owners: owners.map((address) => ({ address })) });
@@ -345,7 +345,7 @@ test('ownerPublicKey reads a SafuOwner of either scheme, only at its CREATE2 add
   await assert.rejects(ownerPublicKey(safeClient({ singleton: deployments.Safu, owners: [], layouts, down: true }), old.owners[0]), /rpc timeout/);
 });
 
-test('the signing policy installs n18 keys only: a Safu keeps or changes its keys, a Safu 2.0.5 or ECDSA Safe moves to new ones', async () => {
+test('the signing policy installs n20 keys only: a Safu keeps or changes its keys, a Safu 2.0.5 or ECDSA Safe moves to new ones', async () => {
   const migrate = (keys: Hex[]) => toSafeTx(editOwners(keys, 2), 0n);
   await checkSigningPolicy(safeClient({ singleton: deployments.Safu, ...owned([key(1), key(2)]) }), SAFE, migrate([key(1), key(2)]));
   await checkSigningPolicy(safeClient({ singleton: deployments.Safu, ...owned([key(1), key(2)]) }), SAFE, migrate([key(1), key(3)]));
@@ -362,7 +362,7 @@ test("the signing policy sizes a Safe's tx and relay gas by its owners' scheme",
   const tx = toSafeTx(ethTransfer(EOA, 1n), 0n);
   // The signatures' bytes, padded to a whole ABI word.
   const words = (n: number) => Math.ceil(n / 32) * 32;
-  assert.equal(execTxBytes(tx, 3, 'n16') - execTxBytes(tx, 3), words(3 * (65 + 32 + 7740)) - words(3 * (65 + 32 + 5646)));
+  assert.equal(execTxBytes(tx, 3, 'n16') - execTxBytes(tx, 3), words(3 * (65 + 32 + 7740)) - words(3 * (65 + 32 + 6772)));
   assert.ok(relayBaseGas(tx, 3, true) < relayBaseGas(tx, 3, true, 0n, 'n16'));
   // Just above 128 KiB with an n16 signature: a Safu 2.0.5 refuses it, a Safu signs it.
   const filler = (n: number) => toSafeTx(contractCall(SAFE, `0x${'ab'.repeat(n)}`), 0n);
