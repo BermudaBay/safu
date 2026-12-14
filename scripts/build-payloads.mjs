@@ -109,7 +109,7 @@ write(
   'sdk/src/deployments.ts',
   `${generated}export const deployments = {\n${all.map((p) => `  ${p.name}: '${p.address}',\n`).join('')}} as const;\n` +
     `export const safuVersion = '${safuVersion}';\n` +
-    `export const safuScheme = 'n18';\n` +
+    `export const safuScheme = 'n20';\n` +
     `/** Earlier deployments: their Safes move to Safu with SafuMigration.migrate, signed by their own owners. */\n` +
     `export const earlierDeployments = [\n${earlierDeployments.map(earlierEntry).join('')}] as const;\n` +
     `export const creationCode = {\n  SafuOwner: '${artifact('SafuOwner', 'src/SafuOwner.sol').bytecode.object}',\n` +

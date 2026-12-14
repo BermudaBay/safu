@@ -168,9 +168,9 @@ abstract contract Base is Test {
         return keccak256(abi.encode("safu test key", key));
     }
 
-    /// The leanSPHINCS n18 public key of `key` (36 bytes, real signer over FFI).
+    /// The leanSPHINCS n20 public key of `key` (40 bytes, real signer over FFI).
     function publicKey(uint256 key) internal returns (bytes memory) {
-        return signer("n18", "keygen", seed(key), "");
+        return signer("n20", "keygen", seed(key), "");
     }
 
     function publicKeys(uint256[] memory keys) internal returns (bytes[] memory pks) {
@@ -182,21 +182,21 @@ abstract contract Base is Test {
         return factory.ownerOf(publicKey(key));
     }
 
-    /// The n18 signature by `key` of the owner message `0x00000000 ‖ digest`.
+    /// The n20 signature by `key` of the owner message `0x0000000000000000 ‖ digest`.
     function sign(uint256 key, bytes32 digest) internal returns (bytes memory) {
-        return signer("n18", "sign", seed(key), bytes.concat(bytes4(0), digest));
+        return signer("n20", "sign", seed(key), bytes.concat(bytes8(0), digest));
     }
 
-    /// `PK.seed` and `PK.root` of the 36-byte public key `pk`.
-    function halves(bytes memory pk) internal pure returns (bytes18 pkSeed, bytes18 pkRoot) {
-        require(pk.length == 36, "not an n18 key");
+    /// `PK.seed` and `PK.root` of the 40-byte public key `pk`.
+    function halves(bytes memory pk) internal pure returns (bytes20 pkSeed, bytes20 pkRoot) {
+        require(pk.length == 40, "not an n20 key");
         bytes32 first;
         bytes32 second;
         assembly ("memory-safe") {
             first := mload(add(pk, 0x20))
-            second := mload(add(pk, 0x32))
+            second := mload(add(pk, 0x34))
         }
-        return (bytes18(first), bytes18(second));
+        return (bytes20(first), bytes20(second));
     }
 
     /// v = 0 signatures of the owners of `keys` over `hash`, sorted by owner.
@@ -242,7 +242,7 @@ abstract contract Base is Test {
         return packContractSignatures(owners, sigs);
     }
 
-    /// Runs the signer of `scheme` (n18 or n16); `message` is left out when empty.
+    /// Runs the signer of `scheme` (n20 or n16); `message` is left out when empty.
     function signer(string memory scheme, string memory command, bytes32 secret, bytes memory message)
         internal
         returns (bytes memory)

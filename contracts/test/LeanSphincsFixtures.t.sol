@@ -7,15 +7,15 @@ import {KnownAnswer, LeanSphincsFixtures, RejectCase} from "./fixtures/leansphin
 /// Checks the leanSPHINCS fixtures: the known answer's inputs and lengths, and how each reject case departs from it.
 contract LeanSphincsFixturesTest is Test, LeanSphincsFixtures {
     uint256 private constant SEED_LENGTH = 32;
-    uint256 private constant MESSAGE_LENGTH = 36;
-    uint256 private constant PUBLIC_KEY_LENGTH = 36;
-    uint256 private constant SIGNATURE_LENGTH = 5646;
-    uint256 private constant N = 18;
+    uint256 private constant MESSAGE_LENGTH = 40;
+    uint256 private constant PUBLIC_KEY_LENGTH = 40;
+    uint256 private constant SIGNATURE_LENGTH = 6772;
+    uint256 private constant N = 20;
     uint256 private constant COUNTER_LENGTH = 4;
-    uint256 private constant CHAINS = 36;
-    uint256 private constant FORS_END = 3186;
-    uint256 private constant MIDDLE_LAYER_START = 3928;
-    uint256 private constant TOP_LAYER_START = 4670;
+    uint256 private constant CHAINS = 40;
+    uint256 private constant FORS_END = 3760;
+    uint256 private constant MIDDLE_LAYER_START = 4664;
+    uint256 private constant TOP_LAYER_START = 5568;
 
     function test_knownAnswer_inputsAndLengths() public view {
         KnownAnswer memory answer = knownAnswer();
@@ -48,12 +48,12 @@ contract LeanSphincsFixturesTest is Test, LeanSphincsFixtures {
             "counter_2",
             "last_chain_value_2",
             "last_path_node_2",
-            "digit_sum_339_0",
-            "digit_sum_341_0",
-            "digit_sum_339_1",
-            "digit_sum_341_1",
-            "digit_sum_339_2",
-            "digit_sum_341_2"
+            "digit_sum_374_0",
+            "digit_sum_376_0",
+            "digit_sum_374_1",
+            "digit_sum_376_1",
+            "digit_sum_374_2",
+            "digit_sum_376_2"
         ];
         RejectCase[] memory cases = rejectCases();
         assertEq(cases.length, names.length);

@@ -18,7 +18,7 @@ struct RejectCase {
     bytes signature;
 }
 
-/// Reads the leanSPHINCS test vectors of leanVM pull request #1076 (d0eafcd) from test/fixtures/leansphincs.
+/// Reads the leanSPHINCS test vectors of Safu's n20 signer (README.md) from test/fixtures/leansphincs.
 abstract contract LeanSphincsFixtures is CommonBase {
     string private constant DIRECTORY = "test/fixtures/leansphincs/";
 
@@ -32,16 +32,16 @@ abstract contract LeanSphincsFixtures is CommonBase {
         );
     }
 
-    /// The calldata of ILeanSphincsVerifier.verify for a 36-byte public key PK.seed ‖ PK.root and a 36-byte message.
+    /// The calldata of ILeanSphincsVerifier.verify for a 40-byte public key PK.seed ‖ PK.root and a 40-byte message.
     function verifyCalldata(bytes memory publicKey, bytes memory message, bytes memory sig)
         internal
         pure
         returns (bytes memory)
     {
-        require(publicKey.length == 36 && message.length == 36, "a 36-byte public key and message");
+        require(publicKey.length == 40 && message.length == 40, "a 40-byte public key and message");
         return abi.encodeCall(
             ILeanSphincsVerifier.verify,
-            (word(publicKey, 0, 18), word(publicKey, 18, 18), word(message, 0, 32), word(message, 32, 4), sig)
+            (word(publicKey, 0, 20), word(publicKey, 20, 20), word(message, 0, 32), word(message, 32, 8), sig)
         );
     }
 

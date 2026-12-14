@@ -9,7 +9,7 @@ import {SafuOwner} from "./SafuOwner.sol";
  */
 contract SafuOwnerFactory {
     /// @notice The bytes of a public key, `PK.seed ‖ PK.root`.
-    uint256 public constant PUBLIC_KEY_LENGTH = 36;
+    uint256 public constant PUBLIC_KEY_LENGTH = 40;
 
     address public immutable VERIFIER;
 
@@ -23,7 +23,7 @@ contract SafuOwnerFactory {
     }
 
     /**
-     * @notice The owner address of `publicKey`, deployed or not. Reverts unless the key is 36 bytes.
+     * @notice The owner address of `publicKey`, deployed or not. Reverts unless the key is 40 bytes.
      */
     function ownerOf(bytes calldata publicKey) public view returns (address) {
         bytes32 initCodeHash = keccak256(abi.encodePacked(type(SafuOwner).creationCode, constructorArgs(publicKey)));
@@ -32,18 +32,18 @@ contract SafuOwnerFactory {
 
     /**
      * @notice Deploys and registers the owner of `publicKey`. Idempotent: returns the owner if it already exists.
-     *         Reverts unless the key is 36 bytes.
+     *         Reverts unless the key is 40 bytes.
      */
     function deploy(bytes calldata publicKey) external returns (address owner) {
         owner = ownerOf(publicKey);
         if (isSafuOwner[owner]) return owner;
-        new SafuOwner{salt: 0}(VERIFIER, bytes18(publicKey[:18]), bytes18(publicKey[18:]));
+        new SafuOwner{salt: 0}(VERIFIER, bytes20(publicKey[:20]), bytes20(publicKey[20:]));
         isSafuOwner[owner] = true;
         emit OwnerDeployed(owner, publicKey);
     }
 
     function constructorArgs(bytes calldata publicKey) private view returns (bytes memory) {
         require(publicKey.length == PUBLIC_KEY_LENGTH, "Public key length");
-        return abi.encode(VERIFIER, bytes18(publicKey[:18]), bytes18(publicKey[18:]));
+        return abi.encode(VERIFIER, bytes20(publicKey[:20]), bytes20(publicKey[20:]));
     }
 }

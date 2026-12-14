@@ -209,7 +209,7 @@ contract MigrationTest is Base {
     // ---------------------------------------------------------------- upgrade from the deployed Safu 2.0.5
 
     /// A 2-of-3 Safu 2.0.5 Safe (n16 owners of the 2.0.5 factory) with two guards, two module guards and a module
-    /// upgrades to 2.0.6 on its owners' n16 signatures, installing the n18 keys of the same seeds. Its extras are
+    /// upgrades to 2.0.6 on its owners' n16 signatures, installing the n20 keys of the same seeds. Its extras are
     /// cleared, its balance stays, the old owners can no longer sign and the new ones can. 2.0.6 keeps one guard: the
     /// second entry of 2.0.5's list stays in storage, unread.
     function test_upgrade_from205() public {
@@ -258,7 +258,7 @@ contract MigrationTest is Base {
         assertEq(CountingGuard(guards[1]).pre(), 3, "stale entry unread");
     }
 
-    /// An owner who has not registered an n18 key is left out, with a lower threshold; that key's n18 owner cannot sign.
+    /// An owner who has not registered an n20 key is left out, with a lower threshold; that key's n20 owner cannot sign.
     function test_upgrade_from205_leavesAnOwnerOut() public {
         address safe = createSafe205(list(0, 1, 2), 2);
         assertTrue(executePQ205(safe, list(0, 1), address(migration), 0, migrateData(list(0, 2), 1), DELEGATECALL));
@@ -283,7 +283,7 @@ contract MigrationTest is Base {
         assertEq(Safe(payable(safe)).nonce(), 0);
     }
 
-    /// Before the upgrade the Safe takes only its 2.0.5 owners' n16 signatures; n18 signatures of the same seeds fail.
+    /// Before the upgrade the Safe takes only its 2.0.5 owners' n16 signatures; n20 signatures of the same seeds fail.
     function test_upgrade_from205_requiresTheOldOwners() public {
         address safe = createSafe205(list(0, 1), 1);
         bytes memory data = migrateData(list(0, 1), 1);
@@ -293,15 +293,15 @@ contract MigrationTest is Base {
         vm.expectRevert(bytes("GS029"));
         execute(safe, address(migration), 0, data, DELEGATECALL, signatures);
 
-        // A 2.0.5 owner whose signature is an n18 one, or another seed's n16 one, is rejected.
+        // A 2.0.5 owner whose signature is an n20 one, or another seed's n16 one, is rejected.
         address owner = ownerOf205(0);
-        bytes memory n18 = sign(0, keccak256(abi.encode(owner, hash)));
+        bytes memory n20 = sign(0, keccak256(abi.encode(owner, hash)));
         bytes memory otherSeed = sign205(1, keccak256(abi.encode(owner, hash)));
-        assertEq(SafuOwner205(owner).isValidSignature(hash, n18), bytes4(0xffffffff));
+        assertEq(SafuOwner205(owner).isValidSignature(hash, n20), bytes4(0xffffffff));
         assertEq(SafuOwner205(owner).isValidSignature(hash, otherSeed), bytes4(0xffffffff));
         address[] memory signers = new address[](1);
         bytes[] memory sigs = new bytes[](1);
-        (signers[0], sigs[0]) = (owner, n18);
+        (signers[0], sigs[0]) = (owner, n20);
         vm.expectRevert(bytes("GS024"));
         execute(safe, address(migration), 0, data, DELEGATECALL, packContractSignatures(signers, sigs));
         assertEq(singletonOf(safe), SAFU_205);

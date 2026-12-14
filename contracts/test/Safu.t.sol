@@ -65,7 +65,7 @@ contract SafuTest is Base {
     /// The SDK predicts owner and Safe addresses from the artifacts' creation code.
     function test_creationCodeMatchesArtifacts() public {
         bytes memory pk = publicKey(0);
-        (bytes18 pkSeed, bytes18 pkRoot) = halves(pk);
+        (bytes20 pkSeed, bytes20 pkRoot) = halves(pk);
         bytes memory initCode = bytes.concat(vm.getCode("src/SafuOwner.sol:SafuOwner"), abi.encode(verifier, pkSeed, pkRoot));
         assertEq(factory.ownerOf(pk), vm.computeCreate2Address(0, keccak256(initCode), address(factory)));
         assertEq(keccak256(proxyFactory.proxyCreationCode()), keccak256(vm.getCode("src/safe/proxies/SafeProxy.sol:SafeProxy")));
@@ -73,7 +73,7 @@ contract SafuTest is Base {
 
     function test_constructorGuards() public {
         vm.expectRevert(bytes("No verifier"));
-        new SafuOwner(address(0xbeef), bytes18(0), bytes18(0));
+        new SafuOwner(address(0xbeef), bytes20(0), bytes20(0));
         vm.expectRevert(bytes("No verifier"));
         new SafuOwnerFactory(address(0xbeef));
         vm.expectRevert(bytes("No factory"));
@@ -84,24 +84,24 @@ contract SafuTest is Base {
 
     function test_owner_validatesSignatures() public {
         bytes memory pk = publicKey(0);
-        assertEq(pk.length, 36);
+        assertEq(pk.length, 40);
         SafuOwner owner = SafuOwner(factory.deploy(pk));
         assertEq(owner.VERIFIER(), verifier);
         assertEq(owner.publicKey(), pk);
-        (bytes18 pkSeed, bytes18 pkRoot) = halves(pk);
+        (bytes20 pkSeed, bytes20 pkRoot) = halves(pk);
         assertEq(owner.PK_SEED(), pkSeed);
         assertEq(owner.PK_ROOT(), pkRoot);
 
         bytes32 hash = keccak256("message");
         bytes32 digest = keccak256(abi.encode(address(owner), hash));
         bytes memory sig = sign(0, digest);
-        assertEq(sig.length, 5646);
+        assertEq(sig.length, 6772);
         assertEq(owner.isValidSignature(hash, sig), MAGIC);
 
         assertEq(owner.isValidSignature(bytes32(0), sig), INVALID, "wrong hash");
         assertEq(SafuOwner(factory.deploy(publicKey(1))).isValidSignature(hash, sig), INVALID, "other key");
         assertEq(owner.isValidSignature(hash, sign(0, hash)), INVALID, "digest not bound to the owner");
-        bytes memory unprefixed = signer("n18", "sign", seed(0), bytes.concat(digest, bytes4(0)));
+        bytes memory unprefixed = signer("n20", "sign", seed(0), bytes.concat(digest, bytes8(0)));
         assertEq(owner.isValidSignature(hash, unprefixed), INVALID, "digest not zero-prefixed");
         assertEq(owner.isValidSignature(hash, sign205(0, digest)), INVALID, "2.0.5 signature of the same seed");
         bytes memory tampered = bytes.concat(sig);
@@ -115,13 +115,13 @@ contract SafuTest is Base {
         assertEq(owner.isValidSignature(hash, bytes.concat(sig, hex"00")), INVALID, "extended");
         assertEq(owner.isValidSignature(hash, ""), INVALID, "empty");
         LimitedCaller caller = new LimitedCaller();
-        assertEq(caller.isValidSignature(address(owner), hash, sig, 110_000), MAGIC);
-        assertEq(caller.isValidSignature(address(owner), hash, sig, 100_000), INVALID, "out of gas");
+        assertEq(caller.isValidSignature(address(owner), hash, sig, 120_000), MAGIC);
+        assertEq(caller.isValidSignature(address(owner), hash, sig, 110_000), INVALID, "out of gas");
     }
 
-    /// Only 36-byte keys have owners: a Safu 2.0.5 key (32 bytes) or any other length reverts.
-    function test_factory_requiresN18Keys() public {
-        bytes[4] memory wrong = [abi.encode(publicKey205(0)), bytes.concat(publicKey(0), hex"00"), new bytes(35), bytes("")];
+    /// Only 40-byte keys have owners: a Safu 2.0.5 key (32 bytes) or any other length reverts.
+    function test_factory_requiresN20Keys() public {
+        bytes[4] memory wrong = [abi.encode(publicKey205(0)), bytes.concat(publicKey(0), hex"00"), new bytes(39), bytes("")];
         for (uint256 i = 0; i < wrong.length; ++i) {
             vm.expectRevert(bytes("Public key length"));
             factory.ownerOf(wrong[i]);
@@ -144,7 +144,7 @@ contract SafuTest is Base {
         assertEq(vm.getRecordedLogs().length, 0);
 
         // The same key deployed outside the factory is not a registered owner.
-        (bytes18 pkSeed, bytes18 pkRoot) = halves(pk);
+        (bytes20 pkSeed, bytes20 pkRoot) = halves(pk);
         assertFalse(factory.isSafuOwner(address(new SafuOwner(verifier, pkSeed, pkRoot))));
     }
 
@@ -166,7 +166,7 @@ contract SafuTest is Base {
         uint256 eoaKey = 0xec;
         address eoa = vm.addr(eoaKey);
         factory.deploy(publicKey(0));
-        (bytes18 pkSeed, bytes18 pkRoot) = halves(publicKey(1));
+        (bytes20 pkSeed, bytes20 pkRoot) = halves(publicKey(1));
         address rogue = address(new SafuOwner(verifier, pkSeed, pkRoot));
         address[] memory owners = new address[](3);
         (owners[0], owners[1], owners[2]) = (ownerOf(0), eoa, rogue);

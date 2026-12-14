@@ -53,7 +53,7 @@ contract LegacyTest is Base {
         bytes memory sig = sign205(0, digest);
         assertEq(sig.length, 7740);
         assertEq(owner.isValidSignature(hash, sig), MAGIC);
-        assertEq(owner.isValidSignature(hash, sign(0, digest)), INVALID, "n18 signature of the same seed");
+        assertEq(owner.isValidSignature(hash, sign(0, digest)), INVALID, "n20 signature of the same seed");
         assertEq(owner.isValidSignature(hash, sign205(1, digest)), INVALID, "other key");
         assertEq(owner.isValidSignature(bytes32(0), sig), INVALID, "wrong hash");
     }

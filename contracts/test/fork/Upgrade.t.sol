@@ -15,7 +15,7 @@ contract UpgradeTest is Base {
     }
 
     /// A 2-of-3 Safe created on the deployed Safu 2.0.5, with a guard and a module, moves to 2.0.6 by `migrate`
-    /// signed by its n16 owners, with the n18 keys of the same seeds: its extras are cleared and the new owners sign.
+    /// signed by its n16 owners, with the n20 keys of the same seeds: its extras are cleared and the new owners sign.
     function test_upgradeFromDeployedSafu205() public {
         assertEq(Safe(payable(SAFU_205)).VERSION(), "2.0.5");
         assertTrue(address(singleton) != SAFU_205 && address(migration) != MIGRATION_205, "new deployment");
@@ -31,7 +31,7 @@ contract UpgradeTest is Base {
         assertTrue(executePQ205(safe, list(0, 2), address(migration), 0, data, DELEGATECALL));
         assertMigrated(safe, list(0, 1, 2), 2, true);
         assertEq(CountingGuard(guards[0]).pre(), 2);
-        assertTrue(executePQ(safe, list(1, 0), RECIPIENT, 1, "", CALL), "n18 owners sign");
+        assertTrue(executePQ(safe, list(1, 0), RECIPIENT, 1, "", CALL), "n20 owners sign");
         assertEq(CountingGuard(guards[0]).pre(), 2, "guard cleared");
     }
 }
