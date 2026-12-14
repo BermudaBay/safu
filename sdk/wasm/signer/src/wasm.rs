@@ -57,8 +57,8 @@ macro_rules! bindings {
     };
 }
 
-// leanVM pull request #1076's leanSPHINCS: 36-byte public keys and messages, 5,646-byte signatures.
-bindings!(n18, Signer, "Signer", "keyGen", key_gen, "verify", verify);
+// ethereum/lean-sphincs b8baf1b's leanSPHINCS:160-v1: 40-byte public keys and messages, 6,772-byte signatures.
+bindings!(n20, Signer, "Signer", "keyGen", key_gen, "verify", verify);
 
 // leanVM b813e67's leanSPHINCS, Safu 2.0.5's owners: 32-byte public keys and messages, 7,740-byte signatures.
 bindings!(

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Deterministic leanSPHINCS keys, signatures and verdicts on hex arguments for forge's `vm.ffi`, for test keys only.
 
-use lean_sphincs_signer::{Error, n16, n18};
+use lean_sphincs_signer::{Error, n16, n20};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: lean-sphincs-signer [--scheme n18|n16] keygen <seed32> | sign <seed32> <message> \
+const USAGE: &str = "usage: lean-sphincs-signer [--scheme n20|n16] keygen <seed32> | sign <seed32> <message> \
 | verify <publicKey> <message> <signature>";
 
 /// One parameter set's calls.
@@ -14,10 +14,10 @@ struct Scheme {
     verify: fn(&[u8], &[u8], &[u8]) -> Result<bool, Error>,
 }
 
-const N18: Scheme = Scheme {
-    key_gen: |seed| n18::key_gen(seed).map(Vec::from),
-    sign: |seed, message| n18::Signer::new(seed)?.sign(message).map(Vec::from),
-    verify: n18::verify,
+const N20: Scheme = Scheme {
+    key_gen: |seed| n20::key_gen(seed).map(Vec::from),
+    sign: |seed, message| n20::Signer::new(seed)?.sign(message).map(Vec::from),
+    verify: n20::verify,
 };
 
 const N16: Scheme = Scheme {
@@ -48,10 +48,10 @@ fn unhex(name: &str, text: &str) -> Result<Vec<u8>, String> {
 
 fn run(args: &[&str]) -> Result<String, String> {
     let (scheme, args) = match args {
-        ["--scheme", "n18", rest @ ..] => (&N18, rest),
+        ["--scheme", "n20", rest @ ..] => (&N20, rest),
         ["--scheme", "n16", rest @ ..] => (&N16, rest),
         ["--scheme", ..] => return Err(USAGE.into()),
-        rest => (&N18, rest),
+        rest => (&N20, rest),
     };
     let failed = |error: Error| error.to_string();
     match *args {

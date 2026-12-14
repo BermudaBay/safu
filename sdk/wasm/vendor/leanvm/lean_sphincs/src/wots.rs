@@ -65,7 +65,7 @@ pub fn wots_pk(pk_seed: &PkSeed, key: &OtsKey, ends: &[Digest; V]) -> Digest {
 
 /// Bytes of the encoding's input `P | ADRSc(layer, tree, ENCODING, leaf) | M | counter`.
 pub const ENCODING_INPUT_LEN: usize = PREFIX_LEN + N + COUNTER_LEN;
-const _: () = assert!(ENCODING_INPUT_LEN == 62);
+const _: () = assert!(ENCODING_INPUT_LEN == 66);
 
 /// The encoding's input, the counter big endian.
 pub fn encoding_input(pk_seed: &PkSeed, key: &OtsKey, message: &Digest, counter: u32) -> [u8; ENCODING_INPUT_LEN] {
@@ -155,7 +155,7 @@ pub(crate) fn wots_public_leaves(sk: &ExpandedKey, key: &OtsKey, leaves: core::o
     )
 }
 
-/// The value of each chain at its digit's position.
+/// The value of each chain at its digit's position, for any digits: publish only a codeword's opening.
 #[cfg(feature = "std")]
 pub fn wots_open(sk: &ExpandedKey, key: &OtsKey, x: &[u8; V]) -> [Digest; V] {
     let secrets = wots_secrets(sk, key);

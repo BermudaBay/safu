@@ -6,7 +6,7 @@
 //! `PK.root`.
 //!
 //! A key keeps the first `2^b` leaves of the top tree, `b` = [`KEPT_HEIGHT`]. The top tree's nodes above that subtree
-//! are replaced by surrogates: the sibling of the subtree's ancestor at height `b + j + 1` is surrogate `j`, a secret of
+//! are replaced by surrogates: surrogate `j` is the sibling of the subtree's ancestor at height `b + j`, a secret of
 //! the key. The signer only signs at indices whose top leaf is kept, and searches the randomizer for one.
 
 use crate::*;
@@ -154,17 +154,17 @@ impl LeanSphincsSignature {
 }
 
 /// The index and the FORS leaves a digest spells (FIPS 205 Algorithm 19): its first [`MD_BYTES`] give each tree's leaf,
-/// `a` bits a tree most significant first (`base_2b`); its next three bytes, a big-endian integer cut to its low
+/// `a` bits a tree most significant first (`base_2b`); its next four bytes, a big-endian integer cut to its low
 /// `h - h_0` bits, the bottom layer's tree, and the low `h_0` bits of the byte after them its leaf, `h_0` the bottom
 /// layer's height. The index is the tree then the leaf.
 pub fn digest_fields(digest: &keccak256::Hash) -> (u64, [usize; FORS_TREES]) {
-    const _: () = assert!(MD_BYTES == 20 && H - LAYER_HEIGHTS[0] <= 24 && LAYER_HEIGHTS[0] <= 8);
+    const _: () = assert!(MD_BYTES == 22 && H - LAYER_HEIGHTS[0] <= 32 && LAYER_HEIGHTS[0] <= 8);
     let bit = |p: usize| usize::from(digest[p / 8] >> (7 - p % 8) & 1);
     let leaves = core::array::from_fn(|c| (0..FORS_HEIGHT).fold(0, |v, j| v << 1 | bit(FORS_HEIGHT * c + j)));
     let mut tree_bytes = [0; 8];
-    tree_bytes[5..].copy_from_slice(&digest[MD_BYTES..MD_BYTES + 3]);
+    tree_bytes[4..].copy_from_slice(&digest[MD_BYTES..MD_BYTES + 4]);
     let tree = u64::from_be_bytes(tree_bytes) & ((1 << (H - LAYER_HEIGHTS[0])) - 1);
-    let leaf = u64::from(digest[MD_BYTES + 3]) & ((1 << LAYER_HEIGHTS[0]) - 1);
+    let leaf = u64::from(digest[MD_BYTES + 4]) & ((1 << LAYER_HEIGHTS[0]) - 1);
     (tree << LAYER_HEIGHTS[0] | leaf, leaves)
 }
 
@@ -234,7 +234,7 @@ pub fn tree_levels(sk: &ExpandedKey, key: &OtsKey) -> Vec<Vec<Digest>> {
 pub struct TopTree {
     /// The kept subtree's levels, its `2^b` leaves first.
     kept: Vec<Vec<Digest>>,
-    /// The surrogates from height `b + 1` up.
+    /// The surrogates from height `b` up.
     surrogates: [Digest; LAYER_HEIGHTS[LAYERS - 1] - KEPT_HEIGHT],
     root: Digest,
 }
@@ -285,7 +285,7 @@ impl TopTree {
     }
 }
 
-/// `keygen`: the public key of `secret_key`. It hashes the `2^10` one-time keys the top tree keeps, about 565
+/// `keygen`: the public key of `secret_key`. It hashes the `2^10` one-time keys the top tree keeps, about 629
 /// thousand permutations, on one thread: the key derivation's SHAKE256, then [`TopTree::build`]'s calls.
 #[cfg(feature = "std")]
 pub fn key_gen(secret_key: &SecretKey) -> LeanSphincsPublicKey {
@@ -310,8 +310,9 @@ fn next_randomizer(mut r: Digest) -> Digest {
     r
 }
 
-/// `sign`. Deterministic and stateless. A key signs at most [`SIGNATURE_LIMIT`] messages. Each call builds the kept
-/// part of the top tree again, as [`key_gen`] does: about 565 thousand permutations, before the signature's own.
+/// `sign`. Deterministic and stateless. A key serves at most [`SIGNATURE_LIMIT`] signing requests, repeats included.
+/// Each call builds the kept part of the top tree again, as [`key_gen`] does: about 629 thousand permutations, before
+/// the signature's own.
 ///
 /// # Panics
 ///
@@ -331,7 +332,7 @@ pub fn sign(secret_key: &SecretKey, message: &Message) -> LeanSphincsSignature {
 }
 
 /// A secret key with its public key and the top tree it keeps, built once for many [`sign`]s: a signature then skips
-/// the kept subtree's 565 thousand permutations. Its copies of `SK.seed` and `SK.prf` are wiped on drop.
+/// the kept subtree's 629 thousand permutations. Its copies of `SK.seed` and `SK.prf` are wiped on drop.
 #[cfg(feature = "std")]
 pub struct SigningKey {
     key: ExpandedKey,

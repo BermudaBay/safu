@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 
-use lean_sphincs_signer::{Error, n16, n18};
+use lean_sphincs_signer::{Error, n16, n20};
 use std::process::{Command, Output};
 
-/// One parameter set: its name for the CLI, its lengths, its calls and leanVM's known answer.
+/// One parameter set: its name for the CLI, its lengths, its calls and its known answer.
 struct Scheme {
     name: &'static str,
     known_answer: &'static str,
@@ -11,10 +11,10 @@ struct Scheme {
     message_len: usize,
     signature_len: usize,
     /// The signature bytes of the top layer's path that depend on the signed leaf: all of it in n16, the kept
-    /// subtree's 10 nodes in n18 (the 8 surrogates after them are the same in every signature).
+    /// subtree's 10 nodes in n20 (the 10 surrogates after them are the same in every signature).
     top_path: core::ops::Range<usize>,
     /// Signature bytes worth a flipped bit: the randomizer, a FORS secret, the last FORS node, then each layer's
-    /// counter (first and last byte), first chain value and first path node, n18's first surrogate, and the last
+    /// counter (first and last byte), first chain value and first path node, n20's first surrogate, and the last
     /// byte.
     tampered: &'static [usize],
     key_gen: fn(&[u8]) -> Result<Vec<u8>, Error>,
@@ -24,28 +24,28 @@ struct Scheme {
     verify: fn(&[u8], &[u8], &[u8]) -> Result<bool, Error>,
 }
 
-const N18: Scheme = Scheme {
-    name: "n18",
+const N20: Scheme = Scheme {
+    name: "n20",
     known_answer: include_str!("../../vendor/leanvm/lean_sphincs/tests/lean_sphincs/known_answer.hex"),
-    public_key_len: 36,
-    message_len: 36,
-    signature_len: 5646,
-    top_path: 5322..5502,
+    public_key_len: 40,
+    message_len: 40,
+    signature_len: 6772,
+    top_path: 6372..6572,
     tampered: &[
-        0, 18, 3185, 3186, 3189, 3190, 3838, 3928, 3931, 3932, 4580, 4670, 4673, 4674, 5322, 5502, 5645,
+        0, 20, 3759, 3760, 3763, 3764, 4564, 4664, 4667, 4668, 5468, 5568, 5571, 5572, 6372, 6572, 6771,
     ],
-    key_gen: |seed| n18::key_gen(seed).map(Vec::from),
-    sign: |seed, message| n18::Signer::new(seed)?.sign(message).map(Vec::from),
+    key_gen: |seed| n20::key_gen(seed).map(Vec::from),
+    sign: |seed, message| n20::Signer::new(seed)?.sign(message).map(Vec::from),
     upstream_sign: |seed, message| {
         lean_sphincs::sign(seed.try_into().unwrap(), message.try_into().unwrap())
             .to_bytes()
             .to_vec()
     },
     held: |seed| {
-        let signer = n18::Signer::new(seed).unwrap();
+        let signer = n20::Signer::new(seed).unwrap();
         Box::new(move |message| signer.sign(message).map(Vec::from))
     },
-    verify: n18::verify,
+    verify: n20::verify,
 };
 
 const N16: Scheme = Scheme {
@@ -72,7 +72,7 @@ const N16: Scheme = Scheme {
     verify: n16::verify,
 };
 
-const SCHEMES: [&Scheme; 2] = [&N18, &N16];
+const SCHEMES: [&Scheme; 2] = [&N20, &N16];
 
 impl Scheme {
     fn message(&self) -> Vec<u8> {
@@ -129,28 +129,28 @@ fn stderr(output: Output) -> String {
 }
 
 #[test]
-fn the_crate_root_is_n18() {
+fn the_crate_root_is_n20() {
     assert_eq!(
         (
             lean_sphincs_signer::PUB_KEY_SIZE,
             lean_sphincs_signer::MESSAGE_LEN,
             lean_sphincs_signer::SIG_SIZE
         ),
-        (36, 36, 5646)
+        (40, 40, 6772)
     );
     assert_eq!((n16::PUB_KEY_SIZE, n16::MESSAGE_LEN, n16::SIG_SIZE), (32, 32, 7740));
-    let message = N18.message();
+    let message = N20.message();
     let signature = lean_sphincs_signer::Signer::new(&seed())
         .unwrap()
         .sign(&message)
         .unwrap();
-    assert_eq!(signature[..], N18.known_answer().1[..]);
+    assert_eq!(signature[..], N20.known_answer().1[..]);
     let public_key = lean_sphincs_signer::key_gen(&seed()).unwrap();
     assert_eq!(lean_sphincs_signer::verify(&public_key, &message, &signature), Ok(true));
 }
 
 #[test]
-fn signer_reproduces_the_leanvm_known_answer() {
+fn signer_reproduces_the_vendored_known_answers() {
     for scheme in SCHEMES {
         let (public_key, signature) = scheme.known_answer();
         assert_eq!(
@@ -176,9 +176,9 @@ fn signer_reproduces_the_leanvm_known_answer() {
 #[test]
 fn one_seed_has_a_different_key_in_each_scheme() {
     for seed in [seed(), [0; 32], [0xff; 32]] {
-        let (key18, key16) = ((N18.key_gen)(&seed).unwrap(), (N16.key_gen)(&seed).unwrap());
-        assert_eq!((key18.len(), key16.len()), (36, 32));
-        assert_ne!(key18[..18], key16[..16]);
+        let (key20, key16) = ((N20.key_gen)(&seed).unwrap(), (N16.key_gen)(&seed).unwrap());
+        assert_eq!((key20.len(), key16.len()), (40, 32));
+        assert_ne!(key20[..20], key16[..16]);
     }
 }
 
@@ -218,7 +218,7 @@ fn signature_verifies_only_under_its_key_message_and_scheme() {
         assert_eq!((scheme.verify)(&other_key, &message, &signature), Ok(false));
     }
     let (key16, sig16) = ((N16.key_gen)(&seed()).unwrap(), (N16.sign)(&seed(), &[1; 32]).unwrap());
-    assert_eq!(n18::verify(&key16, &[1; 32], &sig16), Err(length("publicKey", 36, 32)));
+    assert_eq!(n20::verify(&key16, &[1; 32], &sig16), Err(length("publicKey", 40, 32)));
 }
 
 #[test]
@@ -250,14 +250,14 @@ fn tampered_signature_or_public_key_is_rejected() {
 }
 
 #[test]
-fn n18_rejects_leanvms_reject_cases() {
+fn n20_rejects_the_vendored_reject_cases() {
     let cases = include_str!("../../vendor/leanvm/lean_sphincs/tests/lean_sphincs/known_answer_rejects.hex");
     assert_eq!(cases.lines().count(), 21);
     for line in cases.lines() {
         let mut fields = line.split(' ');
         let name = fields.next().unwrap();
         let [public_key, message, signature] = [(); 3].map(|_| unhex(fields.next().unwrap()));
-        assert_eq!(n18::verify(&public_key, &message, &signature), Ok(false), "{name}");
+        assert_eq!(n20::verify(&public_key, &message, &signature), Ok(false), "{name}");
     }
 }
 
@@ -297,12 +297,12 @@ fn inputs_of_the_wrong_length_are_errors() {
 fn errors_name_the_input_and_both_lengths_or_the_failed_verification() {
     assert_eq!(length("seed", 32, 31).to_string(), "seed: expected 32 bytes, got 31");
     assert_eq!(
-        length("message", 36, 0).to_string(),
-        "message: expected 36 bytes, got 0"
+        length("message", 40, 0).to_string(),
+        "message: expected 40 bytes, got 0"
     );
     assert_eq!(
-        length("signature", 5646, 7740).to_string(),
-        "signature: expected 5646 bytes, got 7740"
+        length("signature", 6772, 7740).to_string(),
+        "signature: expected 6772 bytes, got 7740"
     );
     assert_eq!(Error::Unverified.to_string(), "signature does not verify");
 }
@@ -318,10 +318,10 @@ fn cli_keygen_and_sign_print_the_known_answer() {
             hex(&signature)
         );
     }
-    let (public_key, signature) = N18.known_answer();
+    let (public_key, signature) = N20.known_answer();
     assert_eq!(stdout(cli(&["keygen", &hex(&seed())])), hex(&public_key));
     assert_eq!(
-        stdout(cli(&["sign", &hex(&seed()), &hex(&N18.message())])),
+        stdout(cli(&["sign", &hex(&seed()), &hex(&N20.message())])),
         hex(&signature)
     );
 }
@@ -345,12 +345,13 @@ fn cli_verify_prints_the_verdict() {
 
 #[test]
 fn cli_rejects_bad_arguments_with_exit_code_2() {
-    let usage = "usage: lean-sphincs-signer [--scheme n18|n16] keygen <seed32> | sign <seed32> <message> \
+    let usage = "usage: lean-sphincs-signer [--scheme n20|n16] keygen <seed32> | sign <seed32> <message> \
 | verify <publicKey> <message> <signature>\n";
     assert_eq!(stderr(cli(&[])), usage);
     assert_eq!(stderr(cli(&["keygen"])), usage);
     assert_eq!(stderr(cli(&["sign", &hex(&seed())])), usage);
     assert_eq!(stderr(cli(&["--scheme", "n17", "keygen", &hex(&seed())])), usage);
+    assert_eq!(stderr(cli(&["--scheme", "n18", "keygen", &hex(&seed())])), usage);
     assert_eq!(stderr(cli(&["--scheme"])), usage);
     assert_eq!(stderr(cli(&["--scheme", "n16"])), usage);
     assert_eq!(stderr(cli(&["keygen", "0x0"])), "seed: not hex\n");
@@ -363,18 +364,93 @@ fn cli_rejects_bad_arguments_with_exit_code_2() {
     assert_eq!(stderr(cli(&["keygen", "0x00"])), "seed: expected 32 bytes, got 1\n");
     assert_eq!(
         stderr(cli(&["sign", &hex(&seed()), &hex(&[0; 32])])),
-        "message: expected 36 bytes, got 32\n"
+        "message: expected 40 bytes, got 32\n"
     );
     assert_eq!(
         stderr(N16.cli(&["sign", &hex(&seed()), &hex(&[0; 36])])),
         "message: expected 32 bytes, got 36\n"
     );
     assert_eq!(
-        stderr(cli(&["verify", "0x00", &hex(&N18.message()), "0x"])),
-        "publicKey: expected 36 bytes, got 1\n"
+        stderr(cli(&["verify", "0x00", &hex(&N20.message()), "0x"])),
+        "publicKey: expected 40 bytes, got 1\n"
     );
     assert_eq!(
         stderr(N16.cli(&["verify", "0x00", &hex(&N16.message()), "0x"])),
         "publicKey: expected 32 bytes, got 1\n"
     );
+}
+
+/// The vectors of ethereum/lean-sphincs b8baf1b's own verifier tests (contracts/lean-sphincs/test/LeanSphincs.t.sol,
+/// pinned by contracts/lean-sphincs/SHA256SUMS), made by its Python signer: each `test_python_` function passes
+/// `P, root, m0, m1` (each left-aligned in its word, the message `m0 | m1[..8]`) and a signature to `check` (accepted)
+/// or to `refused` (rejected). Every verdict agrees, and the keys of the seeds `09^32` and `07^32` and their
+/// signatures are reproduced byte for byte.
+#[test]
+fn n20_reproduces_lean_sphincs_b8baf1b() {
+    let source = include_str!("../../../../contracts/lean-sphincs/test/LeanSphincs.t.sol");
+    let (mut signed, mut accepted, mut rejected) = (0, 0, 0);
+    for body in source.split("function test_python_").skip(1) {
+        let label = &body[..body.find('(').unwrap()];
+        let accept = match (body.contains("check(\"python_"), body.contains("refused(")) {
+            (true, false) => true,
+            (false, true) => false,
+            _ => panic!("{label}: neither check nor refused"),
+        };
+        let words: Vec<Vec<u8>> = body
+            .split("0x")
+            .skip(1)
+            .filter_map(|w| {
+                w.get(..64)
+                    .filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .map(unhex)
+            })
+            .take(4)
+            .collect();
+        let start = body.find("hex\"").unwrap() + 4;
+        let signature = unhex(&body[start..start + body[start..].find('"').unwrap()]);
+        let public_key = [&words[0][..20], &words[1][..20]].concat();
+        let message = [&words[2][..], &words[3][..8]].concat();
+        assert_eq!(n20::verify(&public_key, &message, &signature), Ok(accept), "{label}");
+        if accept {
+            accepted += 1;
+        } else {
+            rejected += 1;
+        }
+        let seed = match label {
+            "key0_0" | "key0_1" => [9u8; 32],
+            "key1_2" | "key1_3" => [7u8; 32],
+            _ => continue,
+        };
+        assert_eq!(n20::key_gen(&seed).unwrap()[..], public_key[..], "{label}");
+        assert_eq!(
+            n20::Signer::new(&seed).unwrap().sign(&message).unwrap()[..],
+            signature[..],
+            "{label}"
+        );
+        assert_eq!(
+            stdout(N20.cli(&["sign", &hex(&seed), &hex(&message)])),
+            hex(&signature),
+            "{label}"
+        );
+        signed += 1;
+    }
+    assert_eq!((signed, accepted, rejected), (4, 10, 27));
+}
+
+/// The known answer of the normative specification, ethereum/lean-sphincs b8baf1b's formal/Tests/Spec.lean: the key of
+/// the seed `80 81 .. 9f` (standard profile) and its signature of `a0 a1 .. c7` (lean_spec_known_answer.hex).
+#[test]
+fn n20_reproduces_the_lean_specification_known_answer() {
+    let lines: Vec<Vec<u8>> = include_str!("lean_spec_known_answer.hex").lines().map(unhex).collect();
+    let (public_key, signature) = (&lines[0], &lines[1]);
+    let seed: [u8; 32] = core::array::from_fn(|i| 0x80 + i as u8);
+    let message: [u8; 40] = core::array::from_fn(|i| 0xa0 + i as u8);
+    assert_eq!(n20::key_gen(&seed).unwrap()[..], public_key[..]);
+    assert_eq!(
+        n20::Signer::new(&seed).unwrap().sign(&message).unwrap()[..],
+        signature[..]
+    );
+    assert_eq!(stdout(N20.cli(&["keygen", &hex(&seed)])), hex(public_key));
+    assert_eq!(stdout(N20.cli(&["sign", &hex(&seed), &hex(&message)])), hex(signature));
+    assert_eq!(n20::verify(public_key, &message, signature), Ok(true));
 }

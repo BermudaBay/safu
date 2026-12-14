@@ -1,35 +1,49 @@
 leanVM     https://github.com/leanEthereum/leanVM
-commit     d0eafcdc75e3f71390c8ed137381cb855474ddb1, the head of pull request #1076 ("feat(protocol)!: 144-bit
-           leanXMSS and leanSPHINCS, 36-byte messages"), a draft. Re-pin to its merge commit on main before deploying.
-scheme     leanSPHINCS:n18:h5.5.18:k16a10w16v36T340 (n = 18, 143-bit SUF-CMA for at most 340,000 signatures a key):
-           layers 5, 5, 18 from the bottom, of whose top tree a key keeps the first 2^10 leaves; FORS 16 x 10;
-           WOTS+C 36 chains of 16 positions, T = 340. 36-byte public keys and messages, 5,646-byte signatures,
-           829 permutations per verification. ethereum/lean-sphincs specifies the same scheme (formal/Scheme/Spec.lean)
-           and its Python reference re-derives the known answer below byte for byte.
-vectors    lean_sphincs/tests/lean_sphincs: known_answer.hex and known_answer_rejects.hex (21 cases), leanVM's own
+commit     ae8153db6b1d4e1baa47e4921bbf64352d99e7f0, the merge of pull request #1076 ("feat(protocol)!: 144-bit
+           leanXMSS and leanSPHINCS, 36-byte messages, KECCAK value slots"). leanVM implements the n = 18 set;
+           n20.patch below moves it to ethereum/lean-sphincs' current one.
+scheme     leanSPHINCS:160-v1 of ethereum/lean-sphincs b8baf1bfaf5037632236cad4cb3479dfc36985fb
+           (formal/Scheme/Spec.lean, "Move leanSPHINCS to 20-byte hashes with FORS 17×10", #90). Upstream says:
+           "Under audit. The scheme is currently undergoing an audit and may change for security reasons. Do not use
+           in production." n = 20, 159-bit SUF-CMA for at most 130,687 signing requests a key, repeats included: layers
+           5, 5, 20 from the bottom, of whose top tree a key keeps the first 2^10 leaves (the standard profile); FORS
+           17 x 10; WOTS+C 40 chains of 16 positions, T = 375. 40-byte public keys and messages, 6,772-byte signatures,
+           920 permutations per verification. No leanVM release implements it.
+vectors    lean_sphincs/tests/lean_sphincs: known_answer.hex (SK.seed[i] = 37 i + 11, m[i] = 7 i + 3) and
+           known_answer_rejects.hex (21 cases), written by the patched crate (below), not leanVM's
 licence    LICENSE-MIT and LICENSE-APACHE, the leanVM repository's own
 
-Copied byte for byte (SHA256SUMS holds leanVM's hash of every copied file, so lib.rs and scheme.rs check only after
+Copied byte for byte (SHA256SUMS holds leanVM's hash of every copied file, so the patched ones check only after
 patch -R, as below):
   LICENSE-MIT, LICENSE-APACHE   <- LICENSE-MIT, LICENSE-APACHE
   keccak256/src/                <- crates/keccak256/src/
   lean_sphincs/src/             <- crates/lean_sphincs/src/
-  lean_sphincs/tests/           <- crates/lean_sphincs/tests/
+  lean_sphincs/tests/           <- crates/lean_sphincs/tests/, but for the two hex files
 
-Patched: lean_sphincs/src/lib.rs and lean_sphincs/src/scheme.rs carry signing-key.patch, the only change to leanVM's
-source. It adds SigningKey, which builds the kept top tree once (TopTree::build) and keeps it for later signatures,
-so a signature skips its 565 thousand permutations, and wipes its copies of SK.seed and SK.prf on drop. leanVM's
-signing body moves unchanged into sign_with(key, top, m); sign is SigningKey::new(sk).sign(m), so every signature
-is byte-identical to leanVM's, as the known answer checks.
+Patched, signing-key.patch then n20.patch, the only changes to leanVM's source:
+  signing-key.patch  lean_sphincs/src/lib.rs and scheme.rs. It adds SigningKey, which builds the kept top tree once
+                     (TopTree::build) and keeps it for later signatures, so a signature skips its 629 thousand
+                     permutations, and wipes its copies of SK.seed and SK.prf on drop. leanVM's signing body moves
+                     unchanged into sign_with(key, top, m); sign is SigningKey::new(sk).sign(m), so every signature is
+                     the one sign would make.
+  n20.patch          lean_sphincs/src/{lib,hash,wots,scheme}.rs and tests/lean_sphincs/scheme.rs: the parameters
+                     (N, V, TARGET_SUM, LAYER_HEIGHTS, FORS_TREES, MESSAGE_LEN, SIGNATURE_LIMIT, CONTEXT), the digest's
+                     FORS bytes rounded up (MD_BYTES = ceil(17 * 10 / 8) = 22), the index read from its next four
+                     bytes and the leaf from the one after, and the lengths the asserts and tests check. keccak256 is
+                     unchanged: no part of it depends on n.
+  The signer's tests (../../signer/tests/signer.rs) check the result against upstream: the keys and signatures of
+  the four vectors upstream's Python signer made for its verifier tests (../../../../contracts/lean-sphincs/test),
+  byte for byte, its verdict on all 37, and the known answer of formal/Tests/Spec.lean.
 
 Rewritten: keccak256/Cargo.toml and lean_sphincs/Cargo.toml. The workspace's version (0.1.0), edition (2024) and
 [lints] are written out and keccak256 is a path dependency. keccak256 drops its dev-dependencies and its bench, and
 its library's unit tests are off (they need those dev-dependencies). lean_sphincs's std feature adds zeroize
 (SigningKey's drop).
 
-Check:
-  cp -R . <copy> && cd <copy> && patch -R -p1 < signing-key.patch && shasum -a 256 -c SHA256SUMS
-  diff -r <leanVM>/crates/keccak256/src keccak256/src
-  diff -ru <leanVM>/crates/lean_sphincs/src lean_sphincs/src   (exactly signing-key.patch)
-  diff -r <leanVM>/crates/lean_sphincs/tests lean_sphincs/tests
-  cargo test --locked -p lean_sphincs   (from sdk/wasm: the known answer, its 21 rejects, the hash layout)
+Check, from sdk/wasm:
+  cp -R vendor/leanvm <copy> && cd <copy> && patch -R -p1 < n20.patch && patch -R -p1 < signing-key.patch \
+    && shasum -a 256 -c SHA256SUMS
+  cargo test --locked -p lean_sphincs   (the known answer, its 21 rejects, the hash layout)
+  cargo test --locked -p lean-sphincs-signer   (upstream's vectors and the Lean known answer)
+  cargo test --release --locked -p lean_sphincs --lib -- --ignored write_known_answers   (writes the two hex files
+    again: git diff stays empty)
