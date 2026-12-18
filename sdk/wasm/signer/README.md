@@ -45,7 +45,7 @@ From forge:
 
 From `sdk/wasm`, both vendored leanVM test suites (for `n20` the known answer and its 21 reject cases, both written by
 the patched crate, and the hash layout; for `n16` EthLib's vectors and the known answer) and this crate's, which check
-`n20` against ethereum/lean-sphincs `b8baf1b`: the keys and signatures of its Python signer's vectors
+`n20` against ethereum/lean-sphincs `da3cf13`: the keys and signatures of its Python signer's vectors
 (`contracts/lean-sphincs/test/LeanSphincs.t.sol`) byte for byte, its verdicts on all 37, and the known answer of its
 Lean specification (`tests/lean_spec_known_answer.hex`, from `formal/Tests/Spec.lean`):
 
