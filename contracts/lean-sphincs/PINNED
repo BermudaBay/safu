@@ -1,29 +1,26 @@
 lean-sphincs  https://github.com/ethereum/lean-sphincs
-commit        b8baf1bfaf5037632236cad4cb3479dfc36985fb (main, "Move leanSPHINCS to 20-byte hashes with FORS 17×10",
-              #90). Upstream says: "Under audit. The scheme is currently undergoing an audit and may change for
-              security reasons. Do not use in production."
-scheme        leanSPHINCS:160-v1, the scheme Safu's signer implements (sdk/wasm/vendor/leanvm, leanVM with
-              n20.patch): its verifier accepts the signer's known answer (../test/LeanSphincsVerifier.t.sol)
-spec          formal/Scheme/Spec.lean, the normative Lean specification; evm/sphincs.py, the Python reference signer
+commit        da3cf13ac0e3fb9dc7acce7c0f375849a9830cc4 (main). Upstream says: "Under audit. The scheme is currently
+              undergoing an audit and may change for security reasons. Do not use in production."
+scheme        leanSPHINCS:160-v1 (formal/Scheme/Spec.lean), the scheme Safu's signer implements (sdk/wasm/vendor/leanvm,
+              leanVM with n20.patch)
+verifier      the standalone verifier upstream audits: asm/main.eas (Geas EVM assembly, target Shanghai: PUSH0),
+              assembled with geas v0.3.3 into bytecode/leansphincs.hex (runtime, 10,487 bytes, keccak256
+              0x99fbb65aecd99734ac1ecfd1b3a198c9da63a5e2ee2584c731effc65d3cb275c = src/LeanSphincs.sol's
+              RUNTIME_CODEHASH) and, with asm/ctor.eas, bytecode/leansphincs_initcode.hex (10,505 bytes).
+              verify(bytes pk, bytes message, bytes sig): 40, 40 and 6,772 bytes, canonical ABI encoding only.
 licence       MIT OR Apache-2.0 (the files' SPDX expression); LICENSE-MIT and LICENSE-APACHE, the repository's own
 
-Copied byte for byte to this directory (SHA256SUMS; upstream's evm/gas.json pins the same hashes of the first two as
-verifier_sha256 and test_sha256):
-  src/LeanSphincs.sol     <- evm/src/LeanSphincs.sol, the reference verifier evm/gen.py generates
-  test/LeanSphincs.t.sol  <- evm/test/LeanSphincs.t.sol, its tests (38: the Python signer's vectors, rejects, changed
-                             lengths and padding); it imports ../src/LeanSphincs.sol, so it runs here as is
-  LICENSE-MIT             <- LICENSE-MIT
-  LICENSE-APACHE          <- LICENSE-APACHE
+Copied byte for byte from evm/ (SHA256SUMS): asm/, bytecode/, src/ILeanSphincs.sol, src/LeanSphincs.sol,
+test/LeanSphincs.t.sol (41 tests: the Python signer's vectors, every bit flip, ABI edge cases, the constructor and
+CREATE2, the codehash helpers) and foundry.toml, so the tests run here as upstream runs them; LICENSE-MIT and
+LICENSE-APACHE from the repository's root.
 
-Safu deploys LeanSphincs as its verifier ("LeanSphincsVerifier" in deployments.json), built with this repository's
-compiler settings (foundry.toml's default profile), not upstream's (solc 0.8.39, via-ir, 1,000,000 runs, cancun), so
-upstream's gas figure (evm/gas.json) is not this build's. SafuOwner calls verify(P, root, m0, m1, sig)
-(src/verifier/ILeanSphincsVerifier.sol). Upstream's tests run in foundry.toml's lean-sphincs profile, with upstream's
-via-ir and unbounded gas limit: they deploy their own LeanSphincs, built in that profile. The signer's tests
+Safu deploys bytecode/leansphincs_initcode.hex as its verifier ("LeanSphincsVerifier" in deployments.json) and builds
+nothing of it. SafuOwnerFactory and SafuOwner pin it with LeanSphincs.requireValidVerifier. The signer's tests
 (sdk/wasm/signer/tests/signer.rs) read the Python signer's vectors from test/LeanSphincs.t.sol.
 
-Check, from contracts/:
-  (cd lean-sphincs && shasum -a 256 -c SHA256SUMS)
-  diff <lean-sphincs>/evm/src/LeanSphincs.sol lean-sphincs/src/LeanSphincs.sol
-  diff <lean-sphincs>/evm/test/LeanSphincs.t.sol lean-sphincs/test/LeanSphincs.t.sol
-  FOUNDRY_PROFILE=lean-sphincs forge test
+Check, from contracts/lean-sphincs:
+  shasum -a 256 -c SHA256SUMS
+  diff -r <lean-sphincs>/evm/asm asm && diff -r <lean-sphincs>/evm/bytecode bytecode   (and the files above)
+  forge test   (upstream's suite, with upstream's foundry.toml)
+  geas -a -no-nl asm/main.eas | cmp - bytecode/leansphincs.hex   (geas v0.3.3, as upstream's Makefile builds it)

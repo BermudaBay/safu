@@ -2,7 +2,11 @@
 pragma solidity 0.8.39;
 
 import {CommonBase} from "forge-std/Base.sol";
-import {ILeanSphincsVerifier} from "../../../src/verifier/ILeanSphincsVerifier.sol";
+import {ILeanSphincs} from "../../../lean-sphincs/src/ILeanSphincs.sol";
+import {LeanSphincs} from "../../../lean-sphincs/src/LeanSphincs.sol";
+
+// Safu's verifier: ethereum/lean-sphincs' creation code (lean-sphincs/PINNED), deployed as is.
+string constant VERIFIER_INIT_CODE = "lean-sphincs/bytecode/leansphincs_initcode.hex";
 
 struct KnownAnswer {
     bytes seed;
@@ -22,6 +26,16 @@ struct RejectCase {
 abstract contract LeanSphincsFixtures is CommonBase {
     string private constant DIRECTORY = "test/fixtures/leansphincs/";
 
+    /// A new verifier from VERIFIER_INIT_CODE, checked by its runtime codehash.
+    function deployVerifier() internal returns (ILeanSphincs) {
+        bytes memory initCode = vm.parseBytes(vm.readFile(VERIFIER_INIT_CODE));
+        address deployed;
+        assembly ("memory-safe") {
+            deployed := create(0, add(initCode, 0x20), mload(initCode))
+        }
+        return LeanSphincs.requireValidVerifier(deployed);
+    }
+
     function knownAnswer() internal view returns (KnownAnswer memory) {
         return abi.decode(
             vm.parseJsonType(
@@ -32,26 +46,13 @@ abstract contract LeanSphincsFixtures is CommonBase {
         );
     }
 
-    /// The calldata of ILeanSphincsVerifier.verify for a 40-byte public key PK.seed ‖ PK.root and a 40-byte message.
+    /// The calldata of ILeanSphincs.verify, canonical as any typed call's.
     function verifyCalldata(bytes memory publicKey, bytes memory message, bytes memory sig)
         internal
         pure
         returns (bytes memory)
     {
-        require(publicKey.length == 40 && message.length == 40, "a 40-byte public key and message");
-        return abi.encodeCall(
-            ILeanSphincsVerifier.verify,
-            (word(publicKey, 0, 20), word(publicKey, 20, 20), word(message, 0, 32), word(message, 32, 8), sig)
-        );
-    }
-
-    /// The bytes [start, start + length) of data at the start of a word, the rest zero.
-    function word(bytes memory data, uint256 start, uint256 length) internal pure returns (bytes32 value) {
-        require(length <= 32 && start + length <= data.length, "inside data");
-        assembly {
-            value := mload(add(add(data, 32), start))
-        }
-        if (length < 32) value &= ~bytes32(type(uint256).max >> (8 * length));
+        return abi.encodeCall(ILeanSphincs.verify, (publicKey, message, sig));
     }
 
     function rejectCases() internal view returns (RejectCase[] memory) {

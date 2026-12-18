@@ -82,19 +82,14 @@ contract LeanSphincsSpecTest is Test, LeanSphincsFixtures {
         assertFalse(specVerifies(answer.publicKey, answer.message, slice(answer.signature, 0, length)));
     }
 
-    /// P and root are 20 bytes and m1 8 bytes at the start of their words: a nonzero bit after any of them rejects.
-    function testFuzz_verify_rejectsANonzeroBitAfterTheKeyHalvesOrTheMessage(uint256 which, uint256 bit) public view {
+    /// A public key or message of any length but 40 bytes rejects, even one that begins with the known answer's.
+    function testFuzz_verify_rejectsAPublicKeyOrMessageOfAnyOtherLength(bool publicKey, uint256 length) public view {
+        length = bound(length, 0, 2 * PUBLIC_KEY_LENGTH);
+        vm.assume(length != PUBLIC_KEY_LENGTH);
         KnownAnswer memory answer = knownAnswer();
-        bytes32[4] memory words = [
-            word(answer.publicKey, 0, N),
-            word(answer.publicKey, N, N),
-            word(answer.message, 0, 32),
-            word(answer.message, 32, MESSAGE_LENGTH - 32)
-        ];
-        which = [uint256(0), 1, 3][bound(which, 0, 2)];
-        uint256 used = which == 3 ? MESSAGE_LENGTH - 32 : N;
-        words[which] |= bytes32(uint256(1) << bound(bit, 0, 8 * (32 - used) - 1));
-        assertFalse(spec.verify(words[0], words[1], words[2], words[3], answer.signature));
+        if (publicKey) answer.publicKey = slice(answer.publicKey, 0, length);
+        else answer.message = slice(answer.message, 0, length);
+        assertFalse(specVerifies(answer.publicKey, answer.message, answer.signature));
     }
 
     function test_adrs_matchesTheLeanVmAddressLayout() public view {

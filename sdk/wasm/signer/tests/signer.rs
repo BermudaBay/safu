@@ -380,36 +380,45 @@ fn cli_rejects_bad_arguments_with_exit_code_2() {
     );
 }
 
-/// The vectors of ethereum/lean-sphincs b8baf1b's own verifier tests (contracts/lean-sphincs/test/LeanSphincs.t.sol,
-/// pinned by contracts/lean-sphincs/SHA256SUMS), made by its Python signer: each `test_python_` function passes
-/// `P, root, m0, m1` (each left-aligned in its word, the message `m0 | m1[..8]`) and a signature to `check` (accepted)
-/// or to `refused` (rejected). Every verdict agrees, and the keys of the seeds `09^32` and `07^32` and their
-/// signatures are reproduced byte for byte.
+/// The vectors of ethereum/lean-sphincs da3cf13's own verifier tests (contracts/lean-sphincs/test/LeanSphincs.t.sol,
+/// pinned by contracts/lean-sphincs/SHA256SUMS), made by its Python signer: each `test_python_` function passes a
+/// public key, a message and a signature (`hex` literals, or those its helper `pythonKey0_0` returns) to `check`
+/// (accepted) or, encoded for `verify`, to `refused` (rejected). Every verdict agrees, and the keys of the seeds
+/// `09^32` and `07^32` and their signatures are reproduced byte for byte.
 #[test]
-fn n20_reproduces_lean_sphincs_b8baf1b() {
+fn n20_reproduces_lean_sphincs_da3cf13() {
     let source = include_str!("../../../../contracts/lean-sphincs/test/LeanSphincs.t.sol");
+    let function = |name: &str| {
+        let rest = &source[source.find(&format!("\n    function {name}(")).unwrap()..];
+        &rest[..rest.find("\n    }\n").unwrap()]
+    };
+    let literal = |text: &str| unhex(&text[..text.find('"').unwrap()]);
     let (mut signed, mut accepted, mut rejected) = (0, 0, 0);
-    for body in source.split("function test_python_").skip(1) {
-        let label = &body[..body.find('(').unwrap()];
-        let accept = match (body.contains("check(\"python_"), body.contains("refused(")) {
+    for head in source.split("\n    function test_python_").skip(1) {
+        let label = &head[..head.find('(').unwrap()];
+        let body = function(&format!("test_python_{label}"));
+        let accept = match (
+            body.contains(&format!("check(\"python_{label}\", ")),
+            body.contains("refused(abi.encodeCall(v.verify, ("),
+        ) {
             (true, false) => true,
             (false, true) => false,
             _ => panic!("{label}: neither check nor refused"),
         };
-        let words: Vec<Vec<u8>> = body
-            .split("0x")
-            .skip(1)
-            .filter_map(|w| {
-                w.get(..64)
-                    .filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))
-                    .map(unhex)
-            })
-            .take(4)
-            .collect();
-        let start = body.find("hex\"").unwrap() + 4;
-        let signature = unhex(&body[start..start + body[start..].find('"').unwrap()]);
-        let public_key = [&words[0][..20], &words[1][..20]].concat();
-        let message = [&words[2][..], &words[3][..8]].concat();
+        let mut inputs: Vec<Vec<u8>> = body.split("hex\"").skip(1).map(literal).collect();
+        if inputs.is_empty() {
+            let call = &body[body.find(") = ").unwrap() + 4..];
+            let helper = function(&call[..call.find("();").unwrap()]);
+            inputs = ["pk", "message", "sig"]
+                .map(|name| {
+                    let assignment = format!(" {name} = hex\"");
+                    literal(&helper[helper.find(&assignment).unwrap() + assignment.len()..])
+                })
+                .into();
+        }
+        let [public_key, message, signature]: [Vec<u8>; 3] = inputs
+            .try_into()
+            .unwrap_or_else(|_| panic!("{label}: not a public key, message and signature"));
         assert_eq!(n20::verify(&public_key, &message, &signature), Ok(accept), "{label}");
         if accept {
             accepted += 1;
@@ -427,6 +436,7 @@ fn n20_reproduces_lean_sphincs_b8baf1b() {
             signature[..],
             "{label}"
         );
+        assert_eq!(stdout(N20.cli(&["keygen", &hex(&seed)])), hex(&public_key), "{label}");
         assert_eq!(
             stdout(N20.cli(&["sign", &hex(&seed), &hex(&message)])),
             hex(&signature),
