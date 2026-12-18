@@ -9,7 +9,7 @@ import {
 } from 'viem';
 import {
   deployments, earlierDeployments, initSync, LocalSigner, ownerAddress, ownerDigest, ownerFactoryAbi, ownerFactoryAbiN16, ownerPublicKey, RELAY_GAS, registrationHash,
-  safeMessageHash, safeTxHash, safuOwnerAbi, Signer, SignerN16, toSafeTx, verifyKeyProof, verifyRegistration,
+  safeMessageHash, safeTxHash, safuOwnerAbi, Signer, SignerN16, toSafeTx, verifierAbi, verify, verifyKeyProof, verifyRegistration,
 } from '../src/index.ts';
 import { payloads } from '../src/payloads.ts';
 
@@ -162,6 +162,19 @@ test("a SafuOwner accepts signatures of its own scheme's key, of the hash it is 
   assert.equal(await isValidSignature(oldOwner, hash, signWith(SignerN16, seed, n16)), MAGIC);
   assert.equal(await isValidSignature(oldOwner, hash, signWith(Signer, seed, ownerDigest(oldOwner, hash))), INVALID);
   assert.equal(await isValidSignature(oldOwner, hash, signWith(SignerN16, otherSeed, n16)), INVALID);
+});
+
+test("the verifier takes the SDK's verify(bytes, bytes, bytes) call and agrees with verify, false for any other length; other calldata reverts", { skip }, async () => {
+  const message = ownerDigest(currentOwner, keccak256(stringToHex('safu')));
+  const signature = signWith(Signer, seed, message);
+  const call = (pk: Hex, m: Hex, sig: Hex) => client.readContract({ address: deployments.LeanSphincsVerifier, abi: verifierAbi, functionName: 'verify', args: [pk, m, sig] });
+  for (const [pk, m, sig] of [
+    [signer.publicKey, message, signature], [signer.publicKey, flip(message, 39), signature], [signer.publicKey, message, flip(signature, 3000)],
+    [signer.legacyPublicKey, message, signature], [signer.publicKey, slice(message, 8), signature], [signer.publicKey, message, slice(signature, 1)],
+  ] as const) assert.equal(await call(pk, m, sig), verify(pk, m, sig));
+  assert.equal(await call(signer.publicKey, message, signature), true);
+  const data = encodeFunctionData({ abi: verifierAbi, functionName: 'verify', args: [signer.publicKey, message, signature] });
+  await assert.rejects(client.call({ to: deployments.LeanSphincsVerifier, data: concat([data, '0x00']) }));
 });
 
 test("verifyKeyProof accepts the n20 key's KeyProof under the current verifier only", { skip }, async () => {

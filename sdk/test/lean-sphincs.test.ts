@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bytesToHex, concat, hexToBytes, keccak256, stringToBytes, stringToHex, type Hex } from 'viem';
-import { initSync, keyGen, keyGenN16, SCHEMES, Signer, SignerN16, verifierArgs, verify, verifyN16, verifyWith, type Scheme } from '../src/index.ts';
+import { bytesToHex, concat, encodeFunctionData, hexToBytes, keccak256, numberToHex, pad, size, stringToBytes, stringToHex, type Hex } from 'viem';
+import { initSync, keyGen, keyGenN16, SCHEMES, Signer, SignerN16, verifierAbi, verify, verifyN16, verifyWith, type Scheme } from '../src/index.ts';
 import { initSync as initWasmSync, Signer as WasmSigner } from '../src/wasm/lean_sphincs_signer.js';
 import { WASM_BASE64 } from '../src/wasm/lean_sphincs_signer_inline.ts';
 
@@ -82,17 +82,13 @@ test('the scheme lengths are those of the verifier contracts', () => {
   });
 });
 
-test("verifierArgs puts an n20 key's halves and the message's last 8 bytes at the start of zeroed words", () => {
+test("viem encodes the verifier call canonically, as the verifier requires: 7,108 bytes, offsets 0x60, 0xc0 and 0x120, zero padding", () => {
   const { publicKey, message, signature } = schemes.n20;
-  const [P, root, m0, m1, sig] = verifierArgs(publicKey, message, signature);
-  assert.equal(P, `0x${publicKey.slice(2, 42)}${'00'.repeat(12)}`);
-  assert.equal(root, `0x${publicKey.slice(42)}${'00'.repeat(12)}`);
-  assert.equal(m0, `0x${message.slice(2, 66)}`);
-  assert.equal(m1, `0x${message.slice(66)}${'00'.repeat(24)}`);
-  assert.equal(sig, signature);
-  const length = /expected a 40-byte public key and a 40-byte message/;
-  assert.throws(() => verifierArgs(schemes.n16.publicKey, message, signature), length);
-  assert.throws(() => verifierArgs(publicKey, schemes.n16.message, signature), length);
+  const data = encodeFunctionData({ abi: verifierAbi, functionName: 'verify', args: [publicKey, message, signature] });
+  const word = (n: number) => numberToHex(n, { size: 32 });
+  const tail = (h: Hex) => concat([word(size(h)), pad(h, { dir: 'right', size: Math.ceil(size(h) / 32) * 32 })]);
+  assert.equal(data, concat(['0xde8f50a1', word(0x60), word(0xc0), word(0x120), tail(publicKey), tail(message), tail(signature)]));
+  assert.equal(size(data), 7108);
 });
 
 for (const [scheme, s] of each) {

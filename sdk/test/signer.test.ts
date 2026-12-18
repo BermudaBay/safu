@@ -36,7 +36,7 @@ test('Safu 2.0.5 is the earlier deployment, with the n16 scheme; Safu 2.0.6 has 
 });
 
 test("an owner address is the CREATE2 address of its factory's SafuOwner: Safu 2.0.6's for the n20 key, Safu 2.0.5's for the n16 key", () => {
-  assert.equal(keccak256(creationCode.SafuOwner), '0xbffcab196bae64254e95e376ffb5dd058047c6a44547794d7874ed679e6f53bc');
+  assert.equal(keccak256(creationCode.SafuOwner), '0x9923827e24fe5bda54640e56403e7b15d9c56cda27a67274aa4d64dfae97ffad');
   assert.equal(keccak256(creationCode.SafuOwnerN16), '0xb59d91ee1d28f79cfc74a1d52f27247acb7ebb748fd4b9e8c70ea06c2e56d6e2');
   const publicKey = keyGen(seed);
   const publicKeyN16 = keyGenN16(seed);
