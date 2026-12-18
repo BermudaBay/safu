@@ -63,9 +63,10 @@ export const ownerFactoryAbiN16 = parseAbi([
   'event OwnerDeployed(address indexed owner, bytes32 publicKey)',
 ]);
 
-/** Safu 2.0.6's LeanSphincsVerifier, ethereum/lean-sphincs' LeanSphincs: its arguments come from verifierArgs. */
+/** Safu 2.0.6's LeanSphincsVerifier, ethereum/lean-sphincs' standalone verifier (ILeanSphincs): an n20 public key
+ *  PK.seed ‖ PK.root, message and signature. It reverts unless the calldata is the canonical encoding, which viem's is. */
 export const verifierAbi = parseAbi([
-  'function verify(bytes32 P, bytes32 root, bytes32 m0, bytes32 m1, bytes sig) pure returns (bool)',
+  'function verify(bytes pk, bytes message, bytes sig) pure returns (bool)',
 ]);
 
 export const migrationAbi = parseAbi([
