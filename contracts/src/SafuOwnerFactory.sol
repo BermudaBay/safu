@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-only
 pragma solidity 0.8.39;
 
+import {LeanSphincs} from "../lean-sphincs/src/LeanSphincs.sol";
 import {SafuOwner} from "./SafuOwner.sol";
 
 /**
@@ -18,7 +19,7 @@ contract SafuOwnerFactory {
     event OwnerDeployed(address indexed owner, bytes publicKey);
 
     constructor(address verifier) {
-        require(verifier.code.length != 0, "No verifier");
+        LeanSphincs.requireValidVerifier(verifier);
         VERIFIER = verifier;
     }
 

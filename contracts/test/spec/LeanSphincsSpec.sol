@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: LGPL-3.0-only
 pragma solidity 0.8.39;
 
-import {ILeanSphincsVerifier} from "../../src/verifier/ILeanSphincsVerifier.sol";
+import {ILeanSphincs} from "../../lean-sphincs/src/ILeanSphincs.sol";
 
 /// @notice Executable specification of leanSPHINCS verification, leanSPHINCS:160-v1, as ethereum/lean-sphincs
-/// formal/Scheme/Spec.lean (b8baf1b) specifies it and Safu's n20 signer (leanVM's crates/lean_sphincs with n20.patch,
+/// formal/Scheme/Spec.lean (da3cf13) specifies it and Safu's n20 signer (leanVM's crates/lean_sphincs with n20.patch,
 /// sdk/wasm/vendor/leanvm) implements it; the notices name leanVM's functions. Written for reading, not for gas: it is
-/// the oracle that lean-sphincs/src/LeanSphincs.sol is checked against, input for input.
-contract LeanSphincsSpec is ILeanSphincsVerifier {
+/// the oracle that Safu's verifier (lean-sphincs/bytecode) is checked against, input for input.
+contract LeanSphincsSpec is ILeanSphincs {
     struct OtsKey {
         uint256 layer;
         uint64 tree;
@@ -44,16 +44,13 @@ contract LeanSphincsSpec is ILeanSphincsVerifier {
     uint8 internal constant FORS_ROOTS = 4;
     uint8 internal constant ENCODING = 7;
 
-    /// @notice scheme.rs verify on the reference verifier's inputs: whether sig, of SIG_SIZE bytes, signs the message
-    /// m0 ‖ m1[0..8) under PK.seed ‖ PK.root = P[0..20) ‖ root[0..20). A nonzero byte after P's or root's 20 bytes or
-    /// after m1's 8 returns false, as the reference verifier does.
-    function verify(bytes32 P, bytes32 root, bytes32 m0, bytes32 m1, bytes calldata sig) external pure returns (bool) {
-        if (uint256(P) << (8 * N) != 0 || uint256(root) << (8 * N) != 0) return false;
-        if (uint256(m1) << (8 * (MESSAGE_LEN - 32)) != 0 || sig.length != SIG_SIZE) return false;
-        bytes20 pkSeed = bytes20(P);
-        bytes20 pkRoot = bytes20(root);
-        (uint64 idx, uint256[FORS_TREES] memory leaves) =
-            digestFields(hMsg(digestAt(sig, 0), pkSeed, pkRoot, abi.encodePacked(m0, bytes8(m1))));
+    /// @notice scheme.rs verify: whether sig, of SIG_SIZE bytes, signs the MESSAGE_LEN-byte message under the public
+    /// key pk = PK.seed ‖ PK.root, N bytes each. Any other length returns false, as the verifier does.
+    function verify(bytes calldata pk, bytes calldata message, bytes calldata sig) external pure returns (bool) {
+        if (pk.length != 2 * N || message.length != MESSAGE_LEN || sig.length != SIG_SIZE) return false;
+        bytes20 pkSeed = digestAt(pk, 0);
+        bytes20 pkRoot = digestAt(pk, N);
+        (uint64 idx, uint256[FORS_TREES] memory leaves) = digestFields(hMsg(digestAt(sig, 0), pkSeed, pkRoot, message));
         bytes20 signed = forsRecover(pkSeed, idx, leaves, sig);
         for (uint256 layer; layer < LAYERS; ++layer) {
             OtsKey memory key = otsKeyOfIndex(layer, idx);

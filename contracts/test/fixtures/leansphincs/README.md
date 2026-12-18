@@ -4,8 +4,8 @@ The leanSPHINCS test vectors of Safu's n20 signer as JSON, which forge reads wit
 `LeanSphincsFixtures.sol` loads them into structs; `test/LeanSphincsFixtures.t.sol` checks them.
 
 The scheme is `leanSPHINCS:160-v1` of ethereum/lean-sphincs: a public key `PK.seed || PK.root` and a message are 40
-bytes, a signature 6772 bytes. Its reference verifier (`lean-sphincs/src/LeanSphincs.sol`) accepts the known answer
-(`test/LeanSphincsVerifier.t.sol`).
+bytes, a signature 6772 bytes. Its verifier, which Safu deploys (`lean-sphincs/bytecode/leansphincs_initcode.hex`),
+accepts the known answer (`test/LeanSphincsVerifier.t.sol`).
 
 ## Source
 

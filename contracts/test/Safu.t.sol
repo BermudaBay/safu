@@ -2,6 +2,7 @@
 pragma solidity 0.8.39;
 
 import {Base, CountingGuard, GUARD_STORAGE_SLOT, MODULE_GUARD_STORAGE_SLOT, Safe} from "./Base.sol";
+import {LeanSphincs} from "../lean-sphincs/src/LeanSphincs.sol";
 import {Safu} from "../src/Safu.sol";
 import {SafuOwner} from "../src/SafuOwner.sol";
 import {SafuOwnerFactory} from "../src/SafuOwnerFactory.sol";
@@ -71,11 +72,21 @@ contract SafuTest is Base {
         assertEq(keccak256(proxyFactory.proxyCreationCode()), keccak256(vm.getCode("src/safe/proxies/SafeProxy.sol:SafeProxy")));
     }
 
+    /// The owner and the factory take only a verifier with ethereum/lean-sphincs' runtime codehash.
     function test_constructorGuards() public {
-        vm.expectRevert(bytes("No verifier"));
-        new SafuOwner(address(0xbeef), bytes20(0), bytes20(0));
-        vm.expectRevert(bytes("No verifier"));
-        new SafuOwnerFactory(address(0xbeef));
+        address[2] memory others = [address(0xbeef), address(factory)];
+        for (uint256 i = 0; i < others.length; ++i) {
+            bytes memory refused = abi.encodeWithSelector(
+                LeanSphincs.InvalidVerifierCodehash.selector,
+                others[i],
+                others[i].codehash,
+                LeanSphincs.RUNTIME_CODEHASH
+            );
+            vm.expectRevert(refused);
+            new SafuOwner(others[i], bytes20(0), bytes20(0));
+            vm.expectRevert(refused);
+            new SafuOwnerFactory(others[i]);
+        }
         vm.expectRevert(bytes("No factory"));
         new Safu(address(0xbeef));
     }
@@ -115,8 +126,8 @@ contract SafuTest is Base {
         assertEq(owner.isValidSignature(hash, bytes.concat(sig, hex"00")), INVALID, "extended");
         assertEq(owner.isValidSignature(hash, ""), INVALID, "empty");
         LimitedCaller caller = new LimitedCaller();
-        assertEq(caller.isValidSignature(address(owner), hash, sig, 120_000), MAGIC);
-        assertEq(caller.isValidSignature(address(owner), hash, sig, 110_000), INVALID, "out of gas");
+        assertEq(caller.isValidSignature(address(owner), hash, sig, 90_000), MAGIC);
+        assertEq(caller.isValidSignature(address(owner), hash, sig, 84_000), INVALID, "out of gas");
     }
 
     /// Only 40-byte keys have owners: a Safu 2.0.5 key (32 bytes) or any other length reverts.
